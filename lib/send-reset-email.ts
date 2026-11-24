@@ -19,7 +19,7 @@ function getFromAddress(): string {
 function formatResendError(message: string): string {
   const lower = message.toLowerCase()
   if (lower.includes("only send") || lower.includes("testing") || lower.includes("verify")) {
-    return "Email could not be sent. Verify saferu.com in Resend, add DNS records in Squarespace, and set RESEND_FROM=SaferU <support@saferu.com> on Vercel."
+    return "Email could not be sent. Verify saferu.com in Resend, add Resend DNS records at your DNS host, and set RESEND_FROM=SaferU <support@saferu.com> on Vercel (saferu-backend)."
   }
   if (lower.includes("api key") || lower.includes("unauthorized")) {
     return "Email is not configured correctly. Check RESEND_API_KEY on Vercel (saferu-backend project)."

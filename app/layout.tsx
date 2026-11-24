@@ -10,9 +10,26 @@ import { loadContentMeta } from "@/lib/content-meta-persist"
 import { loadVisibility } from "@/lib/content-visibility-persist"
 import './globals.css'
 
+function metadataBaseUrl(): URL {
+  const raw = process.env.NEXT_PUBLIC_APP_URL?.trim()
+  if (raw) {
+    try {
+      return new URL(raw)
+    } catch {
+      // fall through
+    }
+  }
+  // Future canonical after Squarespace → Vercel cutover; local/dev may override via NEXT_PUBLIC_APP_URL.
+  return new URL("https://saferu.com")
+}
+
 export const metadata: Metadata = {
+  metadataBase: metadataBaseUrl(),
   title: 'SaferU - Public Safety Content & Communications Platform',
   description: 'Your trusted partner in public safety communications. Ready-to-share safety content and Press Center for confident, professional messaging.',
+  alternates: {
+    canonical: '/',
+  },
   generator: 'v0.app',
   icons: {
     icon: [

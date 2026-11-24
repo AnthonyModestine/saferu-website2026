@@ -32,8 +32,12 @@ export function getEmailConfigStatus(): EmailConfigStatus {
   }
 
   if (apiKeySet && !usingResendTestDomain) {
-    setupSteps.push("Add Resend DNS records in Squarespace: resend._domainkey (TXT), send (MX + TXT). Wait for verification in Resend.")
-    setupSteps.push("Set RESEND_FROM=SaferU <support@saferu.com> on the saferu-backend Vercel project, then redeploy.")
+    setupSteps.push(
+      "Add Resend DNS records at the current DNS host for saferu.com (DKIM TXT, send subdomain MX/TXT as Resend shows). Wait for verification in Resend."
+    )
+    setupSteps.push(
+      "Set RESEND_FROM=SaferU <support@saferu.com> on the saferu-backend Vercel project, then redeploy. Preserve Google Workspace MX (smtp.google.com) for human mail."
+    )
   }
 
   setupSteps.push("Use Send test email below to confirm delivery before asking users to reset passwords.")

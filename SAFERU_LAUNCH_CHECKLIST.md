@@ -9,10 +9,11 @@ Related: `SAFERU_LAUNCH_READINESS.md`, `SAFERU_DOMAIN_TRANSITION.md`, `SAFERU_RE
 
 ## A. Project alignment (do first)
 
-- [ ] Confirm the single Production project that customers will use (`saferu-backend` preferred per business intent).
+- [ ] Confirm Production project is **`saferu-backend`** (final hosting target).
 - [ ] Confirm that project runs the release-baseline commit (includes final AI defect fixes).
 - [ ] Confirm Production env includes approved AI flags (`SAFERU_AI_PRODUCTION_IMAGE_LEAN=1`, `PROMPT_MODE=lean`, `IMAGE_VARIANT=autonomy`; experimental flags `0`).
-- [ ] Confirm `NEXT_PUBLIC_APP_URL` equals the intentional customer origin (backend URL now; saferu.com only at cutover).
+- [ ] Confirm `NEXT_PUBLIC_APP_URL` equals the intentional customer origin (`https://saferu-backend.vercel.app` now; `https://saferu.com` or `https://www.saferu.com` only at cutover).
+- [ ] Confirm Google Workspace MX (`smtp.google.com`) inventory is saved before any DNS edit.
 - [ ] Confirm `OPENAI_API_KEY`, Postgres, Resend, Stripe secret, Stripe webhook secret, blob/storage vars exist on that project.
 - [ ] Document the pilot URL you will share (one URL only).
 

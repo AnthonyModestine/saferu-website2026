@@ -1,177 +1,158 @@
-# SaferU Domain Transition Plan (Squarespace → Vercel)
+# SaferU Domain Transition Plan (Squarespace hosting → Vercel)
 
-**Status:** Planning only — **do not execute** until explicitly authorized.  
-**Current public site:** https://saferu.com / https://www.saferu.com → **Squarespace** (verified 2026-11-24).  
-**Intended app host (today):** https://saferu-backend.vercel.app/  
-**AI release host (2026-11-24):** Vercel project `saferu-website2026` (must be aligned before cutover — see launch readiness P0).
+**Status:** Prepared for cutover — **do not execute DNS changes or cancel Squarespace** until you explicitly authorize it **and** commercial launch tests have passed.  
+**Date updated:** 2026-11-24
+
+## Final intended infrastructure
+
+| Layer | Target |
+| --- | --- |
+| Primary website | `https://saferu.com` (canonical; `www` redirects to apex **or** apex → `www` — choose one before cutover) |
+| Hosting | **Vercel** |
+| Primary Vercel project | **`saferu-backend`** |
+| Database | **Neon** |
+| Payments | **Stripe** |
+| AI | **OpenAI** |
+| Squarespace | **Discontinued for website hosting** after a successful, verified transition |
+
+**Today (pre-cutover):**
+
+- Public traffic: Squarespace (`saferu.com` / `www.saferu.com`)
+- App / pilot: `https://saferu-backend.vercel.app/`
+- AI release (2026-11-24) was also deployed to project `saferu-website2026` — **align that release onto `saferu-backend` before cutover** (see `SAFERU_LAUNCH_READINESS.md` P0)
 
 Related: `SAFERU_LAUNCH_READINESS.md`, `SAFERU_LAUNCH_CHECKLIST.md`, `SAFERU_RELEASE_BASELINE.md`
 
 ---
 
-## Goals
+## Domain registration vs website hosting (verified)
 
-1. Move public marketing + app traffic for `saferu.com` / `www.saferu.com` to the chosen Vercel Production project.
-2. Preserve email deliverability (Resend / MX as applicable).
-3. Preserve Stripe Checkout/webhook and auth callback URLs.
-4. Keep a fast rollback path to Squarespace.
+These are **different** services:
 
----
-
-## Preconditions (block cutover until done)
-
-1. Single Production project chosen and running the release-baseline build.
-2. Launch checklist sections A–H complete on that host.
-3. `NEXT_PUBLIC_APP_URL` prepared to become `https://www.saferu.com` (or chosen canonical).
-4. Stripe webhook endpoint prepared for the canonical host.
-5. Resend domain verification + DNS records inventory captured from Squarespace.
-6. Written approval to change DNS (this document alone is not approval).
-
----
-
-## 1. Required DNS changes (high level)
-
-Exact record values come from the Vercel project **Domains** UI after adding `saferu.com` and `www.saferu.com`. Typical pattern:
-
-| Host | Current (observed) | Future (typical Vercel) |
+| Concern | Current state (2026-11-24) | After successful cutover |
 | --- | --- | --- |
-| `saferu.com` | A → Squarespace (`198.185.159.*` / `198.49.23.*`) | A/ALIAS records Vercel provides **or** redirect-only to `www` |
-| `www.saferu.com` | CNAME → `ext-sq.squarespace.com` | CNAME → Vercel-provided target (e.g. `cname.vercel-dns.com`) |
+| **Domain ownership / registration** | You own `saferu.com`. Keep the registrar account and renewals. (Vercel lists the domain as third-party; confirm the exact registrar login in your account inventory.) | **Unchanged** — do not transfer or let expire |
+| **DNS nameservers** | Squarespace DNS: `ns01–ns04.squarespacedns.com` + NS1 (`dns*.p01.nsone.net`) | Either keep DNS at current DNS host and **only change A/CNAME for web**, **or** move DNS to Vercel/another DNS host — **email records must move with you** |
+| **Website hosting** | Squarespace (`Server: Squarespace`; `www` → `ext-sq.squarespace.com`) | **Vercel** project `saferu-backend` |
+| **Email (human inbox)** | MX → `smtp.google.com` (Google Workspace) | **Preserve MX** — do not point mail at Vercel |
+| **Transactional email (Resend)** | App sends via Resend; DNS verification records must remain valid | Keep Resend domain verified; update any docs that said “add records in Squarespace” to the **active DNS host** |
 
-**Also preserve (do not delete blindly):**
+**Preserve:** domain ownership, Google Workspace MX, existing Google/Microsoft verification TXT if still needed, Resend domain verification, Stripe account, Neon database, OpenAI org.
 
-- Resend / email DNS: DKIM (`resend._domainkey`), send subdomain MX/TXT, SPF/DMARC as currently used (`lib/email-config.ts` references Squarespace-hosted Resend records).
-- Any Google Workspace / Microsoft 365 MX if used for `support@saferu.com` (inventory before edit).
-
----
-
-## 2. Root domain and www configuration
-
-**Recommended canonical:** `https://www.saferu.com`  
-**Alternate:** apex canonical with `www` → apex redirect.
-
-In Vercel Domains:
-
-1. Add both `saferu.com` and `www.saferu.com`.
-2. Set primary domain / redirect so only one canonical host serves content.
-3. Confirm certificate issuance (Vercel ACME) after DNS propagates.
+**Discontinue after success:** Squarespace **website hosting** (and related Squarespace web A/CNAME only). Do **not** cancel Squarespace until cutover is verified and a stability window passes.
 
 ---
 
-## 3. Existing Squarespace URL preservation
+## Application cutover inventory (what must change)
 
-Before DNS cutover:
+### A. Environment variables (Vercel → `saferu-backend` Production)
 
-1. Export or inventory important Squarespace URLs (marketing pages, blog posts, legal pages if any).
-2. Decide per URL: **301 to new path**, **retire**, or **keep temporarily** on a subdomain (e.g. `legacy.saferu.com`) if needed.
-3. Prefer mapping brochure pages to Next routes (`/`, `/pricing`, `/about`, `/contact`, `/terms`, `/privacy`).
+| Variable | Pre-cutover (pilot) | At cutover | Notes |
+| --- | --- | --- | --- |
+| `NEXT_PUBLIC_APP_URL` | `https://saferu-backend.vercel.app` | `https://saferu.com` **or** `https://www.saferu.com` (must match canonical) | Drives Checkout redirects, portal return, password-reset links (`lib/app-url.ts`) |
+| `STRIPE_SECRET_KEY` | Keep | Keep | Live vs test separation unchanged |
+| `STRIPE_WEBHOOK_SECRET` | Secret for webhook on current host | **New secret** if Stripe endpoint URL changes to `saferu.com` | Must match Dashboard endpoint |
+| `NEXT_PUBLIC_STRIPE_PUBLISHABLE_KEY` | Keep | Keep | |
+| `OPENAI_API_KEY` | Keep | Keep | |
+| Neon / `POSTGRES_*` / `DATABASE_URL` | Keep pointing at Neon | Keep | No host change required for DB |
+| `RESEND_API_KEY` | Keep | Keep | |
+| `RESEND_FROM` | e.g. `SaferU <noreply@saferu.com>` or `support@…` | Keep verified `@saferu.com` sender | Domain stays; DNS host may change |
+| `SAFERU_AI_*` | Must match release baseline on **`saferu-backend`** | Same | See `SAFERU_RELEASE_BASELINE.md` |
+| Blob / storage tokens | Keep | Keep | |
 
----
+**Do not put secrets in git.** Set only in Vercel Production for `saferu-backend`.
 
-## 4. SEO and 301 redirects
+### B. Authentication / session redirects
 
-1. After cutover, ensure apex ↔ www redirect is a single hop.
-2. Add `robots.txt` and `sitemap.xml` on the Next app (currently absent — P2).
-3. Implement 301 map for any Squarespace paths that had external backlinks.
-4. Keep titles/meta consistent to avoid soft 404s.
-5. Submit updated sitemap in Search Console after stabilization.
+| Item | Source | Cutover action |
+| --- | --- | --- |
+| Password reset link | `getAppBaseUrl()` + `/reset-password?token=…` (`app/api/members/forgot-password/route.ts`) | Update `NEXT_PUBLIC_APP_URL` + redeploy |
+| Member cookie sessions | Host-scoped cookies | Prefer **one canonical host** so apex/`www` do not split sessions |
+| Local preview bypass | `NODE_ENV=development` + localhost only | No change |
+| Admin login | Same origin `/admin/login` | Works once DNS points at Vercel |
 
----
+No OAuth redirect URIs found beyond app-origin links; Stripe Customer Portal uses `return_url`.
 
-## 5. Email DNS preservation
+### C. Stripe Checkout and webhooks
 
-1. Screenshot / export all DNS records from the current DNS host before edits.
-2. Keep MX for human mailboxes unless intentionally migrating.
-3. Keep Resend verification records; re-check Resend dashboard after any change.
-4. Send test: password reset + support mailbox receive.
+| Item | Current code | Cutover action |
+| --- | --- | --- |
+| Checkout success | `${appUrl}/pio-tool/checkout-success?session_id=…` (`app/actions/stripe.ts`) | Follows `NEXT_PUBLIC_APP_URL` |
+| Checkout cancel | `${appUrl}/pio-tool` | Same |
+| Billing portal return | `${appUrl}/account` (`lib/stripe-portal.ts`) | Same |
+| Webhook path | `/api/webhooks/stripe` | Add/update Stripe endpoint: `https://<canonical>/api/webhooks/stripe` |
+| Webhook auth | `STRIPE_WEBHOOK_SECRET` + signature verify | Rotate secret to match new endpoint; keep old endpoint until proven |
+| Idempotency | `lib/stripe-webhook-idempotency.ts` | No code change |
 
----
+### D. Email links and support addresses
 
-## 6. SSL certificates
+| Item | Behavior | Cutover action |
+| --- | --- | --- |
+| Reset emails | Absolute URL from `NEXT_PUBLIC_APP_URL` | Env update |
+| `mailto:support@saferu.com` | Hardcoded in UI/Terms/Privacy | **No change** (domain ownership preserved) |
+| Resend From | `@saferu.com` | Keep; re-verify DNS if nameservers move |
 
-- Vercel issues certificates automatically once DNS points correctly.
-- Verify https on apex and www; no certificate warnings.
-- HSTS already present on Vercel responses; Squarespace also sends HSTS — plan for continuity.
+### E. Internal / relative URLs
 
----
+Most app navigation is relative (`/pricing`, `/pio-tool`, …) and **does not** need code changes when the domain changes.
 
-## 7. Authentication callbacks / app URL
+Absolute URLs that **do** depend on env: Checkout, portal, password reset, SEO `metadataBase` / sitemap (see below).
 
-Update Production env **at cutover** (not before DNS works):
+### F. SEO settings (prepared in app)
 
-- `NEXT_PUBLIC_APP_URL=https://www.saferu.com` (or chosen canonical)
-- Redeploy so Checkout `success_url` / `cancel_url` and portal return URLs match.
-- Confirm cookie/session behavior on both apex and www if both serve the app (prefer one canonical to avoid split sessions).
+| Item | Status | Cutover action |
+| --- | --- | --- |
+| `app/robots.ts` | Added — uses `NEXT_PUBLIC_APP_URL` | Deploy with correct env |
+| `app/sitemap.ts` | Added — public marketing routes | Deploy with correct env |
+| `metadataBase` in `app/layout.tsx` | Added — uses `NEXT_PUBLIC_APP_URL` with saferu.com fallback | Confirm canonical host |
+| Squarespace → Next 301 map | Operator-owned inventory | Implement redirects for important old paths |
+| Search Console | Google site verification TXT present on domain | Re-verify property on new host if required |
 
----
+### G. Vercel project / DNS operations (operator)
 
-## 8. Stripe Checkout and webhooks
-
-1. In Stripe Dashboard → Webhooks: add/update endpoint  
-   `https://www.saferu.com/api/webhooks/stripe` (canonical).
-2. Keep the previous Vercel URL webhook until cutover is proven, then disable the old endpoint.
-3. Confirm `STRIPE_WEBHOOK_SECRET` matches the endpoint signing secret for that host.
-4. Run a **test-mode** subscription + token-pack purchase against the canonical host after DNS settles.
-5. Do **not** change product prices during cutover.
-
----
-
-## 9. Sitemap and robots.txt
-
-Before or at cutover:
-
-1. Add `app/robots.ts` / `app/sitemap.ts` (or static equivalents).
-2. Allow public marketing pages; keep admin/`pio-tool` out of sitemap if desired.
-3. Verify `https://www.saferu.com/robots.txt` and `/sitemap.xml` after deploy.
-
----
-
-## 10. Post-launch verification (T+0 to T+48h)
-
-- [ ] `dig` / Resolve-DnsName shows Vercel targets for www (and apex strategy).
-- [ ] `curl -I https://saferu.com` and `www` show Vercel (not Squarespace).
-- [ ] Homepage, pricing, signup, login work.
-- [ ] Stripe checkout + webhook delivery succeed.
-- [ ] Password reset email delivers.
-- [ ] Graphic Studio + Press Center smoke on paid test account.
-- [ ] No mixed Squarespace/Vercel content for same paths.
-- [ ] Error/uptime and Stripe webhook failure rate monitored.
+1. Ensure **`saferu-backend`** has the release-baseline deployment + AI flags + Neon + Stripe + OpenAI.
+2. In Vercel → `saferu-backend` → Domains: attach `saferu.com` and `www.saferu.com`.
+3. Apply **only web** DNS changes from Vercel instructions; **leave Google MX intact**.
+4. Set canonical redirect (apex ↔ www) in Vercel.
+5. Update `NEXT_PUBLIC_APP_URL` → redeploy.
+6. Point Stripe webhook at canonical URL; verify events.
+7. After stability window, cancel Squarespace **website** hosting only.
 
 ---
 
-## 11. Rollback to Squarespace
+## Recommended canonical host
 
-If cutover fails:
+**Recommendation:** Canonical `https://www.saferu.com` with apex `saferu.com` → 301 to `www`, **or** the reverse — pick one and set `NEXT_PUBLIC_APP_URL` to that exact origin (no trailing slash).
 
-1. Revert DNS A/CNAME records to the pre-cutover Squarespace values (from the saved inventory).
-2. Wait for TTL (current www CNAME TTL observed ~3600s; apex A TTL ~14400s — plan up to several hours).
-3. Confirm `Server: Squarespace` again.
-4. Leave Vercel app running on `*.vercel.app` for debugging.
-5. Re-point Stripe webhook to the still-working Vercel URL if canonical host is broken.
-6. Communicate status to any pilot customers using the domain.
-
-**Do not cancel Squarespace** until the Vercel cutover has been stable for an agreed period.
+`lib/app-url.ts` already rejects localhost and non-HTTPS in production.
 
 ---
 
-## Cutover sequence (when authorized)
+## Email preservation checklist
 
-1. Freeze nonessential deploys.
-2. Align Production project + env (`NEXT_PUBLIC_APP_URL` staged).
-3. Add domains in Vercel; obtain required DNS values.
-4. Lower TTLs in advance if possible (optional, 24–48h prior).
-5. Apply DNS changes.
-6. Wait for certificates + propagation.
-7. Switch `NEXT_PUBLIC_APP_URL` + redeploy.
-8. Switch Stripe webhook to canonical URL; verify events.
-9. Run post-launch verification.
-10. Enable Squarespace 301s or disconnect hosting only after stability window.
+Before any DNS edit, export/screenshot:
+
+- [ ] MX: `smtp.google.com` (priority 1) — **must remain**
+- [ ] TXT: Google site verification, Microsoft `MS=…`
+- [ ] Any SPF / DKIM / DMARC currently in DNS UI (inventory from Squarespace DNS panel — public TXT query may not list all)
+- [ ] Resend dashboard: domain `saferu.com` status + required records
+- [ ] Confirm `support@saferu.com` / `noreply@saferu.com` still deliver after web DNS change
 
 ---
 
-## Explicit non-actions (until authorized)
+## Rollback (hosting only)
 
-- Do not modify DNS now.
-- Do not cancel Squarespace.
-- Do not change live Stripe pricing.
-- Do not announce public launch until checklist + cutover verification pass.
+1. Restore Squarespace web A/CNAME (and NS if you changed nameservers).
+2. Keep `saferu-backend.vercel.app` running.
+3. Point Stripe webhook back to the Vercel URL if needed.
+4. Do not drop Neon, Stripe, OpenAI, or domain registration.
+
+---
+
+## Explicit non-actions until authorized
+
+- Do **not** change DNS now.
+- Do **not** cancel Squarespace now.
+- Do **not** transfer the domain.
+- Do **not** remove Google MX.
+- Do **not** deploy cutover env (`NEXT_PUBLIC_APP_URL=https://saferu.com`) until DNS actually points at Vercel (or pilot remains on `saferu-backend.vercel.app`).
