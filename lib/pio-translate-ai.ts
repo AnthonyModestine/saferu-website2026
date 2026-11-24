@@ -38,7 +38,19 @@ function deterministicInvariants(english: string, spanish: string): string[] {
       }
     }
   }
+
+  const enAnon = /\banonymous(?:ly)?\b/i.test(english)
+  if (!enAnon && /\ban[oó]nim/i.test(spanish)) {
+    issues.push("Spanish introduced anonymity not present in English")
+  }
   return issues
+}
+
+/** Prefer natural U.S. public-safety tip-line Spanish over literal "consejos". */
+export function preferSpanishTipTerminology(spanish: string): string {
+  return spanish
+    .replace(/\bl[ií]nea de consejos\b/gi, "línea de información")
+    .replace(/\bl[ií]neas de consejos\b/gi, "líneas de información")
 }
 
 export async function translateToAmericanSpanish(
@@ -123,7 +135,7 @@ export async function translateToAmericanSpanish(
       }
     }
 
-    return { ok: true, data: translated }
+    return { ok: true, data: preferSpanishTipTerminology(translated) }
   } catch (err) {
     const detail = err instanceof Error ? err.message : String(err)
     console.error("[pio-translate-ai] OpenAI error:", detail)

@@ -88,6 +88,12 @@ export async function POST(request: Request) {
       detectiveContact: body.contactDetails != null ? cap(body.contactDetails, 200) : undefined,
       caseNumber: body.caseNumber != null ? cap(body.caseNumber, 50) : undefined,
       tipLine: body.tipLine != null ? cap(body.tipLine, 100) : undefined,
+      tipLineIsAnonymous:
+        body.tipLineIsAnonymous === true
+          ? true
+          : body.tipLineIsAnonymous === false
+            ? false
+            : undefined,
     })
 
     const voiceBrief = await getAgencyVoiceBrief(session.memberId)

@@ -2,6 +2,7 @@ import type { AiResult } from "./ai-result"
 import { INCIDENT_MAX, INCIDENT_MIN } from "./press-release-length"
 import {
   buildCall1UserPayload,
+  buildCall3UserPayloadFromPressRelease,
   formatTalkingPointsForDisplay,
   type PressReleasePayload,
 } from "./pio-normalized-facts"
@@ -10,9 +11,11 @@ import {
   renderStructuredPressRelease,
 } from "./press-release-ai"
 import {
+  ensureTipLineInRenderedRequest,
   generateStructuredCommunityRequest,
   renderAssistanceRequest,
 } from "./community-request-ai"
+import { findUnauthorizedClaims, groundingFactsFromTipLine } from "./pio-claim-grounding"
 import {
   PIO_QUALITY_GATE_PROMPT,
   SUPPLEMENTARY_DRAFT_PROMPT,
@@ -271,6 +274,20 @@ function deterministicChecks(
       verify.push("Confirm the online tip URL.")
     }
   }
+  const grounding = groundingFactsFromTipLine({
+    tipLine: payload.tipLine,
+    tipLineIsAnonymous: payload.tipLineIsAnonymous,
+  })
+  for (const violation of findUnauthorizedClaims(allPublicText, grounding)) {
+    fatal.push(violation.reason)
+  }
+  if (
+    selection.videoRequest &&
+    payload.tipLine?.trim() &&
+    !finalPackage.assistanceRequest.includes(payload.tipLine.trim())
+  ) {
+    fatal.push("The community request omitted the supplied tip line.")
+  }
   return { fatal, verify }
 }
 
@@ -386,14 +403,16 @@ export async function generateMultiOutput(
 
   let assistance: AssistanceDraft | null = null
   if (selection.videoRequest) {
+    const call3Facts = buildCall3UserPayloadFromPressRelease(normalizedPayload)
     const result = await generateStructuredCommunityRequest(
       withVoice(
         withRevisionPayload(
           {
             normalized,
+            assistanceFacts: call3Facts,
             requested: true,
             instruction:
-              "Draft a public-assistance, witness, or video request only from supported facts.",
+              "Draft a public-assistance, witness, or video request only from supported facts. Include every supplied submission method.",
           },
           activeRevision
         )
@@ -420,7 +439,13 @@ export async function generateMultiOutput(
           pressRelease: releaseDraft,
           supplementary,
           assistance,
-          assistanceRendered: assistance ? renderAssistanceRequest(assistance) : "",
+          assistanceRendered: assistance
+            ? ensureTipLineInRenderedRequest(
+                renderAssistanceRequest(assistance),
+                normalizedPayload.tipLine,
+                normalizedPayload.tipLineIsAnonymous
+              )
+            : "",
         },
         instruction:
           "Review all selected drafts. Keep unselected finalPackage fields empty. Correct safely or require human review.",
@@ -440,6 +465,20 @@ export async function generateMultiOutput(
     gate.status === "needs_human_review"
       ? gate.finalPackage
       : retainSelectedDraftOutputs(gate.finalPackage, supplementary, assistance, selection)
+  if (selection.videoRequest) {
+    const fromDraft = assistance
+      ? ensureTipLineInRenderedRequest(
+          renderAssistanceRequest(assistance),
+          normalizedPayload.tipLine,
+          normalizedPayload.tipLineIsAnonymous
+        )
+      : ""
+    finalPackage.assistanceRequest = ensureTipLineInRenderedRequest(
+      finalPackage.assistanceRequest || fromDraft,
+      normalizedPayload.tipLine,
+      normalizedPayload.tipLineIsAnonymous
+    )
+  }
   const idError = knownFactError(finalPackage.usedFactIds, knownIds, "Call 4")
   if (idError) return { ok: false, reason: "invalid_json", detail: idError }
   if (

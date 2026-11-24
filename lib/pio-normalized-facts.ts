@@ -4,6 +4,7 @@
  */
 
 import { UNIVERSAL_POLICY } from "./pio-prompts"
+import { resolveTipLineAnonymity } from "./pio-claim-grounding"
 
 export interface PressReleasePayload {
   agencyName: string
@@ -100,7 +101,10 @@ export type Call1Facts = {
    * Kept for backward compatibility with prompts that reference anonymous_tip_line.
    */
   anonymous_tip_line: string | null
+  /** True only when anonymity is explicitly authorized. */
   tip_line_is_anonymous: boolean
+  /** Three-state anonymity for writers: anonymous | non_anonymous | unspecified. */
+  tip_line_anonymity: "anonymous" | "non_anonymous" | "unspecified"
   detective_contact: string | null
   online_tip_url: string | null
   footage_video_request: boolean
@@ -128,12 +132,21 @@ function orNull(value: unknown): string | null {
   return trimmed
 }
 
+function tipLineAnonymityFor(p: PressReleasePayload) {
+  return resolveTipLineAnonymity({
+    tipLine: p.tipLine,
+    tipLineIsAnonymous: p.tipLineIsAnonymous,
+  })
+}
+
 function tipLineIsExplicitlyAnonymous(p: PressReleasePayload): boolean {
-  if (p.tipLineIsAnonymous === true) return true
-  const tip = orNull(p.tipLine)
-  if (!tip) return false
-  // Only treat as anonymous when the supplied tip string itself asserts anonymity.
-  return /\banonymous\b/i.test(tip)
+  return tipLineAnonymityFor(p) === "anonymous"
+}
+
+function parseOptionalBoolean(value: unknown): boolean | undefined {
+  if (value === true || value === "true" || value === 1 || value === "1") return true
+  if (value === false || value === "false" || value === 0 || value === "0") return false
+  return undefined
 }
 
 function buildFootageSubmissionMethods(p: PressReleasePayload): string[] {
@@ -166,11 +179,14 @@ export function buildCall1Facts(p: PressReleasePayload): Call1Facts {
     description: orNull(person.description),
   })
 
+  const persons = Array.isArray(p.persons) ? p.persons : []
+  const arrestRows = Array.isArray(p.arrests) ? p.arrests : []
+
   const suspects =
-    entryType === "suspect" ? p.persons.map(mapPerson).filter((x) => x.description || x.name) : []
+    entryType === "suspect" ? persons.map(mapPerson).filter((x) => x.description || x.name) : []
   const victims =
     entryType === "victim" && !p.protectedVictim
-      ? p.persons.map(mapPerson).filter((x) => x.description || x.name)
+      ? persons.map(mapPerson).filter((x) => x.description || x.name)
       : []
 
   const wantsVideo = Boolean(
@@ -186,13 +202,14 @@ export function buildCall1Facts(p: PressReleasePayload): Call1Facts {
     general_location: orNull(p.location),
     suspects,
     victims,
-    arrests: p.arrests
+    arrests: arrestRows
       .map((a) => ({ name: orNull(a.name), details: orNull(a.details) }))
       .filter((a) => a.name || a.details),
     resolution: orNull(p.resolutionText),
     tip_line: orNull(p.tipLine),
     anonymous_tip_line: tipLineIsExplicitlyAnonymous(p) ? orNull(p.tipLine) : null,
     tip_line_is_anonymous: tipLineIsExplicitlyAnonymous(p),
+    tip_line_anonymity: tipLineAnonymityFor(p),
     detective_contact: orNull(p.detectiveContact),
     online_tip_url: orNull(p.onlineTipsUrl),
     footage_video_request: wantsVideo,
@@ -289,7 +306,7 @@ export function normalizePressReleasePayload(raw: Record<string, unknown>): Pres
       : [],
     propertyDamage: text(pick(raw.propertyDamage, valueAt(facts, "propertyDamage"), valueAt(facts, "property_damage")), 1000),
     tipLine: text(pick(raw.tipLine, valueAt(facts, "tipLine"), valueAt(facts, "tip_line")), 100),
-    tipLineIsAnonymous: Boolean(
+    tipLineIsAnonymous: parseOptionalBoolean(
       pick(raw.tipLineIsAnonymous, valueAt(facts, "tipLineIsAnonymous"), valueAt(facts, "tip_line_is_anonymous"))
     ),
     detectiveContact: text(pick(raw.detectiveContact, valueAt(facts, "detectiveContact"), valueAt(facts, "detective_contact")), 300),
@@ -446,11 +463,16 @@ export function buildCall3UserPayload(input: {
   submissionMethods?: string[]
   caseNumber?: string
   tipLine?: string
+  tipLineIsAnonymous?: boolean
 }) {
   const submissionMethods = input.submissionMethods?.filter(Boolean) ?? []
   const tip = orNull(input.tipLine)
   if (tip && !submissionMethods.some((m) => m.includes(tip))) {
-    const anonymous = /\banonymous\b/i.test(tip)
+    const anonymous =
+      resolveTipLineAnonymity({
+        tipLine: tip,
+        tipLineIsAnonymous: input.tipLineIsAnonymous,
+      }) === "anonymous"
     submissionMethods.push(anonymous ? `Anonymous tip line: ${tip}` : `Tip line: ${tip}`)
   }
 
@@ -458,6 +480,10 @@ export function buildCall3UserPayload(input: {
     Boolean
   )
 
+  const anonymity = resolveTipLineAnonymity({
+    tipLine: tip,
+    tipLineIsAnonymous: input.tipLineIsAnonymous,
+  })
   return {
     policy: UNIVERSAL_POLICY,
     agency_name: orNull(input.agencyName),
@@ -471,7 +497,8 @@ export function buildCall3UserPayload(input: {
     submission_methods: submissionMethods,
     case_number: orNull(input.caseNumber),
     tip_line: tip,
-    anonymous_tip_line: tip && /\banonymous\b/i.test(tip) ? tip : null,
+    tip_line_anonymity: anonymity,
+    anonymous_tip_line: anonymity === "anonymous" ? tip : null,
   }
 }
 
@@ -499,6 +526,7 @@ export function buildCall3UserPayloadFromPressRelease(p: PressReleasePayload) {
     submissionMethods: facts.footage_submission_methods,
     caseNumber: p.caseNumber,
     tipLine: p.tipLine,
+    tipLineIsAnonymous: p.tipLineIsAnonymous,
   })
 }
 

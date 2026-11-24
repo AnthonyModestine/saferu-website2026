@@ -3,8 +3,13 @@ import { describe, it } from "node:test"
 import {
   findUnauthorizedClaims,
   groundingFactsFromTipLine,
+  resolveTipLineAnonymity,
 } from "./pio-claim-grounding"
-import { buildCall1Facts, type PressReleasePayload } from "./pio-normalized-facts"
+import {
+  buildCall1Facts,
+  normalizePressReleasePayload,
+  type PressReleasePayload,
+} from "./pio-normalized-facts"
 
 const basePayload = (): PressReleasePayload => ({
   agencyName: "Riverside Police Department",
@@ -63,6 +68,18 @@ describe("pio claim grounding", () => {
     assert.equal(facts.tip_line_is_anonymous, false)
   })
 
+  it("tolerates missing persons/arrests arrays without throwing", () => {
+    const incomplete = {
+      ...basePayload(),
+      persons: undefined,
+      arrests: undefined,
+    } as unknown as PressReleasePayload
+    const facts = buildCall1Facts(incomplete)
+    assert.deepEqual(facts.arrests, [])
+    assert.deepEqual(facts.suspects, [])
+    assert.deepEqual(facts.victims, [])
+  })
+
   it("sets anonymous_tip_line only when authorized", () => {
     const facts = buildCall1Facts({
       ...basePayload(),
@@ -80,5 +97,63 @@ describe("pio claim grounding", () => {
       "Residents are encouraged to report any suspicious activity and can contact the department or use the anonymous tip line at 909-555-0199."
     assert.ok(findUnauthorizedClaims(professional, facts).length >= 1)
     assert.ok(findUnauthorizedClaims(editorial, facts).length >= 2)
+  })
+
+  it("three-state tip anonymity: unspecified forbids anonymous and not-anonymous claims", () => {
+    assert.equal(resolveTipLineAnonymity({ tipLine: "555-0100" }), "unspecified")
+    assert.equal(
+      resolveTipLineAnonymity({ tipLine: "555-0100", tipLineIsAnonymous: true }),
+      "anonymous"
+    )
+    assert.equal(
+      resolveTipLineAnonymity({ tipLine: "555-0100", tipLineIsAnonymous: false }),
+      "non_anonymous"
+    )
+
+    const unspecified = groundingFactsFromTipLine({ tipLine: "555-0100" })
+    assert.ok(
+      findUnauthorizedClaims("Tips may be submitted anonymously at 555-0100.", unspecified).some(
+        (v) => v.claimType === "anonymous_reporting"
+      )
+    )
+    assert.ok(
+      findUnauthorizedClaims("Please note that this tip line is not anonymous.", unspecified).some(
+        (v) => v.claimType === "non_anonymous_reporting"
+      )
+    )
+
+    const explicitNon = groundingFactsFromTipLine({
+      tipLine: "555-0100",
+      tipLineIsAnonymous: false,
+    })
+    assert.equal(
+      findUnauthorizedClaims("Please note that this tip line is not anonymous.", explicitNon).length,
+      0
+    )
+  })
+
+  it("normalizePressReleasePayload preserves unspecified tip anonymity", () => {
+    const unspecified = normalizePressReleasePayload({
+      agencyName: "Test PD",
+      city: "Springfield",
+      state: "IL",
+      incidentType: "Burglary",
+      investigationOngoing: true,
+      tipLine: "555-0100",
+      persons: [],
+      arrests: [],
+      contactName: "PIO",
+      contactPhone: "555-0199",
+      contactEmail: "pio@example.gov",
+    })
+    assert.equal(unspecified.tipLineIsAnonymous, undefined)
+    assert.equal(buildCall1Facts(unspecified).tip_line_anonymity, "unspecified")
+
+    const nonAnon = normalizePressReleasePayload({
+      ...unspecified,
+      tipLineIsAnonymous: false,
+    })
+    assert.equal(nonAnon.tipLineIsAnonymous, false)
+    assert.equal(buildCall1Facts(nonAnon).tip_line_anonymity, "non_anonymous")
   })
 })

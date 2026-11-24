@@ -5,7 +5,10 @@
 
 import type { CreativeStrategy } from "@/lib/ai-intelligence/creative-strategy"
 import { validateCreativeStrategyForImage } from "@/lib/ai-intelligence/creative-strategy-guard"
-import { filterEssentialSafetyConstraints } from "@/lib/graphic-studio/essential-safety-constraints"
+import {
+  filterEssentialSafetyConstraints,
+  scrubVisualIdeaForApprovedCopy,
+} from "@/lib/graphic-studio/essential-safety-constraints"
 import { productionLeanImageEnabled } from "@/lib/ai-config/production"
 
 export const LEAN_IMAGE_PROMPT_VERSION = "lean-image-v2"
@@ -47,9 +50,13 @@ export function compileLeanImagePrompt(input: LeanImagePromptInput): string {
       })
     : { ok: false as const, reason: "none" }
 
-  const visualDirection = validated.ok
+  const rawVisualDirection = validated.ok
     ? validated.visualDirection
     : (input.visualIdea || "").trim()
+  const visualDirection = scrubVisualIdeaForApprovedCopy(rawVisualDirection, {
+    approvedHeadline: input.approvedHeadline,
+    approvedMessage: input.approvedMessage,
+  })
 
   const objective = (input.communicationObjective || "").trim()
   const style = (input.style || "").trim()

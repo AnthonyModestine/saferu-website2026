@@ -8,6 +8,10 @@ import { buildResearchPrompt } from "@/lib/graphic-studio/prompts"
 import { leanResearchPromptEnabled } from "@/lib/graphic-studio/lean-research-prompt"
 import { validateCreativeStrategyForImage } from "@/lib/ai-intelligence/creative-strategy-guard"
 import {
+  filterEssentialSafetyConstraints,
+  scrubVisualIdeaForApprovedCopy,
+} from "@/lib/graphic-studio/essential-safety-constraints"
+import {
   SAFETY_RESEARCH_JSON_SCHEMA,
   SAFETY_RESEARCH_LEAN_JSON_SCHEMA,
   SAFETY_RESEARCH_LEAN_WITH_STRATEGY_JSON_SCHEMA,
@@ -75,6 +79,15 @@ function parseResearchJson(raw: string): AiResult<SafetyResearchResult> {
       data.visual_concept = validated.strategy.primaryVisualConcept
     }
   }
+
+  // Avoid research concepts that instruct unapproved phone-screen / bubble copy.
+  data.visual_concept = scrubVisualIdeaForApprovedCopy(data.visual_concept, {
+    approvedHeadline: data.headline,
+    approvedMessage: data.message,
+  })
+  data.important_visual_details = filterEssentialSafetyConstraints(data.important_visual_details, {
+    max: 4,
+  })
 
   return { ok: true, data }
 }

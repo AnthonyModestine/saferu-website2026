@@ -64,7 +64,7 @@ Campaign standards:
 - When calculatedTiming.nearbyHoliday is present, plan for lightly festive seasonal color on some included stages (especially announcement, highlight, event_day, thank_you) without inventing holiday programming.
 - Do not invent cost, registration, capacity, accessibility, parking, weather plans, activities, partners, sponsors, attendance, outcomes, assets, or logistics.
 - Skip optional_final for registration-only, closed-registration, sold-out, private, limited-capacity, early-morning, travel-dependent, or otherwise impractical events.
-- A thank-you can be planned, but unsupported post-event results must be omitted or marked for verification.
+- A thank-you can be planned, but unsupported post-event results must be omitted or marked for verification. Thank-you / post-event copy prepared before the event occurs must be treated as a draft for review after the event.
 - If a safe campaign cannot be planned from the supplied facts, return needs_human_review.
 
 Return only JSON matching the strict schema.`
@@ -78,6 +78,7 @@ If agencyVoiceMemory is present, match that PIO's learned voice (tone, length, f
 
 Hard safeguards:
 - Never invent or imply unsupported activities, registration, cost, capacity, parking, accessibility, weather, sponsors, partners, results, quotes, urgency, availability, or ownership.
+- For thank_you / post-event stages written before the event occurs, do not invent attendance or outcomes; add detailsToVerify noting the copy is a draft for review after the event.
 - Omit missing facts and add a concise detailsToVerify item when publication depends on confirmation.
 - Use exact supplied dates/times/locations where relevant. Relative language such as today/tomorrow must match code-calculated timing.
 - Hosting owns the invitation. Co-hosting names both organizations early and shares credit. Promoting names the host and uses supporter language. Participating names the host and focuses on what people can find from the agency, only when supported.
@@ -418,6 +419,35 @@ function normalizeQualityOrder(
   }
 }
 
+function missingQualityKeys(
+  quality: EventQualityResult,
+  included: CampaignSlot[]
+): string[] {
+  const have = new Set(quality.posts.map((post) => post.key))
+  return included.filter((slot) => !have.has(slot.key)).map((slot) => slot.key)
+}
+
+function mergeQualityReviews(
+  base: EventQualityResult,
+  supplement: EventQualityResult,
+  included: CampaignSlot[]
+): EventQualityResult | null {
+  const byKey = new Map<string, EventQualityResult["posts"][number]>()
+  for (const post of base.posts) byKey.set(post.key, post)
+  for (const post of supplement.posts) {
+    if (!byKey.has(post.key)) byKey.set(post.key, post)
+  }
+  const merged: EventQualityResult = {
+    ...base,
+    posts: Array.from(byKey.values()),
+    humanReviewReason: [base.humanReviewReason, supplement.humanReviewReason]
+      .filter(Boolean)
+      .join(" ")
+      .trim(),
+  }
+  return normalizeQualityOrder(merged, included)
+}
+
 function validateStrategy(
   strategy: EventStrategy,
   eligible: CampaignSlot[],
@@ -627,12 +657,47 @@ export async function generateEventPostsWithAI(
     0
   )
   if (!qualityResult.ok) return qualityResult
-  const normalizedQuality = normalizeQualityOrder(qualityResult.data, included)
+  let normalizedQuality = normalizeQualityOrder(qualityResult.data, included)
   if (!normalizedQuality) {
-    return {
-      ok: false,
-      reason: "invalid_json",
-      detail: "Quality gate did not review every included post.",
+    const missing = missingQualityKeys(qualityResult.data, included)
+    // One quality-only retry for missing reviews — do not regenerate successful writer drafts.
+    const qualityRetry = await structuredCall(
+      openai,
+      QUALITY_PROMPT,
+      {
+        facts: safeFacts,
+        channel,
+        channelConstraints: channelConstraints(channel),
+        calculatedTiming,
+        strategy: strategyResult.data,
+        draft: {
+          ...writerResult.data,
+          posts: writerResult.data.posts.filter(
+            (post) => missing.length === 0 || missing.includes(post.key)
+          ),
+        },
+        missingKeys: missing,
+        instruction:
+          missing.length > 0
+            ? `Review ONLY these missing campaign keys exactly once and return a quality review for each: ${missing.join(", ")}. Do not omit any listed key.`
+            : "Review every included campaign post exactly once. Return one quality review per included key with no duplicates or omissions.",
+      },
+      EVENT_QUALITY_RESPONSE_FORMAT,
+      eventQualitySchema,
+      4000,
+      0
+    )
+    if (!qualityRetry.ok) return qualityRetry
+    normalizedQuality =
+      missing.length > 0
+        ? mergeQualityReviews(qualityResult.data, qualityRetry.data, included)
+        : normalizeQualityOrder(qualityRetry.data, included)
+    if (!normalizedQuality) {
+      return {
+        ok: false,
+        reason: "invalid_json",
+        detail: "Quality gate did not review every included post.",
+      }
     }
   }
   qualityResult = {
@@ -729,7 +794,41 @@ export async function generateEventPostsWithAI(
       0
     )
     if (!qualityResult.ok) return qualityResult
-    const normalizedRetryQuality = normalizeQualityOrder(qualityResult.data, included)
+    let normalizedRetryQuality = normalizeQualityOrder(qualityResult.data, included)
+    if (!normalizedRetryQuality) {
+      const missing = missingQualityKeys(qualityResult.data, included)
+      const qualityOnlyRetry = await structuredCall(
+        openai,
+        QUALITY_PROMPT,
+        {
+          facts: safeFacts,
+          channel,
+          channelConstraints: channelConstraints(channel),
+          calculatedTiming,
+          strategy: strategyResult.data,
+          draft: {
+            ...writerResult.data,
+            posts: writerResult.data.posts.filter(
+              (post) => missing.length === 0 || missing.includes(post.key)
+            ),
+          },
+          missingKeys: missing,
+          instruction:
+            missing.length > 0
+              ? `Review ONLY these missing campaign keys exactly once: ${missing.join(", ")}.`
+              : "Review every included campaign post exactly once with no duplicates or omissions.",
+        },
+        EVENT_QUALITY_RESPONSE_FORMAT,
+        eventQualitySchema,
+        4000,
+        0
+      )
+      if (!qualityOnlyRetry.ok) return qualityOnlyRetry
+      normalizedRetryQuality =
+        missing.length > 0
+          ? mergeQualityReviews(qualityResult.data, qualityOnlyRetry.data, included)
+          : normalizeQualityOrder(qualityOnlyRetry.data, included)
+    }
     if (!normalizedRetryQuality) {
       return {
         ok: false,
@@ -769,10 +868,18 @@ export async function generateEventPostsWithAI(
 
   const draftByKey = new Map(writerResult.data.posts.map((post) => [post.key, post]))
   const qualityByKey = new Map(qualityResult.data.posts.map((post) => [post.key, post]))
+  const eventIsFuture = facts.today < facts.eventDate
   const posts = included.map((slot): GeneratedEventPost => {
     const post = draftByKey.get(slot.key)!
     const strategySlot = strategyByKey.get(slot.key)!
     const qualityPost = qualityByKey.get(slot.key)!
+    const details = [
+      ...post.detailsToVerify,
+      ...qualityPost.detailsToVerify,
+    ]
+    if (eventIsFuture && (slot.key === "thank_you" || /post[- ]?event/i.test(slot.timingLabel))) {
+      details.push("Draft for review after the event — do not publish until outcomes are confirmed.")
+    }
     return {
       key: slot.key,
       postDate: slot.recommendedPostDate,
@@ -786,9 +893,7 @@ export async function generateEventPostsWithAI(
       message: post.message.slice(0, channel === "X" ? 280 : 4500),
       callToAction: post.callToAction.slice(0, channel === "X" ? 100 : 400),
       suggestedImage: post.suggestedImage.slice(0, 400),
-      detailsToVerify: [
-        ...new Set([...post.detailsToVerify, ...qualityPost.detailsToVerify]),
-      ].slice(0, 20),
+      detailsToVerify: [...new Set(details)].slice(0, 20),
       qualityStatus: "approved",
       tag: post.tag.slice(0, 80) || facts.eventName.slice(0, 80),
     }

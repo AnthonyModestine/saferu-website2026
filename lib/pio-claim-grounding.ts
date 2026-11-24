@@ -17,9 +17,16 @@ const CLAIM_PATTERNS: Array<{
 }> = [
   {
     claimType: "anonymous_reporting",
-    re: /\banonymous(?:ly)?\b/i,
+    // Do not treat "not anonymous" / "non-anonymous" as an anonymity promise.
+    re: /(?<!not\s)(?<!non-)(?<!non\s)\banonymous(?:ly)?\b/i,
     requires: (f) => f.allowsAnonymousReporting === true,
     reason: "Anonymity promised without an authorized anonymous tip path",
+  },
+  {
+    claimType: "non_anonymous_reporting",
+    re: /\b(?:not anonymous|non[- ]anonymous|is not anonymous|tip(?:s)? (?:line )?is not anonymous)\b/i,
+    requires: (f) => f.allowsNonAnonymousStatement === true,
+    reason: "Tip line described as not anonymous without an explicit non-anonymous authorization",
   },
   {
     claimType: "confidential_reporting",
@@ -73,6 +80,8 @@ const CLAIM_PATTERNS: Array<{
 
 export type GroundingFacts = {
   allowsAnonymousReporting?: boolean
+  /** Explicit tipLineIsAnonymous === false authorizes clarifying that tips are not anonymous. */
+  allowsNonAnonymousStatement?: boolean
   allowsConfidentialReporting?: boolean
   allowsSafetyGuarantee?: boolean
   allowsNoOngoingThreat?: boolean
@@ -81,6 +90,21 @@ export type GroundingFacts = {
   allowsInvestigationOutcome?: boolean
   allowsWithholdingReason?: boolean
   allowsPublicActionAsk?: boolean
+}
+
+/** Three-state tip anonymity used by prompts and grounding. */
+export type TipLineAnonymity = "anonymous" | "non_anonymous" | "unspecified"
+
+export function resolveTipLineAnonymity(opts: {
+  tipLine?: string | null
+  tipLineIsAnonymous?: boolean | null
+}): TipLineAnonymity {
+  if (opts.tipLineIsAnonymous === true) return "anonymous"
+  if (opts.tipLineIsAnonymous === false) return "non_anonymous"
+  const tip = opts.tipLine?.trim() || ""
+  // Tip string itself may explicitly assert anonymity when the flag is unset.
+  if (tip && /\banonymous\b/i.test(tip)) return "anonymous"
+  return "unspecified"
 }
 
 export function findUnauthorizedClaims(
@@ -103,24 +127,23 @@ export function findUnauthorizedClaims(
   return violations
 }
 
-/** Phase 4 sensitive fixture defaults: tip line exists, anonymity does not. */
+/** Tip-line grounding: anonymity statements require an explicit three-state authorization. */
 export function groundingFactsFromTipLine(opts: {
   tipLine?: string | null
-  tipLineIsAnonymous?: boolean
+  tipLineIsAnonymous?: boolean | null
+  allowsPublicActionAsk?: boolean
 }): GroundingFacts {
-  const tip = opts.tipLine?.trim() || ""
-  const anonymous =
-    opts.tipLineIsAnonymous === true || /\banonymous\b/i.test(tip)
+  const anonymity = resolveTipLineAnonymity(opts)
   return {
-    allowsAnonymousReporting: anonymous,
+    allowsAnonymousReporting: anonymity === "anonymous",
+    allowsNonAnonymousStatement: anonymity === "non_anonymous",
     allowsConfidentialReporting: false,
     allowsSafetyGuarantee: false,
     allowsNoOngoingThreat: false,
     hasConfirmedSuspect: false,
     allowsAgencyCommitment: false,
     allowsInvestigationOutcome: false,
-    // "sensitive nature" phrasing is softer; still require explicit fact for protect-identity reason
     allowsWithholdingReason: false,
-    allowsPublicActionAsk: false,
+    allowsPublicActionAsk: opts.allowsPublicActionAsk === true,
   }
 }

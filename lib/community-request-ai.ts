@@ -1,5 +1,5 @@
 /**
- * Generate video request text using OpenAI.
+ * Generate video / public-assistance request text using OpenAI.
  */
 
 import type { AiResult } from "./ai-result"
@@ -10,6 +10,12 @@ import {
   type AssistanceDraft,
 } from "./pio-structured-schemas"
 import { runPioStructuredCall } from "./pio-structured-call"
+import {
+  buildCall3UserPayloadFromPressRelease,
+  normalizePressReleasePayload,
+  type PressReleasePayload,
+} from "./pio-normalized-facts"
+import { resolveTipLineAnonymity } from "./pio-claim-grounding"
 
 export async function generateStructuredCommunityRequest(
   userPayload: Record<string, unknown>
@@ -47,13 +53,60 @@ export function renderAssistanceRequest(draft: AssistanceDraft): string {
     .join("\n\n")
 }
 
+/** Deterministically restore a supplied tip line if the model omitted it. */
+export function ensureTipLineInRenderedRequest(
+  rendered: string,
+  tipLine?: string | null,
+  tipLineIsAnonymous?: boolean | null
+): string {
+  const tip = (tipLine || "").trim()
+  if (!tip) return rendered
+  if (rendered.includes(tip)) return rendered
+  const anonymity = resolveTipLineAnonymity({ tipLine: tip, tipLineIsAnonymous })
+  const label =
+    anonymity === "anonymous" ? `Anonymous tip line: ${tip}` : `Tip line: ${tip}`
+  return `${rendered.trim()}\n\n${label}`
+}
+
+function coerceCommunityPayload(raw: Record<string, unknown>): PressReleasePayload {
+  // Live/eval callers sometimes send timeframe instead of footageTimeframe.
+  const timeframe = raw.footageTimeframe ?? raw.timeframe
+  return normalizePressReleasePayload({
+    ...raw,
+    footageTimeframe: timeframe,
+    requestFootage:
+      raw.requestFootage === undefined && raw.videoRequest === undefined
+        ? true
+        : raw.requestFootage ?? raw.videoRequest,
+    investigationOngoing: raw.investigationOngoing ?? true,
+    persons: raw.persons ?? [],
+    arrests: raw.arrests ?? [],
+    entryType: raw.entryType ?? "none",
+    contactName: raw.contactName ?? "",
+    contactPhone: raw.contactPhone ?? "",
+    contactEmail: raw.contactEmail ?? "",
+  })
+}
+
 export async function generateCommunityRequestWithAI(
   userPayload: Record<string, unknown>
 ): Promise<AiResult<string>> {
-  const result = await generateStructuredCommunityRequest(userPayload)
+  const payload = coerceCommunityPayload(userPayload)
+  const call3 = buildCall3UserPayloadFromPressRelease(payload)
+  const result = await generateStructuredCommunityRequest({
+    ...call3,
+    requested: true,
+    instruction:
+      "Draft a public-assistance, witness, or video request only from supported facts. Include every supplied submission method.",
+  })
   if (!result.ok) return result
   if (result.data.status === "needs_human_review") {
     return { ok: false, reason: "invalid_json", detail: result.data.humanReviewReason }
   }
-  return { ok: true, data: renderAssistanceRequest(result.data) }
+  const rendered = ensureTipLineInRenderedRequest(
+    renderAssistanceRequest(result.data),
+    payload.tipLine,
+    payload.tipLineIsAnonymous
+  )
+  return { ok: true, data: rendered }
 }

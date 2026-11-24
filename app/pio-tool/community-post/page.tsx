@@ -462,7 +462,7 @@ export default function CommunityPostPage() {
                   />
                 </div>
                 <div className="space-y-2">
-                  <Label htmlFor="tipLine">Anonymous Tip Line (optional)</Label>
+                  <Label htmlFor="tipLine">Tip Line (optional)</Label>
                   <Input
                     id="tipLine"
                     placeholder="e.g., 1-800-TIPS"
