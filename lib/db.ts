@@ -441,6 +441,30 @@ async function ensureSchemaInner(): Promise<void> {
   `
   await db`CREATE INDEX IF NOT EXISTS idx_rate_limit_reset ON rate_limit_buckets (reset_at)`
 
+  // Failed-login lockout (per hashed account key). See lib/login-lockout.ts.
+  await db`
+    CREATE TABLE IF NOT EXISTS login_attempt_state (
+      email_key TEXT PRIMARY KEY,
+      failed_count INT NOT NULL DEFAULT 0,
+      locked_until_ms BIGINT,
+      updated_at_ms BIGINT NOT NULL
+    )
+  `
+  // Counts racing failures that landed while a lock was already active (distinguishes the tripping request).
+  await db`ALTER TABLE login_attempt_state ADD COLUMN IF NOT EXISTS blocked_count INT NOT NULL DEFAULT 0`
+  await db`CREATE INDEX IF NOT EXISTS idx_login_attempt_state_updated ON login_attempt_state (updated_at_ms)`
+  await db`
+    CREATE TABLE IF NOT EXISTS login_security_events (
+      id TEXT PRIMARY KEY,
+      created_at_ms BIGINT NOT NULL,
+      email_key TEXT NOT NULL,
+      event_type TEXT NOT NULL,
+      ip_key TEXT,
+      detail TEXT
+    )
+  `
+  await db`CREATE INDEX IF NOT EXISTS idx_login_security_events_key ON login_security_events (email_key, created_at_ms)`
+
   await db`
     CREATE TABLE IF NOT EXISTS weekly_campaign_batches (
       id TEXT PRIMARY KEY,

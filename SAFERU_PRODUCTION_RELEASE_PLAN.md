@@ -1,38 +1,46 @@
-# SaferU Production Release Plan: Press Center RC `917e849`
+# SaferU Production Release Plan: Press Center RC (login lockout + release prep)
 
-Status: **PLAN ONLY. Nothing here has been run against Production.** Commercial testing is paused. Written 2026-11-29 after the Press Center audit (`PRESS_CENTER_AUDIT_REPORT.md`, sections 14-17).
+Status: **PLAN ONLY. Nothing here has been run against Production.** Commercial testing is paused. Originally written 2026-11-29 after the Press Center audit (`PRESS_CENTER_AUDIT_REPORT.md`, sections 14-17); revised 2026-11-29 (evening) for the login-lockout RC.
 
 | | |
 |---|---|
-| Release candidate | commit `917e849` on `staging/ai-lean-v2` (parent `c7fa0b6`) |
-| Verified on Preview | `dpl_5tLTiYtcGD2R1Bnw8oEWNo8pEMWL`, alias `saferu-commercial-validation.vercel.app`, Neon hostHash `884539a08487` |
+| Release candidate (code) | commit `COMMIT_PLACEHOLDER` on `staging/ai-lean-v2` = `917e849` (Press Center hardening) + `47f4456` (audit report/plan) + **login lockout and release prep**. Fill in after the commit |
+| Verified on Preview | `DEPLOY_PLACEHOLDER`, alias `saferu-commercial-validation.vercel.app`, Neon hostHash `884539a08487`, Stripe **test** mode (SaferU Commercial Testing sandbox) |
+| Superseded RC | `917e849` / `dpl_5tLTiYtcGD2R1Bnw8oEWNo8pEMWL` (no login lockout). Do not ship it |
 | Currently in Production | `dpl_5iEpoVmnKBQyX4JZRx32dFN3XtWq` (saferu.com, www, saferu-backend.vercel.app), built by CLI from `c7fa0b6` + a dirty tree at 14:09 ET 2026-11-28. Not reproducible from git |
 | Production Neon hostHash | `d9e5e04eb3dd` (never use this value in a Preview deploy; the QA routes refuse it) |
-| Production DB changes | **Additive and idempotent** (see section 3). No column or table is dropped or retyped |
+| Production DB changes | **Additive and idempotent** (section 3), including the two new login-security tables. No column or table is dropped or retyped |
 
 ## 0. Rules for the release
 
-1. Deploy **a commit**, never a working tree. Push `917e849` (and the docs commit) to GitHub first so the deployment carries real git metadata.
-2. Deploy from a clean clone whose `origin` is the real GitHub URL (a git worktree or a local-path clone gets no git metadata from the Vercel CLI; this cost three extra Preview deploys during the audit).
+1. Deploy **a commit**, never a working tree. Push the RC commit (and any docs-only commit after it) to GitHub first so the deployment carries real git metadata.
+2. Deploy from a clean clone whose `origin` is the real GitHub URL (a git worktree or a local-path clone gets no git metadata from the Vercel CLI).
 3. Low-traffic window, one person watching logs, rollback decision made in advance (section 7).
 4. No pricing, plan or Stripe catalog change in this release.
-5. The unstaged site/SEO/content-migration work is **not** part of this release. It needs its own plan; do not bundle it.
+5. The unstaged site/SEO/content-migration work (about, categories, sitemap, library graphics, Squarespace migration, `scripts/squarespace-graphics-migration/*`) is **not** part of this release. It needs its own plan; do not bundle it.
+6. **Never test the lockout on a real customer, on `a@saferu.com`, or on the admin account.** Use a throwaway member created for the window (section 5.1, check 3b) and clear the lock afterwards (section 7.2).
 
 ## 1. Pre-release checklist (all must be "done" before the window)
 
 | ID | Item | Owner | Done |
 |---|---|---|---|
-| P-1 | **Neon backup**: create a named branch or snapshot of the Production database (and note the point-in-time-restore timestamp) immediately before deploy. Record branch name and time here | owner | [ ] |
-| P-2 | **Export tables** (belt and braces, CSV or `pg_dump`) for `pio_token_balances`, `pio_token_reservations`, `free_members`, `member_sessions`, `stripe_processed_events`, `graphic_studio_records`. Store outside the repo | owner | [ ] |
-| P-3 | **Read-only B-1 sizing query** on Production Neon (no writes): `SELECT count(*) FILTER (WHERE packs > 0), sum(packs) FROM pio_token_balances;` and compare with Stripe token-pack purchases (`saferu_tokens_25k/50k/125k`). Decide: leave inflated packs as goodwill, or apply labeled admin adjustments. **The deploy does not repair existing inflation** | owner | [ ] |
-| P-4 | **Production env verification** in the Vercel dashboard (names and modes only, do not paste values): see section 2 | owner | [ ] |
-| P-5 | **Stripe live**: the webhook endpoint for `https://saferu.com/api/webhooks/stripe` is enabled, its signing secret equals Production `STRIPE_WEBHOOK_SECRET`, and `STRIPE_SECRET_KEY` is `sk_live_`. Events delivered: `checkout.session.completed`, `invoice.paid`, `customer.subscription.*`. Production price ids still match `saferu_press_center_monthly/annual` and the three token packs | owner | [ ] |
-| P-6 | Confirm **Preview env vars are not reused**: Preview uses the isolated Neon (`884539a08487`), Stripe test mode, and `SAFERU_COMMERCIAL_VALIDATION`. Production must not have `SAFERU_COMMERCIAL_VALIDATION` set | owner | [ ] |
-| P-7 | Run once more on the exact commit: `npm run test:commercial`, `test:press-center`, `test:press-dates`, `test:graphic-studio`, and `next build` (all green on 2026-11-29) | agent/owner | [ ] |
+| P-1 | **Neon backup** of Production (named branch + recorded PITR timestamp) immediately before deploy, following **section 2A** exactly. Record branch name, timestamp and the verification result in section 9 | owner | [ ] |
+| P-2 | **Export tables** (belt and braces, `pg_dump --data-only`, section 2A step 7) for `pio_token_balances`, `pio_token_reservations`, `free_members`, `member_sessions`, `stripe_processed_events`, `graphic_studio_records`. Store outside the repo, encrypted; they contain member emails and password hashes | owner | [ ] |
+| P-3 | **Read-only B-1 sizing queries** on Production Neon (section 3A). No writes. Compare with Stripe one-time pack payments for `generations-*` and decide: leave inflated packs as goodwill, or apply labeled admin adjustments. **The deploy does not repair existing inflation** | owner | [ ] |
+| P-4 | **Production env verification** in the Vercel dashboard (names and modes only, do not paste values): section 2 | owner | [ ] |
+| P-5 | **Stripe live** (section 2B): webhook endpoint for `https://saferu.com/api/webhooks/stripe` is enabled in **live mode** with at least `checkout.session.completed` and `checkout.session.async_payment_succeeded` (these credit packs) plus `customer.subscription.created/updated/deleted` and `invoice.payment_succeeded/payment_failed`; its signing secret equals Production `STRIPE_WEBHOOK_SECRET`; `STRIPE_SECRET_KEY` is `sk_live_`; a **default Customer portal configuration is saved in live mode** (the "Manage billing" button fails without one) | owner | [ ] |
+| P-6 | Confirm **Preview env vars are not reused**: Preview uses the isolated Neon (`884539a08487`), Stripe test mode (`pk_test_`/`sk_test_`), and `SAFERU_COMMERCIAL_VALIDATION`. Production must not have `SAFERU_COMMERCIAL_VALIDATION` set | owner | [ ] |
+| P-7 | Run once more on the exact commit: `npm run test:login-security` (21), `npm run test:commercial` (86, includes lockout), `test:press-center`, `test:press-dates`, `test:graphic-studio`, and `next build` | agent/owner | [ ] |
 | P-8 | Decide support stance for members affected by Production defects #1, #2, #5 (blank or useless charged output). Goodwill refunds are an **owner decision**; none were made | owner | [ ] |
 | P-9 | **Repo hygiene:** `data/admin-users.json`, `free-members.json`, `member-sessions.json` are tracked in git (admin password hashes, member data). Move admins to `ADMIN_PASSWORD_HASH` + DB or env, rotate the admin password, `git rm --cached` the files, add `data/admin-users.json` to `.vercelignore`. Not blocking the RC, but do it before the repo is shared more widely | owner | [ ] |
 | P-10 | Remove `SAFERU_CONTENT_CUTOVER_SECRET` from Production once cutover work is complete | owner | [ ] |
 | P-11 | Tell shared-computer agencies (optional) that history now lives per member in the browser: **old, pre-release history stored under the unscoped key is no longer shown automatically**; the member sees an import or discard prompt (`legacy-local-data-notice`) | owner | [ ] |
+| **Login security (new)** | | | |
+| P-12 | **DB role can create tables.** The Production database role behind `POSTGRES_URL` must be allowed `CREATE TABLE` / `CREATE INDEX` / `ALTER TABLE ADD COLUMN` (the app already does this for `pio_token_ledger`, `stripe_processed_events`, etc., so it is normally true). Lockout **fails closed**: if `login_attempt_state` cannot be created or written, wrong-password attempts and the post-login counter reset return a generic 500 instead of a 401/session. Verify by running the section 3 DDL once as the app role on the backup branch (section 2A step 6) | owner | [ ] |
+| P-13 | `POSTGRES_URL`/`DATABASE_URL` is set on **Production**. With no database on Vercel Preview/Production the lockout module throws on purpose; it never falls back to in-memory there. (Local dev and unit tests use the in-memory fallback.) | owner | [ ] |
+| P-14 | **Support runbook** for "I am locked out": the lock is 15 minutes, fixed, never extended; members can simply wait. If support must clear it sooner, use the owner-approved SQL in section 7.2. Support must **not** tell a locked-out person whether an account exists (the lock message is identical for unknown emails) | owner | [ ] |
+| P-15 | **Accepted trade-off:** anyone who knows an email can lock that account's *password sign-in* for 15 minutes with three bad attempts (a lockout-DoS). Mitigations in this RC: the per-IP limiter still applies (15 per 15 min member, 10 per 15 min admin), forgot-password/reset is **unaffected** (an email reset still works while locked), Stripe/paid access and existing sessions are unaffected. Owner accepts this or asks for CAPTCHA/IP-aware throttling as a follow-up | owner | [ ] |
+| P-16 | **Admin lock:** the bootstrap admin (`ADMIN_PASSWORD_HASH`, no `admin-users.json` rows) uses one shared counter for all identifiers; named admins use one counter per admin id (username, email and email-local-part share it). Make sure a second admin path exists (another admin user, or Vercel env change plus redeploy) in case the only admin is locked at a bad moment | owner | [ ] |
 
 ## 2. Environment (Production), names only
 
@@ -40,10 +48,10 @@ Must exist and be correct (Production scope, not Preview):
 
 | Variable | Requirement |
 |---|---|
-| `POSTGRES_URL` / `DATABASE_URL` | Production Neon only (hostHash `d9e5e04eb3dd`) |
+| `POSTGRES_URL` / `DATABASE_URL` | Production Neon only (hostHash `d9e5e04eb3dd`). Required by login lockout (fail closed without it) |
 | `STRIPE_SECRET_KEY` | `sk_live_...`. `lib/stripe-mode.ts` refuses to mix modes |
-| `NEXT_PUBLIC_STRIPE_PUBLISHABLE_KEY` | `pk_live_...` (already observed live) |
-| `STRIPE_WEBHOOK_SECRET` | Signing secret of the **Production** webhook endpoint |
+| `NEXT_PUBLIC_STRIPE_PUBLISHABLE_KEY` | `pk_live_...` (**observed live** in saferu.com public JS on 2026-11-29; no `pk_test_`, `sk_` or `whsec_` in the 30 chunks scanned) |
+| `STRIPE_WEBHOOK_SECRET` | Signing secret of the **Production live-mode** webhook endpoint |
 | `OPENAI_API_KEY` | Present; project budget alert set |
 | `RESEND_API_KEY`, `RESEND_FROM` | `RESEND_FROM` is **required in production** (e.g. `SaferU <support@saferu.com>`); sending from `onboarding@resend.dev` is refused. Email verification and password reset depend on it |
 | `NEXT_PUBLIC_APP_URL` / `APP_URL` | `https://saferu.com` (used for Stripe return URLs and verification links) |
@@ -52,45 +60,141 @@ Must exist and be correct (Production scope, not Preview):
 | `SAFERU_COMMERCIAL_VALIDATION` | **Must NOT be set** in Production |
 | `SAFERU_CONTENT_CUTOVER_SECRET` | Remove after cutover (P-10) |
 
-No new environment variable is introduced by `917e849` beyond what Preview already uses. Verify rather than assume (P-4).
+**No new environment variable** is introduced by login lockout (it only needs the existing database URL). Verify rather than assume (P-4).
+
+### 2A. Neon Production backup (P-1, P-2): exact procedure
+
+Do this inside the release window, after the last customer-impacting change and **before** the Vercel deploy. Nothing below prints or stores a connection string in this repo.
+
+**Step 1. Identify the Production Neon project and endpoint by hostHash `d9e5e04eb3dd`.**
+The app's fingerprint is `sha256(<database hostname>)` truncated to 12 hex characters (see `dbHostFingerprint` in `app/api/admin/preview-token-exhaust/route.ts`). In the Neon console, open each project, then *Connect* and copy only the **hostname** (the `ep-...neon.tech` part, **not** the password). Hash it locally:
+
+```powershell
+node -e "console.log(require('crypto').createHash('sha256').update(process.argv[1]).digest('hex').slice(0,12))" ep-xxxx-xxxx-pooler.us-east-2.aws.neon.tech
+```
+
+Check both the `-pooler` and the direct hostname; whichever env var the app reads (`POSTGRES_URL` first, see `getConfiguredDatabaseEnvVar` in `lib/db.ts`) is the one that must print `d9e5e04eb3dd`. The project and branch whose endpoint prints that value is **Production**. Write down the Neon project id and the parent branch name (usually `main`/`production`). If nothing matches, stop: you are looking at the wrong project (Preview/commercial validation is `884539a08487`).
+
+**Step 2. Record the point-in-time-restore anchor.**
+
+```powershell
+$anchor = (Get-Date).ToUniversalTime().ToString("yyyy-MM-ddTHH:mm:ssZ"); $anchor
+```
+
+Confirm in the console (*Project settings > Storage / Restore window*) that the project's history retention window covers at least the deploy time plus 24 hours. If it does not (free tier retention is short), the named branch in step 3 is the only safe copy, so do step 3 and keep it for at least 7 days.
+
+**Step 3. Create a named backup branch (copy-on-write snapshot).**
+
+```powershell
+npx neonctl@latest auth
+npx neonctl@latest projects list
+npx neonctl@latest branches list --project-id <PROJECT_ID>
+npx neonctl@latest branches create --project-id <PROJECT_ID> --name pre-release-login-lockout-<YYYYMMDD-HHMM> --parent <PRODUCTION_BRANCH_NAME>
+```
+
+Console alternative: *Branches > Create branch*, parent = the Production branch, **Data = Current data** (or *Past data* with the step 2 timestamp), name as above. Do **not** attach the Production app or any env var to this branch. It holds real member emails and password hashes: restrict access, delete it after the release has been stable for 7-14 days.
+
+**Step 4. Optional named snapshot.** If the project has Neon *Backup & Restore > Snapshots*, create one named `pre-release-login-lockout-<date>` as a second copy.
+
+**Step 5. Verify the backup (checklist below).**
+
+**Step 6. Dry-run the migration on the backup branch** (not on Production). Create a **temporary child branch of the backup**, connect with the app role, and execute the DDL in section 3 (`CREATE TABLE IF NOT EXISTS login_attempt_state ...` etc.). It must succeed with no error. Delete the temporary child branch afterwards. This closes P-12 without touching Production.
+
+**Step 7. Table exports** (P-2). Use the **direct (non-pooled)** connection string from the console, in a shell variable, never in a file in the repo:
+
+```powershell
+$env:PGURL = "<paste from Neon console>"
+foreach ($t in "pio_token_balances","pio_token_reservations","free_members","member_sessions","stripe_processed_events","graphic_studio_records") {
+  pg_dump --data-only --no-owner --table=$t $env:PGURL | Set-Content -Encoding utf8 "D:\saferu-backup\$t.sql"
+}
+Remove-Item Env:PGURL
+```
+
+**Backup verification checklist (all must be ticked, record results in section 9):**
+
+- [ ] The branch `pre-release-login-lockout-<date>` shows state **ready**, parent = the Production branch, created within the last 15 minutes
+- [ ] Its creation timestamp and the step 2 anchor are written in section 9
+- [ ] Read-only connect to the backup branch works (use a temporary compute or a child branch; never reuse the Production connection string)
+- [ ] Row counts on the backup equal Production for `free_members`, `pio_token_balances`, `pio_token_ledger` (may be absent on old Production), `stripe_processed_events` (counts may differ by a few rows if customers are active; they must be within the traffic you saw in the interval)
+- [ ] `SELECT max(updated_at) / max(created_at)` style spot-check on `pio_token_balances` and `free_members` is within minutes of the anchor
+- [ ] Two members' balances recorded from the backup (`remaining` = quota minus `monthly_used` plus `packs`) match what `GET /api/pio/generations` returned for the same members before deploy (this is also the "before" evidence for check 5.1.3)
+- [ ] `pg_dump` files exist, are non-empty, and `free_members.sql` contains the expected row count (`grep -c "^COPY\|^INSERT"` or open and eyeball)
+- [ ] Section 3 DDL ran cleanly on a child of the backup (P-12)
+- [ ] The restore command for the **rollback section** (section 7.1) was read once and the person who would run it is named
 
 ## 3. Database migrations
 
-The app creates and alters tables at runtime in `lib/db.ts` (`CREATE TABLE IF NOT EXISTS`, `ALTER TABLE ... ADD COLUMN IF NOT EXISTS`). They run on first request after deploy. For `917e849` the changes are:
+The app creates and alters tables at runtime in `lib/db.ts` (`CREATE TABLE IF NOT EXISTS`, `ALTER TABLE ... ADD COLUMN IF NOT EXISTS`). They run on the first request after deploy that calls `ensureSchema()`. For this RC the changes are:
 
 | Change | Type | Risk |
 |---|---|---|
+| **`login_attempt_state`** (`email_key TEXT PRIMARY KEY`, `failed_count INT`, `locked_until_ms BIGINT`, `updated_at_ms BIGINT`) + `blocked_count INT NOT NULL DEFAULT 0` + index `idx_login_attempt_state_updated` | new table, additive, `IF NOT EXISTS` | Starts empty. Keys are `member:<sha256>` / `admin:<sha256>` of the normalized login identifier (no raw emails, no passwords). Rows older than 30 days with no active lock are purged opportunistically |
+| **`login_security_events`** (`id`, `created_at_ms`, `email_key`, `event_type`, `ip_key`, `detail`) + index `idx_login_security_events_key (email_key, created_at_ms)` | new table, additive, `IF NOT EXISTS` | Append-only audit trail: `login_failed`, `lockout_started`, `login_success_reset`. `ip_key` is a 16-char SHA-256 prefix, never a raw IP. Best-effort writes: an event insert failure never blocks login |
 | `free_members.email_verified_at BIGINT` | add column if missing | Additive. The read-only Production assessment saw email verification already in the deployed source, so this column most likely exists. If it does not, existing members have NULL. Email verification is enforced for Press Center routes (`requireEmailVerified`), so check Production for `email_verified_at IS NULL` among paying members first and backfill (owner-approved) or rely on the in-app resend flow |
 | `pio_token_ledger` + index | new table | Additive; starts empty. Old reservations have no ledger rows (history begins at deploy) |
 | `pio_token_reservations`: `feature, action, description, member_id, project_title, monthly_consumed, packs_consumed, balance_before, balance_after, finalized_at` | add columns | Additive, nullable. Reservations held across the deploy settle using the recorded split or fall back safely |
 | `stripe_processed_events`, `rate_limit_buckets`, `email_verification_tokens`, `password_reset_tokens` | create if missing | Additive |
 | `graphic_studio_records`, `agency_voice_memory`, `agency_settings_profiles`, `member_last_logins` | create if missing | Additive |
 
-Nothing is dropped, renamed or retyped, so the previous deployment keeps working against the migrated database (rollback-safe).
+Nothing is dropped, renamed or retyped, so the previous deployment keeps working against the migrated database (rollback-safe). The two login tables are simply ignored by the old code.
 
-**Pre-deploy SQL checks (read-only):**
+DDL actually executed (for the section 2A step 6 dry run; copied from `lib/db.ts`):
+
+```sql
+CREATE TABLE IF NOT EXISTS login_attempt_state (
+  email_key TEXT PRIMARY KEY,
+  failed_count INT NOT NULL DEFAULT 0,
+  locked_until_ms BIGINT,
+  updated_at_ms BIGINT NOT NULL
+);
+ALTER TABLE login_attempt_state ADD COLUMN IF NOT EXISTS blocked_count INT NOT NULL DEFAULT 0;
+CREATE INDEX IF NOT EXISTS idx_login_attempt_state_updated ON login_attempt_state (updated_at_ms);
+CREATE TABLE IF NOT EXISTS login_security_events (
+  id TEXT PRIMARY KEY,
+  created_at_ms BIGINT NOT NULL,
+  email_key TEXT NOT NULL,
+  event_type TEXT NOT NULL,
+  ip_key TEXT,
+  detail TEXT
+);
+CREATE INDEX IF NOT EXISTS idx_login_security_events_key ON login_security_events (email_key, created_at_ms);
+```
+
+### 3A. Pre-deploy SQL checks (read-only, owner runs on Production Neon; no writes)
 
 ```sql
 -- members who would be blocked by email verification
 SELECT count(*) FROM free_members WHERE email_verified_at IS NULL;
 -- held reservations that would straddle the deploy
 SELECT count(*) FROM pio_token_reservations WHERE status = 'held';
--- B-1 sizing (P-3)
-SELECT count(*) FILTER (WHERE packs > 0) AS members_with_packs, coalesce(sum(packs),0) AS total_packs FROM pio_token_balances;
 ```
+
+**B-1 investigation (P-3). Read-only. Do not modify balances.**
+
+```sql
+-- Size pack balances vs expected purchases (owner runs on Production Neon)
+SELECT count(*) AS members_with_packs,
+       sum(packs) AS total_packs,
+       avg(packs)::bigint AS avg_packs,
+       max(packs) AS max_packs
+FROM pio_token_balances WHERE packs > 0;
+-- Compare to Stripe one-time pack Checkout sessions / payment intents for generations-* products (Dashboard).
+```
+
+How to compare (Dashboard, live mode): *Payments* filtered to one-time payments of **$10 / $20 / $50** (names "25,000 AI Tokens", "50,000 AI Tokens", "125,000 AI Tokens"; Checkout metadata `productId` = `generations-5` / `generations-12` / `generations-35`). Expected purchased tokens = 25,000 x n10 + 50,000 x n20 + 125,000 x n50 (net of refunds). Compare with `total_packs`. A `total_packs` much greater than expected purchases, spread across many members, is the B-1 refund-to-packs inflation (not fraud). A few members with very large `max_packs` and a Stripe purchase history that does not explain them deserve a closer look in the ledger after the deploy (the ledger starts empty at deploy, so pre-deploy history is only in Stripe plus these totals).
 
 ## 4. Release sequence
 
 | Step | Action | Who |
 |---|---|---|
 | 1 | Pick a low-traffic window. Announce nothing to customers (no downtime expected) | owner |
-| 2 | P-1 and P-2 done; record Neon branch name and time | owner |
-| 3 | Push `917e849` + docs commit to GitHub. Do **not** merge the unstaged site work | owner |
+| 2 | P-1 and P-2 done (section 2A); record Neon branch name and time | owner |
+| 3 | Push the RC commit + any docs commit to GitHub. Do **not** merge the unstaged site work | owner |
 | 4 | Clone clean at the commit; confirm `git log -1` is the intended SHA and `git status` is clean | agent/owner |
-| 5 | `npm ci && npm run test:commercial && npm run test:press-center && npx next build` | agent |
-| 6 | **Preview rehearsal on the Production-shaped config is not possible** (Preview is isolated by design). Instead: deploy to Production with `vercel --prod` from the clean clone **only after** P-1 to P-6 are ticked | owner |
+| 5 | `npm ci && npm run test:login-security && npm run test:commercial && npm run test:press-center && npx next build` | agent |
+| 6 | **Preview rehearsal on the Production-shaped config is not possible** (Preview is isolated by design). Instead: deploy to Production with `vercel --prod` from the clean clone **only after** P-1 to P-6 and P-12 to P-16 are ticked | owner |
 | 7 | Watch the build, then the first 10 minutes of runtime logs (section 6) | owner |
-| 8 | Run post-deploy checks (section 5) with a **real test account**, not a customer | owner |
+| 8 | Run post-deploy checks (section 5) with a **real test account and a throwaway member**, not a customer | owner |
 | 9 | If any check in 5.1 fails: rollback (section 7). If only 5.2 items fail: file and continue | owner |
 
 ## 5. Post-deploy checks
@@ -99,49 +203,110 @@ SELECT count(*) FILTER (WHERE packs > 0) AS members_with_packs, coalesce(sum(pac
 
 1. `https://saferu.com`, `/pricing`, `/sign-in`, `/sign-up`, `/robots.txt`, `/sitemap.xml` return 200.
 2. Sign up a brand-new throwaway member: verification email arrives from `RESEND_FROM`, the link verifies, sign-in works.
-3. Existing paid member signs in; `/pio-tool` loads; `GET /api/pio/generations` returns the **same remaining balance as before the deploy** (record before and after for two members).
+3. Existing paid member signs in (correct password); `/pio-tool` loads; `GET /api/pio/generations` returns the **same remaining balance as before the deploy** (record before and after for two members).
+   - **3b. Login lockout on the throwaway member only:** (a) one wrong password returns **401** with "2 attempts remaining" (a **500** here means the login tables cannot be written: roll back, see P-12); (b) a second wrong password returns "1 attempt remaining"; (c) the third wrong password returns **429** with exactly: "For your security, sign-in is temporarily unavailable after multiple unsuccessful attempts. Please try again in 15 minutes."; (d) the **correct** password is also refused with 429 while locked; (e) clear the lock with the section 7.2 SQL, then the correct password signs in (200) and the next wrong password shows "2 attempts remaining" again (counter reset). Never run this against a real customer, `a@saferu.com` or the admin.
+   - 3c. Forgot-password for the throwaway email still sends while it is locked (reset is deliberately not locked).
 4. One press-release generation by a staff account: non-empty, tokens decrease by the amount shown, a ledger row appears in the admin Members token usage panel.
 5. Insufficient-token path on a staff account with a small balance: 403 `OUT_OF_TOKENS`, modal shows three packs, nothing charged.
-6. Stripe: Dashboard shows the webhook endpoint **healthy**; no 4xx/5xx on deliveries in the first 30 minutes.
+6. Stripe: Dashboard (live) shows the webhook endpoint **healthy**; no 4xx/5xx on deliveries in the first 30 minutes.
 7. `/api/admin/preview-token-exhaust` and `/api/admin/preview-qa-member` return **404 or 403** in Production (they must never operate there).
 8. `GET https://saferu.com/data/admin-users.json` and `/.env` return 404 (probe once, as the owner).
+9. Admin sign-in with the correct password works once (200). Do **not** probe admin with wrong passwords in Production.
 
 ### 5.2 Should pass
 
-9. First real token-pack purchase (own card, smallest pack, refund after): the success page shows "N AI tokens added", balance rises by N, the ledger shows `pack_purchase`, a second webhook delivery is ignored (idempotent).
-10. Graphic Studio: one graphic settles at 10,000 tokens and one revise at 8,000.
-11. PDF export prints without placeholder text.
-12. History: sign in as two staff accounts in one browser; the second sees none of the first's drafts.
-13. X posts: 280 characters or fewer on X; Facebook not clipped.
+10. First real token-pack purchase (own card, smallest pack, refund after): the success page shows "N AI tokens added", balance rises by N, the ledger shows `pack_purchase`, a second webhook delivery is ignored (idempotent). *Preview result for the 50,000-token pack is in `PRESS_CENTER_AUDIT_REPORT.md` (login security RC section).*
+11. Graphic Studio: one graphic settles at 10,000 tokens and one revise at 8,000.
+12. PDF export prints without placeholder text.
+13. History: sign in as two staff accounts in one browser; the second sees none of the first's drafts.
+14. X posts: 280 characters or fewer on X; Facebook not clipped.
 
 ### 5.3 Watch for 24 hours
 
-Vercel runtime errors on `/api/pio/*` and `/api/webhooks/stripe`; OpenAI spend per hour versus baseline; count of `ai_refund` rows (should be rare); support inbox for "charged but blank", "can't sign in", "email not received".
+Vercel runtime errors on `/api/pio/*`, `/api/members/login`, `/api/admin/login` and `/api/webhooks/stripe`; OpenAI spend per hour versus baseline; count of `ai_refund` rows (should be rare); support inbox for "charged but blank", "can't sign in", "locked out", "email not received"; login security events (section 6.1).
 
 ## 6. Metrics and alerts to look at
 
-- 5xx rate on `/api/pio/*`, `/api/members/*`, `/api/webhooks/stripe`
+- 5xx rate on `/api/pio/*`, `/api/members/*`, `/api/admin/login`, `/api/webhooks/stripe`
+- **429 rate on `/api/members/login` and `/api/admin/login`** (lockout responses; a handful per day is normal, a sudden spike means credential stuffing or a lockout-DoS)
 - Stripe webhook failures and retries
 - `pio_token_ledger` rows by `kind` per hour (`ai_settle`, `ai_refund`, `pack_purchase`, `admin_*`)
 - Members hitting `OUT_OF_TOKENS` and the pack conversion rate
 - Resend delivery and bounce rate for verification emails
 
+### 6.1 Login lockout monitoring (read-only SQL, owner)
+
+Event types: `login_failed`, `lockout_started`, `login_success_reset`. Keys are hashes: to look up a known account, compute `'member:' || encode(sha256(convert_to(lower(trim('<email>')),'UTF8')),'hex')` (ASCII emails; admin keys are `admin:` + hash of `id:<adminId>`, so use the aggregate queries for admin).
+
+```sql
+-- last hour by event type
+SELECT event_type, count(*) AS n
+FROM login_security_events
+WHERE created_at_ms > (extract(epoch FROM now()) * 1000 - 3600000)::bigint
+GROUP BY 1 ORDER BY 2 DESC;
+
+-- accounts currently locked
+SELECT count(*) AS locked_now
+FROM login_attempt_state
+WHERE locked_until_ms > (extract(epoch FROM now()) * 1000)::bigint;
+
+-- lockouts started per hour, last 24h (alert if >10/h or a single account repeats)
+SELECT date_trunc('hour', to_timestamp(created_at_ms / 1000.0)) AS hr, count(*) AS lockouts, count(DISTINCT email_key) AS distinct_accounts
+FROM login_security_events
+WHERE event_type = 'lockout_started'
+  AND created_at_ms > (extract(epoch FROM now()) * 1000 - 86400000)::bigint
+GROUP BY 1 ORDER BY 1 DESC;
+
+-- one source locking many accounts (credential stuffing signature)
+SELECT ip_key, count(DISTINCT email_key) AS accounts_locked
+FROM login_security_events
+WHERE event_type = 'lockout_started'
+  AND created_at_ms > (extract(epoch FROM now()) * 1000 - 86400000)::bigint
+GROUP BY 1 HAVING count(DISTINCT email_key) >= 3 ORDER BY 2 DESC;
+
+-- admin lockouts (should be zero; any hit is worth a look)
+SELECT to_timestamp(created_at_ms / 1000.0) AS at, ip_key, detail
+FROM login_security_events
+WHERE event_type = 'lockout_started' AND email_key LIKE 'admin:%'
+ORDER BY created_at_ms DESC LIMIT 20;
+```
+
+Alert thresholds: any admin `lockout_started`; more than 10 `lockout_started` in an hour; one `ip_key` tripping 3 or more accounts; `lockout_started` for a paying member who then emails support (check with the throwaway-style key lookup, section 7.2).
+
 ## 7. Rollback
+
+### 7.1 Application and data
 
 | Situation | Action |
 |---|---|
-| Bad build or runtime errors, no data harm | `vercel rollback` to `dpl_5iEpoVmnKBQyX4JZRx32dFN3XtWq` (or Vercel dashboard: Promote the previous deployment). The schema stays migrated; the old code ignores the new columns and tables |
+| Bad build or runtime errors, no data harm | `vercel rollback` to `dpl_5iEpoVmnKBQyX4JZRx32dFN3XtWq` (or Vercel dashboard: Promote the previous deployment). The schema stays migrated; the old code ignores the new columns and tables, **including the login tables** |
+| Sign-in broken (500 on wrong password or on good login) | Roll back the app immediately (previous deployment has no lockout). The login tables can stay; they are inert. Then diagnose DB permissions (P-12) before re-deploying |
+| Lockout misfires (legitimate members locked repeatedly, admin locked) | First clear the specific lock (7.2). If widespread, roll back the app; no data repair is needed. Do **not** drop the tables during an incident |
 | Wrong token balances or double credits | Pause: put the app in maintenance (promote the previous deployment), then restore the affected rows from P-1/P-2 using the Neon branch. Reconcile `pio_token_balances` against the ledger and Stripe before reopening |
 | Stripe webhook failing | Roll back the app; Stripe retries failed events for up to 3 days, and `stripe_processed_events` keeps replays idempotent. Do not edit the webhook secret during an incident unless it is the proven cause |
 | Email verification locks out existing paying members | Backfill `email_verified_at` for members with an active subscription (labeled, owner-approved SQL), or roll back |
-| Suspected data corruption | Restore the Neon branch from P-1 to a **new** branch, compare, then repoint only with owner approval. Never restore over Production blindly |
+| Suspected data corruption | Restore from the P-1 branch into a **new** branch (`neonctl branches create --parent <backup-branch>`, or Console *Restore* with **Preserve under name**), compare, then repoint only with owner approval. If restoring in place with `neonctl branches restore`, run `neonctl branches restore --help` first and always pass a `--preserve-under-name` so the current state is kept. Never restore over Production blindly |
 
-Rollback is safe at the schema level because all migrations are additive. It is **not** a way to undo token credits that already happened; those need the ledger.
+**Subscription and token preservation.** Rollback and the migration never touch `pio_token_balances`, Stripe subscriptions or customers. Entitlement is read live from Stripe (`getIsPaidByEmail`: active or trialing subscription), so a code rollback cannot remove paid access. Monthly allowance and purchased packs live in `pio_token_balances` and survive both a code rollback and the additive DDL. A Neon **restore** is the only operation that can lose data: it discards every balance change, member signup and password change made after the restore point, so use it only as a last resort and reconcile against Stripe and the ledger first. Rollback is **not** a way to undo token credits that already happened; those need the ledger.
+
+### 7.2 Clearing one member's lock (owner-approved write, support only)
+
+```sql
+-- inspect first
+SELECT failed_count, to_timestamp(locked_until_ms / 1000.0) AS locked_until
+FROM login_attempt_state
+WHERE email_key = 'member:' || encode(sha256(convert_to(lower(trim('person@example.gov')),'UTF8')),'hex');
+
+-- clear (writes one row; record who/why in the support ticket)
+DELETE FROM login_attempt_state
+WHERE email_key = 'member:' || encode(sha256(convert_to(lower(trim('person@example.gov')),'UTF8')),'hex');
+```
 
 ## 8. Known risks accepted at release
 
 - Existing inflated `packs` in Production from B-1 are not repaired by the deploy (P-3 decides).
-- No real Stripe-paid pack purchase was exercised on `917e849` (check 9 covers it in the first hour).
+- Production live-mode Stripe configuration (webhook endpoint, signing secret, portal configuration) could not be read by the agent (no live credentials in any tool). Owner verifies P-5 by hand before the window.
+- Login lockout is a lockout-DoS lever for anyone who knows an email (P-15). Reset-by-email still works.
 - Graphic logo placement and the graphic review-warning no-charge branch were not exercised live.
 - Contradictory-fact review notes (B-2) remain a Medium open item.
 - `data/admin-users.json` and friends are still tracked in git (P-9).
@@ -150,11 +315,13 @@ Rollback is safe at the schema level because all migrations are additive. It is 
 
 | Field | Value |
 |---|---|
-| Neon backup branch / timestamp | |
+| Neon project id / Production branch / hostHash check (`d9e5e04eb3dd`) | |
+| Neon backup branch / timestamp / PITR anchor | |
+| Backup verification checklist result | |
 | Deployed SHA | |
 | Production deployId | |
 | Window start / end | |
 | Balances before/after (two members) | |
-| Result of checks 5.1 / 5.2 | |
+| Result of checks 5.1 (incl. 3b lockout) / 5.2 | |
 | Decision on B-1 inflated packs | |
 | Decision on goodwill credits | |

@@ -2,6 +2,7 @@
 
 import { listAdminUsers } from "@/lib/admin-users-store"
 import { verifyPassword } from "@/lib/password"
+import { verifyDummyPassword } from "@/lib/dummy-password"
 import { createAdminSession, getAdminSession, clearAdminSession } from "@/lib/admin-session"
 
 /** Bootstrap admin when no admin-users.json entries exist (set ADMIN_PASSWORD_HASH on Vercel). */
@@ -43,6 +44,9 @@ export async function verifyAdminPassword(identifier: string, password: string):
       await createAdminSession({ adminId: bootstrap.id, email: bootstrap.email })
       return true
     }
+  } else {
+    // Unknown identifier: spend the same scrypt time as a real check (anti-enumeration timing).
+    await verifyDummyPassword(password)
   }
 
   return false
