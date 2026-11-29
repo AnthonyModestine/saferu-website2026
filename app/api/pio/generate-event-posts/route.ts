@@ -2,6 +2,7 @@ import { NextResponse } from "next/server"
 import { generateEventPostsWithAI } from "@/lib/event-posts-ai"
 import { getMemberSession } from "@/lib/member-session"
 import { getIsPaidByEmail } from "@/lib/member-access"
+import { requireEmailVerified } from "@/lib/email-verification"
 import { isOnActiveTrial } from "@/lib/pio-trial"
 import { checkRateLimit, getClientIp } from "@/lib/rate-limit"
 import { aiErrorPayload } from "@/lib/ai-result"
@@ -12,6 +13,7 @@ import {
 } from "@/lib/pio-token-gate"
 import { TOKEN_ESTIMATES } from "@/lib/openai-usage"
 import { getAgencyVoiceBrief } from "@/lib/agency-voice-memory"
+import { eventCampaignHasUsableContent } from "@/lib/pio-usable-output"
 
 const MAX = 1000
 
@@ -45,6 +47,9 @@ export async function POST(request: Request) {
     return NextResponse.json({ error: "Unauthorized" }, { status: 401 })
   }
 
+  const unverified = await requireEmailVerified(session.email)
+  if (unverified) return unverified
+
   const [stripePaid, trialActive] = await Promise.all([
     getIsPaidByEmail(session.email),
     isOnActiveTrial(session.email),
@@ -62,7 +67,10 @@ export async function POST(request: Request) {
     return NextResponse.json({ error: "Too many requests." }, { status: 429 })
   }
 
-  const reservation = await reserveAiTokens(session.email, TOKEN_ESTIMATES.eventPosts)
+  const reservation = await reserveAiTokens(session.email, TOKEN_ESTIMATES.eventPosts, {
+    feature: "events",
+    action: "event_posts_generate",
+  })
   if (!reservation.ok) return reservation.response
 
   try {
@@ -233,6 +241,23 @@ export async function POST(request: Request) {
         return NextResponse.json({ error: result.detail, code: result.reason }, { status: 400 })
       }
       return NextResponse.json(aiErrorPayload(result.reason, result.detail), { status: 503 })
+    }
+
+    // needs_human_review / empty campaign returns posts: [] — never charge for that.
+    if (!eventCampaignHasUsableContent(result.data)) {
+      await abandonAiTokens(session.email, reservation.reservationId, reservation.reserved)
+      console.warn("[generate-event-posts] no usable posts; tokens released")
+      return NextResponse.json({
+        posts: [],
+        campaignCount: 0,
+        status: "needs_human_review",
+        strategy: result.data.strategy,
+        detailsToVerify: result.data.detailsToVerify,
+        humanReviewReason:
+          result.data.humanReviewReason ||
+          "This campaign needs human review before publication. You were not charged.",
+        charged: false,
+      })
     }
 
     await settleAiTokens(

@@ -1,7 +1,7 @@
 import { NextResponse } from "next/server"
 import { requireGraphicStudioAccess } from "@/lib/graphic-studio/api-auth"
 import { storeGraphicStudioImageFromDataUrl } from "@/lib/graphic-studio/store-image"
-import { markGraphicSaved } from "@/lib/graphic-studio-store"
+import { getGraphicStudioRecord, markGraphicSaved } from "@/lib/graphic-studio-store"
 import { recordVoiceSignal } from "@/lib/agency-voice-memory"
 import { recordGraphicQualityEvent } from "@/lib/graphic-studio/quality-metrics"
 
@@ -21,6 +21,11 @@ export async function POST(request: Request) {
         { error: "A graphic id and image are required to save." },
         { status: 400 }
       )
+    }
+
+    const existing = await getGraphicStudioRecord(graphicId)
+    if (existing && existing.user_id.trim().toLowerCase() !== session.email.trim().toLowerCase()) {
+      return NextResponse.json({ error: "Graphic not found." }, { status: 404 })
     }
 
     const stored = await storeGraphicStudioImageFromDataUrl(graphicId, imageDataUrl)
@@ -65,9 +70,13 @@ export async function POST(request: Request) {
   } catch (err) {
     const detail = err instanceof Error ? err.message : String(err)
     console.error("[api/pio/graphic-studio/save]", detail)
-    return NextResponse.json(
-      { error: detail || "Failed to save graphic." },
-      { status: 500 }
-    )
+    // Only surface the actionable, non-sensitive validation messages from store-image.
+    const safe =
+      /too large|too small|Invalid graphic image data/i.test(detail)
+        ? detail
+        : /Image storage is not linked/i.test(detail)
+          ? "Saving is temporarily unavailable. Your graphic is still on screen — download it, then try Save again later."
+          : "Failed to save graphic. Please try again."
+    return NextResponse.json({ error: safe }, { status: 500 })
   }
 }

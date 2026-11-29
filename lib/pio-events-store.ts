@@ -1,7 +1,9 @@
 /**
  * Press Center Events: department upcoming events + AI posting plan.
- * Stored in localStorage (key: pio_events). Client-only.
+ * Stored in localStorage, scoped per member (base key: pio_events). Client-only.
  */
+
+import { readScopedArray, writeScopedValue } from "@/lib/member-storage-scope"
 
 const STORAGE_KEY = "pio_events"
 
@@ -139,25 +141,13 @@ export function mapsSearchUrl(location: string, address?: string): string {
   return `https://www.google.com/maps/search/?api=1&query=${encodeURIComponent(q)}`
 }
 
+/** Member-scoped (see lib/member-storage-scope.ts): empty with no signed-in member. */
 function getStorage(): PioEvent[] {
-  if (typeof window === "undefined") return []
-  try {
-    const raw = localStorage.getItem(STORAGE_KEY)
-    if (!raw) return []
-    const parsed = JSON.parse(raw) as PioEvent[]
-    return Array.isArray(parsed) ? parsed : []
-  } catch {
-    return []
-  }
+  return readScopedArray<PioEvent>(STORAGE_KEY)
 }
 
 function setStorage(items: PioEvent[]): void {
-  if (typeof window === "undefined") return
-  try {
-    localStorage.setItem(STORAGE_KEY, JSON.stringify(items))
-  } catch {
-    // ignore
-  }
+  writeScopedValue(STORAGE_KEY, items)
 }
 
 export function getPioEvents(): PioEvent[] {

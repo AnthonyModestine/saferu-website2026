@@ -46,7 +46,7 @@ import {
 import { useSubscription } from "@/lib/use-subscription"
 import { useAgency } from "@/lib/agency-context"
 import { copyTextToClipboard } from "@/lib/copy-to-clipboard"
-import { downloadPressReleasePDF } from "@/lib/pdf-export"
+import { downloadPressReleasePDF, splitPressRelease } from "@/lib/pdf-export"
 
 function formatHistoryReleaseDate(dateStr: string): string {
   const parsed = new Date(`${dateStr}T12:00:00`)
@@ -62,12 +62,6 @@ function formatHistoryReleaseDate(dateStr: string): string {
     month: "long",
     day: "numeric",
   })
-}
-
-function extractPressReleaseBody(content: string): string {
-  const withoutContact = content.split(/\n\n(?:\*\*)?Media Contact/i)[0]?.trim() || content
-  const afterHeader = withoutContact.replace(/^[\s\S]*?For Immediate Release\n+/i, "").trim()
-  return afterHeader || withoutContact || content
 }
 
 export default function HistoryPage() {
@@ -115,16 +109,19 @@ export default function HistoryPage() {
     setExportingId(item.id)
     try {
       const isPressRelease = item.format === "Press Release"
+      const split = isPressRelease ? splitPressRelease(item.content) : null
       await downloadPressReleasePDF({
-        agencyName: agencySettings.agencyName || "Agency Name",
-        city: agencySettings.city || "City",
-        state: agencySettings.state || "State",
+        // Never print placeholder text on a public document; empty fields are omitted.
+        agencyName: agencySettings.agencyName || "",
+        city: agencySettings.city || "",
+        state: agencySettings.state || "",
         releaseDate: formatHistoryReleaseDate(item.date),
-        content: isPressRelease ? extractPressReleaseBody(item.content) : item.content,
-        contactName: agencySettings.contactName || "Contact Name",
-        contactPhone: agencySettings.contactPhone || "Phone Number",
+        headline: split?.headline || undefined,
+        content: split ? split.body : item.content,
+        contactName: agencySettings.contactName || "",
+        contactPhone: agencySettings.contactPhone || "",
         contactPhone2: agencySettings.contactPhone2 || undefined,
-        contactEmail: agencySettings.contactEmail || "email@agency.gov",
+        contactEmail: agencySettings.contactEmail || "",
         logoUrl: agencySettings.logoUrl || undefined,
         boilerplate: isPressRelease ? agencySettings.boilerplate || undefined : undefined,
         documentLabel: isPressRelease ? "PRESS RELEASE" : "VIDEO REQUEST",

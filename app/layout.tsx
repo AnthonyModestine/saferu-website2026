@@ -8,46 +8,39 @@ import { MemberFeedbackPrompt } from "@/components/member-feedback-prompt"
 import { loadCmsAdditions } from "@/lib/cms-additions-persist"
 import { loadContentMeta } from "@/lib/content-meta-persist"
 import { loadVisibility } from "@/lib/content-visibility-persist"
+import {
+  CANONICAL_ORIGIN,
+  buildPageMetadata,
+  marketingDefaults,
+  shouldNoIndexRequest,
+} from "@/lib/seo"
 import './globals.css'
 
-function metadataBaseUrl(): URL {
-  const raw = process.env.NEXT_PUBLIC_APP_URL?.trim()
-  if (raw) {
-    try {
-      return new URL(raw)
-    } catch {
-      // fall through
-    }
-  }
-  // Future canonical after Squarespace → Vercel cutover; local/dev may override via NEXT_PUBLIC_APP_URL.
-  return new URL("https://saferu.com")
-}
+const { DEFAULT_TITLE, DEFAULT_DESCRIPTION } = marketingDefaults()
 
-export const metadata: Metadata = {
-  metadataBase: metadataBaseUrl(),
-  title: 'SaferU - Public Safety Content & Communications Platform',
-  description: 'Your trusted partner in public safety communications. Ready-to-share safety content and Press Center for confident, professional messaging.',
-  alternates: {
-    canonical: '/',
-  },
-  generator: 'v0.app',
-  icons: {
-    icon: [
-      {
-        url: '/icon-light-32x32.png',
-        media: '(prefers-color-scheme: light)',
-      },
-      {
-        url: '/icon-dark-32x32.png',
-        media: '(prefers-color-scheme: dark)',
-      },
-      {
-        url: '/icon.svg',
-        type: 'image/svg+xml',
-      },
-    ],
-    apple: '/apple-icon.png',
-  },
+export async function generateMetadata(): Promise<Metadata> {
+  const noindex = await shouldNoIndexRequest()
+  // Root provides defaults only — do NOT set a sitewide homepage canonical.
+  // Indexable pages set self-referencing canonicals via buildPageMetadata / page metadata.
+  const base = await buildPageMetadata({
+    title: DEFAULT_TITLE,
+    description: DEFAULT_DESCRIPTION,
+    path: "/",
+    kind: "home",
+    noindex,
+  })
+  // Drop root canonical so child pages are not forced to inherit homepage.
+  // Homepage sets its own canonical in app/page.tsx.
+  const { alternates: _a, ...rest } = base
+  return {
+    metadataBase: new URL(CANONICAL_ORIGIN),
+    ...rest,
+    alternates: undefined,
+    // Child routes that omit metadata still need robots on preview hosts
+    robots: noindex
+      ? { index: false, follow: false, googleBot: { index: false, follow: false } }
+      : rest.robots,
+  }
 }
 
 export const dynamic = "force-dynamic"

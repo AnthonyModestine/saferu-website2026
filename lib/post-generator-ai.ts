@@ -153,7 +153,10 @@ For holiday posts: open with a warm seasonal greeting tied to the specific named
           }.
 
 Holidays:
-${holidayList}`,
+${holidayList}
+
+Respond with JSON only, in exactly this shape, using each holiday id as a key:
+{"messages": {"<holiday id>": "<ready-to-post Facebook message>"}}`,
         },
       ],
       max_tokens: 4000,

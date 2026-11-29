@@ -21,7 +21,10 @@ export async function POST(request: Request) {
   if (auth instanceof NextResponse) return auth
   const { session } = auth
 
-  const reservation = await reserveAiTokens(session.email, TOKEN_ESTIMATES.graphicStudioCaption)
+  const reservation = await reserveAiTokens(session.email, TOKEN_ESTIMATES.graphicStudioCaption, {
+    feature: "graphic_studio",
+    action: "graphic_caption_generate",
+  })
   if (!reservation.ok) return reservation.response
 
   try {

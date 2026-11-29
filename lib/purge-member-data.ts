@@ -16,6 +16,7 @@ import { purgeGenerationsForEmail } from "@/lib/pio-generations"
 const DATA_DIR = path.join(process.cwd(), "data")
 const PIO_TRIALS_FILE = path.join(DATA_DIR, "pio-trials.json")
 const PASSWORD_RESET_FILE = path.join(DATA_DIR, "password-reset-tokens.json")
+const EMAIL_VERIFY_FILE = path.join(DATA_DIR, "email-verification-tokens.json")
 const PIO_ANALYTICS_FILE = path.join(DATA_DIR, "pio-analytics.json")
 const CONTENT_ANALYTICS_FILE = path.join(DATA_DIR, "content-analytics.json")
 const MEMBER_LAST_LOGINS_FILE = path.join(DATA_DIR, "member-last-logins.json")
@@ -41,6 +42,7 @@ export async function purgeAllMemberData(params: {
     purgeGenerationsForEmail(email),
     purgeTrial(email),
     purgePasswordResetTokens(email),
+    purgeEmailVerificationTokensForMember(email),
     purgeGenerationAnalytics(email, memberId),
     purgeContentAnalytics(email),
     purgeMemberFeedback(email),
@@ -90,6 +92,24 @@ async function purgePasswordResetTokens(email: string): Promise<void> {
     const tokens = data.tokens.filter((t) => t.email.toLowerCase() !== email)
     await mkdir(DATA_DIR, { recursive: true })
     await writeFile(PASSWORD_RESET_FILE, JSON.stringify({ tokens }, null, 2), "utf-8")
+  } catch {
+    // no file
+  }
+}
+
+async function purgeEmailVerificationTokensForMember(email: string): Promise<void> {
+  if (isDatabaseConfigured()) {
+    await ensureSchema()
+    await getSql()`DELETE FROM email_verification_tokens WHERE email = ${email}`
+    return
+  }
+  try {
+    const raw = await readFile(EMAIL_VERIFY_FILE, "utf-8")
+    const data = JSON.parse(raw) as { tokens?: { email: string }[] }
+    if (!Array.isArray(data.tokens)) return
+    const tokens = data.tokens.filter((t) => t.email.toLowerCase() !== email)
+    await mkdir(DATA_DIR, { recursive: true })
+    await writeFile(EMAIL_VERIFY_FILE, JSON.stringify({ tokens }, null, 2), "utf-8")
   } catch {
     // no file
   }

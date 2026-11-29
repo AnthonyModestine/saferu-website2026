@@ -3,12 +3,14 @@ import { generateMultiOutput } from "@/lib/multi-output-ai"
 import { normalizePressReleasePayload } from "@/lib/pio-normalized-facts"
 import { getMemberSession } from "@/lib/member-session"
 import { getIsPaidByEmail } from "@/lib/member-access"
+import { requireEmailVerified } from "@/lib/email-verification"
 import { isOnActiveTrial } from "@/lib/pio-trial"
 import { checkRateLimit, getClientIp } from "@/lib/rate-limit"
 import { aiErrorPayload } from "@/lib/ai-result"
 import { validateVideoRequestInput } from "@/lib/pio-generate-validation"
 import { logVideoRequestSession } from "@/lib/pio-session-helper"
 import { resolveMemberDepartment } from "@/lib/member-profile"
+import { resolveInvestigationOngoing } from "@/lib/pio-copy-guards"
 import {
   abandonAiTokens,
   reserveAiTokens,
@@ -16,6 +18,10 @@ import {
 } from "@/lib/pio-token-gate"
 import { TOKEN_ESTIMATES } from "@/lib/openai-usage"
 import { getAgencyVoiceBrief } from "@/lib/agency-voice-memory"
+import {
+  communityRequestHasUsableContent,
+  noUsableDraftMessage,
+} from "@/lib/pio-usable-output"
 
 const MAX = 1000
 
@@ -28,6 +34,9 @@ export async function POST(request: Request) {
   if (!session) {
     return NextResponse.json({ error: "Unauthorized" }, { status: 401 })
   }
+
+  const unverified = await requireEmailVerified(session.email)
+  if (unverified) return unverified
 
   const [stripePaid, trialActive] = await Promise.all([
     getIsPaidByEmail(session.email),
@@ -46,7 +55,10 @@ export async function POST(request: Request) {
     return NextResponse.json({ error: "Too many requests." }, { status: 429 })
   }
 
-  const reservation = await reserveAiTokens(session.email, TOKEN_ESTIMATES.communityRequest)
+  const reservation = await reserveAiTokens(session.email, TOKEN_ESTIMATES.communityRequest, {
+    feature: "press_center",
+    action: "community_request_generate",
+  })
   if (!reservation.ok) return reservation.response
 
   try {
@@ -75,7 +87,7 @@ export async function POST(request: Request) {
       location: body.address != null ? cap(body.address, 200) : undefined,
       incidentDate: body.incidentDate != null ? cap(body.incidentDate, 20) : undefined,
       incidentSummary: body.description != null ? cap(body.description, 4500) : undefined,
-      investigationOngoing: true,
+      investigationOngoing: resolveInvestigationOngoing(body.investigationOngoing, resolvedType),
       persons: [],
       arrests: [],
       entryType: "none",
@@ -113,6 +125,21 @@ export async function POST(request: Request) {
       await abandonAiTokens(session.email, reservation.reservationId, reservation.reserved)
       console.error("[generate-community-request] AI failed:", result.reason, result.detail ?? "")
       return NextResponse.json(aiErrorPayload(result.reason, result.detail), { status: 503 })
+    }
+
+    // Same policy as generate-all: never charge for an empty / withheld request.
+    if (!communityRequestHasUsableContent(result.data)) {
+      await abandonAiTokens(session.email, reservation.reservationId, reservation.reserved)
+      console.warn("[generate-community-request] no usable content; tokens released")
+      return NextResponse.json(
+        {
+          error: noUsableDraftMessage([result.data.humanReviewReason, ...result.data.detailsToVerify]),
+          code: "NO_USABLE_DRAFT",
+          detailsToVerify: result.data.detailsToVerify,
+          humanReviewReason: result.data.humanReviewReason,
+        },
+        { status: 422 }
+      )
     }
 
     await settleAiTokens(

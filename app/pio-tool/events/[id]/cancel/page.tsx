@@ -11,6 +11,12 @@ import { ArrowLeft, Check, Copy, Loader2 } from "lucide-react"
 import { useAgency } from "@/lib/agency-context"
 import { useSubscription } from "@/lib/use-subscription"
 import { PIOPaywall } from "@/components/pio-paywall"
+import { useTokenPackPurchase } from "@/components/pio/token-pack-provider"
+import {
+  EVENT_CANCELLATION_TOKEN_ESTIMATE,
+  aiTokenUseShort,
+  cancellationConfirmCopy,
+} from "@/lib/token-cost-copy"
 import {
   formatEventDateLong,
   getPioEventById,
@@ -44,6 +50,7 @@ function CancelEventInner() {
   const params = useParams()
   const id = String(params.id || "")
   const { settings } = useAgency()
+  const { handleTokenError } = useTokenPackPurchase()
   const { isSubscribed } = useSubscription()
 
   const [event, setEvent] = useState<PioEvent | null>(null)
@@ -174,9 +181,11 @@ function CancelEventInner() {
       return
     }
     const kind = isReschedule ? "reschedule" : "cancellation"
-    const confirmMsg = existingPost
-      ? `Generate a new ${channel} ${kind} message? This replaces the saved one and uses 1 credit.`
-      : `Generate a ${channel} ${kind} message? Uses 1 credit.`
+    const confirmMsg = cancellationConfirmCopy({
+      channel,
+      kind,
+      replacesSaved: Boolean(existingPost),
+    })
     if (!window.confirm(confirmMsg)) return
 
     setGenerating(true)
@@ -207,6 +216,7 @@ function CancelEventInner() {
       })
       const data = await res.json()
       if (!res.ok) {
+        if (handleTokenError(res.status, data)) return
         setError(data.error || "Failed to generate message.")
         return
       }
@@ -367,7 +377,7 @@ function CancelEventInner() {
           </div>
         ) : (
           <p className="text-sm text-[#7a8ab0]">
-            No {channel} message yet. Click Generate Message when you’re ready (uses 1 credit).
+            No {channel} message yet. Click Generate Message when you’re ready ({aiTokenUseShort(EVENT_CANCELLATION_TOKEN_ESTIMATE)}).
           </p>
         )}
 

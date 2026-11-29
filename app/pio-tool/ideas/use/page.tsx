@@ -15,6 +15,7 @@ import {
 } from "lucide-react"
 import { Button } from "@/components/ui/button"
 import { useAgency } from "@/lib/agency-context"
+import { useTokenPackPurchase } from "@/components/pio/token-pack-provider"
 import { useMemberSession } from "@/lib/use-member-session"
 import { useSubscription } from "@/lib/use-subscription"
 import { isLocalGuestPreviewClient } from "@/lib/local-preview"
@@ -43,6 +44,7 @@ const CUSTOMIZE_OPTIONS = [
 export default function UsePostPage() {
   const router = useRouter()
   const { settings } = useAgency()
+  const { handleTokenError } = useTokenPackPurchase()
   const { member, isLoading: sessionLoading } = useMemberSession()
   const { isSubscribed, isLoading: subLoading } = useSubscription()
   const guestPreview = isLocalGuestPreviewClient()
@@ -62,6 +64,7 @@ export default function UsePostPage() {
   const [generatedGraphic, setGeneratedGraphic] = useState<string | null>(null)
   const [packageLoading, setPackageLoading] = useState(false)
   const [packageError, setPackageError] = useState<string | null>(null)
+  const [packageTokenBlocked, setPackageTokenBlocked] = useState(false)
   const [packageReady, setPackageReady] = useState(false)
 
   useEffect(() => {
@@ -82,7 +85,7 @@ export default function UsePostPage() {
   }, [guestPreview])
 
   useEffect(() => {
-    if (!opp || guestPreview || packageReady || packageLoading) return
+    if (!opp || guestPreview || packageReady || packageLoading || packageTokenBlocked) return
     if (!canCustomize) return
 
     let cancelled = false
@@ -123,6 +126,12 @@ export default function UsePostPage() {
         }
         if (cancelled) return
         if (!res.ok) {
+          if (handleTokenError(res.status, data)) {
+            // Stop the auto-generate effect from re-firing until the customer retries.
+            setPackageTokenBlocked(true)
+            setPackageError(data.error || "Not enough AI tokens to generate this post.")
+            return
+          }
           setPackageError(data.error || "Could not generate this post package.")
           return
         }
@@ -153,6 +162,7 @@ export default function UsePostPage() {
     guestPreview,
     packageReady,
     packageLoading,
+    packageTokenBlocked,
     canCustomize,
     settings.agencyName,
     settings.agencyType,
@@ -213,6 +223,7 @@ export default function UsePostPage() {
         return
       }
       if (!res.ok) {
+        if (handleTokenError(res.status, data)) return
         const rateLimited = res.status === 429 || data.code === "rate_limited"
         setCustomizeError(
           rateLimited
@@ -247,6 +258,7 @@ export default function UsePostPage() {
       })
       const data = await res.json()
       if (res.ok && data.translation) setMessage(data.translation)
+      else handleTokenError(res.status, data)
     } finally {
       setTranslating(false)
     }
@@ -317,7 +329,22 @@ export default function UsePostPage() {
               OpenAI is creating your paired graphic…
             </div>
           ) : packageError ? (
-            <p className="mt-3 text-sm text-red-600">{packageError}</p>
+            <div className="mt-3 space-y-2">
+              <p className="text-sm text-red-600">{packageError}</p>
+              {packageTokenBlocked && (
+                <Button
+                  type="button"
+                  size="sm"
+                  variant="outline"
+                  onClick={() => {
+                    setPackageError(null)
+                    setPackageTokenBlocked(false)
+                  }}
+                >
+                  Try again
+                </Button>
+              )}
+            </div>
           ) : graphic && !graphicFailed ? (
             <div className="relative mt-3 aspect-video overflow-hidden rounded-xl bg-[#0d1526]">
               <Image

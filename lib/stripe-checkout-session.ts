@@ -5,6 +5,7 @@ import { stripe } from "@/lib/stripe"
 export type CheckoutSessionSummary = {
   email: string
   productId: string | null
+  memberId: string | null
 }
 
 /** Returns checkout details only when Stripe reports a completed, paid session. */
@@ -21,6 +22,7 @@ export async function getCompletedCheckoutSession(
     }
 
     const email =
+      session.metadata?.memberEmail?.trim() ||
       session.customer_details?.email?.trim() ||
       session.customer_email?.trim() ||
       null
@@ -29,6 +31,7 @@ export async function getCompletedCheckoutSession(
     return {
       email,
       productId: session.metadata?.productId ?? null,
+      memberId: session.metadata?.memberId?.trim() || session.client_reference_id?.trim() || null,
     }
   } catch {
     return null

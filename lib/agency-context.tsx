@@ -9,6 +9,7 @@ import {
 } from "@/lib/agency-location"
 import { prefetchPostOpportunities } from "@/lib/post-generator/prefetch-briefing"
 import { PRESS_CENTER_FEATURES } from "@/lib/press-center-features"
+import { readScopedRaw, writeScopedRaw } from "@/lib/member-storage-scope"
 
 const STORAGE_KEY = "pio_agency_settings"
 
@@ -101,10 +102,14 @@ function withLocalTestingDefaults(settings: AgencySettings): AgencySettings {
   return next
 }
 
+/**
+ * Settings cache is member-scoped (lib/member-storage-scope.ts). Without a signed-in member we never
+ * read or write it, so one member's agency name, contacts and logo cannot appear for another.
+ */
 function loadStored(): AgencySettings {
   if (typeof window === "undefined") return defaultSettings
   try {
-    const raw = localStorage.getItem(STORAGE_KEY)
+    const raw = readScopedRaw(STORAGE_KEY)
     if (raw) {
       const parsed = JSON.parse(raw) as Partial<AgencySettings>
       const merged = { ...defaultSettings, ...parsed }
@@ -131,7 +136,7 @@ function loadStored(): AgencySettings {
       if (typeof merged.serviceZips !== "string") merged.serviceZips = ""
       const sanitized = sanitizeSettings(merged)
       const withTesting = withLocalTestingDefaults(sanitized)
-      localStorage.setItem(STORAGE_KEY, JSON.stringify(withTesting))
+      writeScopedRaw(STORAGE_KEY, JSON.stringify(withTesting))
       return withTesting
     }
   } catch {
@@ -139,22 +144,14 @@ function loadStored(): AgencySettings {
   }
   const withTesting = withLocalTestingDefaults(defaultSettings)
   if (withTesting.logoUrl || withTesting.agencyName) {
-    try {
-      localStorage.setItem(STORAGE_KEY, JSON.stringify(withTesting))
-    } catch {
-      // ignore
-    }
+    writeScopedRaw(STORAGE_KEY, JSON.stringify(withTesting))
   }
   return withTesting
 }
 
 function saveStored(settings: AgencySettings): void {
   if (typeof window === "undefined") return
-  try {
-    localStorage.setItem(STORAGE_KEY, JSON.stringify(settings))
-  } catch {
-    // ignore (e.g. quota)
-  }
+  writeScopedRaw(STORAGE_KEY, JSON.stringify(settings)) // ignores quota / no-scope failures
 }
 
 const AgencyContext = createContext<AgencyContextType | null>(null)
@@ -167,7 +164,7 @@ export function AgencyProvider({ children }: { children: ReactNode }) {
   useEffect(() => {
     let cancelled = false
     const hadStored =
-      typeof window !== "undefined" && Boolean(localStorage.getItem(STORAGE_KEY))
+      typeof window !== "undefined" && Boolean(readScopedRaw(STORAGE_KEY))
     const stored = loadStored()
     setSettings(stored)
 

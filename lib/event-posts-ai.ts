@@ -1,4 +1,6 @@
 import type { AiResult } from "./ai-result"
+import { fitXPost } from "./pio-copy-guards"
+import { X_SHORTENED_REVIEW_NOTE } from "./x-post-limit"
 import type OpenAI from "openai"
 import type { ZodType } from "zod"
 import {
@@ -705,9 +707,11 @@ export async function generateEventPostsWithAI(
     data: neutralizeNonXLengthFailures(normalizedQuality, channel),
   }
   // If X drafts are over 280, force one correction pass even when the gate missed it.
+  // (Capture drafts in a const: `writerResult` is a `let`, so narrowing is lost inside callbacks.)
+  const firstDraftPosts = writerResult.data.posts
   if (
     channel === "X" &&
-    writerResult.data.posts.some((post) => post.message.length > 280) &&
+    firstDraftPosts.some((post) => post.message.length > 280) &&
     qualityResult.data.status === "approved"
   ) {
     qualityResult = {
@@ -716,7 +720,7 @@ export async function generateEventPostsWithAI(
         ...qualityResult.data,
         status: "needs_correction",
         posts: qualityResult.data.posts.map((post) => {
-          const draft = writerResult.data.posts.find((item) => item.key === post.key)
+          const draft = firstDraftPosts.find((item) => item.key === post.key)
           if (!draft || draft.message.length <= 280) return post
           return {
             ...post,
@@ -880,6 +884,14 @@ export async function generateEventPostsWithAI(
     if (eventIsFuture && (slot.key === "thank_you" || /post[- ]?event/i.test(slot.timingLabel))) {
       details.push("Draft for review after the event — do not publish until outcomes are confirmed.")
     }
+    // X: the correction pass can still return >280. Shorten at a sentence/clause boundary; a hard
+    // slice would leave a fragment mid-sentence.
+    let message = post.message
+    if (channel === "X" && message.length > 280) {
+      const fitted = fitXPost(message, { maxLength: 280 })
+      message = fitted.text.trim().slice(0, 280)
+      details.push(X_SHORTENED_REVIEW_NOTE)
+    }
     return {
       key: slot.key,
       postDate: slot.recommendedPostDate,
@@ -890,7 +902,7 @@ export async function generateEventPostsWithAI(
       timeUntilEvent: slot.timeUntilEvent,
       channel,
       postTitle: post.postTitle.slice(0, 160),
-      message: post.message.slice(0, channel === "X" ? 280 : 4500),
+      message: message.slice(0, channel === "X" ? 280 : 4500),
       callToAction: post.callToAction.slice(0, channel === "X" ? 100 : 400),
       suggestedImage: post.suggestedImage.slice(0, 400),
       detailsToVerify: [...new Set(details)].slice(0, 20),

@@ -1,0 +1,54 @@
+{
+  "name": "final-lean-ab",
+  "status": "prepared_awaiting_spend_approval",
+  "maxBudgetUsd": 5,
+  "doNotExecuteUntilApproved": true,
+  "isolation": {
+    "imageComparison": "Identical frozen headline/message/style/model/quality/dimensions/branding; only VISUAL DIRECTION differs (Variant A vs B).",
+    "researchComparison": "Run separately via lean_research_only so copy changes do not contaminate image A/B."
+  },
+  "imageModel": "gpt-image-2.5-sunburst",
+  "imageQuality": "high",
+  "dimensions": "2048x1152",
+  "profiles": ["lean_autonomy", "lean_creative_direction"],
+  "historicalReference": "Phase 4 winning generic graphics for the same topics",
+  "topics": [
+    {
+      "id": "holiday-scam",
+      "label": "Holiday gift card scam prevention",
+      "style": "Clean / Modern",
+      "frozenFrom": "phase4/frozen-copy.json#holiday-scam"
+    },
+    {
+      "id": "child-passenger",
+      "label": "Child passenger safety (substantially different education topic)",
+      "style": "Clean / Modern",
+      "frozenFrom": "phase4/frozen-copy.json#child-passenger"
+    }
+  ],
+  "evaluate": [
+    "professional_design_quality",
+    "creative_originality",
+    "communication_effectiveness",
+    "immediate_comprehension",
+    "typography",
+    "safety_accuracy",
+    "text_fidelity",
+    "generation_success",
+    "cost",
+    "latency"
+  ],
+  "scoringRule": "Keep critical factual/safety failures separate from subjective design scores.",
+  "costEstimateUsd": {
+    "assumptions": "Conservative ceilings from scripts/ai-eval/lib/pricing.ts; includes one QA pass and one retry allowance per image cell.",
+    "perImageGenerateHigh": 0.55,
+    "perQaMini": 0.03,
+    "retryAllowancePerCell": 0.55,
+    "cells": 4,
+    "imageSubtotal": 4.4,
+    "qaSubtotal": 0.12,
+    "leanResearchShadowSeparate": 0.36,
+    "totalWithRetryCeiling": 4.88,
+    "note": "Under $5 with 4 image cells + mini QA + retry buffer. Do not add writing or strong QA in the same spend envelope."
+  }
+}

@@ -1,7 +1,9 @@
 import assert from "node:assert/strict"
 import { describe, it } from "node:test"
 import {
+  assistanceRequestIsSubstantive,
   ensureTipLineInRenderedRequest,
+  reconcileAssistanceRequest,
   renderAssistanceRequest,
 } from "./community-request-ai"
 import {
@@ -76,5 +78,48 @@ describe("community request tip-line preservation", () => {
   it("does not duplicate tip line when already present", () => {
     const text = "Please call the tip line at 555-0100 with information."
     assert.equal(ensureTipLineInRenderedRequest(text, "555-0100", false), text)
+  })
+})
+
+describe("community request gate reconciliation (real-AI regression)", () => {
+  const draft = renderAssistanceRequest({
+    status: "ready",
+    headline: "Request for Information: Burglary in the 400 Block of Oak Street",
+    paragraphs: [
+      "The Riverside Police Department is investigating a burglary overnight in the 400 block of Oak Street.",
+      "Officers are asking residents with doorbell or security cameras to check footage between 10 PM and 6 AM.",
+    ],
+    safetyLine: "For emergencies, please call 911.",
+    usedFactIds: ["f1"],
+    detailsToVerify: [],
+    humanReviewReason: "",
+  })
+
+  it("falls back to the Call 3 draft when the gate returns only the 911 safety line", () => {
+    // Observed live: gate moved the request into bodyParagraphs and left only this line.
+    const gate = "For emergencies, please call 911."
+    assert.equal(reconcileAssistanceRequest(gate, draft), draft.trim())
+  })
+
+  it("falls back to the draft when the gate text is empty", () => {
+    assert.equal(reconcileAssistanceRequest("", draft), draft.trim())
+  })
+
+  it("keeps a complete gate revision", () => {
+    const gate = draft.replace("burglary overnight", "burglary reported overnight")
+    assert.equal(reconcileAssistanceRequest(gate, draft), gate.trim())
+  })
+
+  it("keeps the gate text when there is no draft", () => {
+    assert.equal(reconcileAssistanceRequest("Please call 555-0100.", ""), "Please call 555-0100.")
+  })
+
+  it("assistanceRequestIsSubstantive rejects bare safety/tip lines, accepts real requests", () => {
+    assert.equal(assistanceRequestIsSubstantive("For emergencies, please call 911."), false)
+    assert.equal(assistanceRequestIsSubstantive("For emergencies, please call 911.\n\nTip line: 555-0100"), false)
+    assert.equal(assistanceRequestIsSubstantive("Anonymous tip line: 555-0100"), false)
+    assert.equal(assistanceRequestIsSubstantive(""), false)
+    assert.equal(assistanceRequestIsSubstantive(null), false)
+    assert.equal(assistanceRequestIsSubstantive(draft), true)
   })
 })

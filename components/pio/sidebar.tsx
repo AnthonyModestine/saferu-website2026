@@ -24,6 +24,7 @@ import {
 } from "lucide-react"
 import { useAgency } from "@/lib/agency-context"
 import { useMemberSession } from "@/lib/use-member-session"
+import { clearActiveStorageScope } from "@/lib/member-storage-scope"
 import { pressCenterSignInUrl, pressCenterSignUpUrl } from "@/lib/press-center-routes"
 import {
   GRAPHIC_STUDIO_PATH,
@@ -176,6 +177,8 @@ export function PIOSidebar() {
   const { member } = useMemberSession()
 
   const handleSignOut = async () => {
+    // Drop the member scope first so no store can read or write for this member after sign-out.
+    clearActiveStorageScope()
     await fetch("/api/auth/logout", { method: "POST" })
     router.push("/")
     router.refresh()

@@ -7,6 +7,25 @@ export type MessageOverrides = ImageOverrides
 
 export type CategoryLayoutMode = "flat" | "nested"
 
+/** Optional SEO title/description overrides (admin-ready; deterministic templates fill gaps). */
+export type SeoOverrideFields = { title?: string; description?: string }
+
+/**
+ * seoOverrides[categoryId]._category
+ * seoOverrides[categoryId][subId]._sub
+ * seoOverrides[categoryId][subId][articleId]
+ */
+export type SeoOverrides = Record<
+  string,
+  {
+    _category?: SeoOverrideFields
+    [subId: string]:
+      | SeoOverrideFields
+      | ({ _sub?: SeoOverrideFields } & Record<string, SeoOverrideFields | undefined>)
+      | undefined
+  }
+>
+
 export interface ContentMeta {
   subcategoryOrder: Record<string, string[]>
   articleOrder: Record<string, Record<string, string[]>>
@@ -15,6 +34,8 @@ export interface ContentMeta {
   messageOverrides: MessageOverrides
   /** Per-category: flat = articles on category page; nested = subcategories required */
   categoryLayout: Record<string, CategoryLayoutMode>
+  /** Optional SEO overrides — omit keys to use deterministic templates */
+  seoOverrides?: SeoOverrides
 }
 
 const EMPTY_META: ContentMeta = {
@@ -24,6 +45,7 @@ const EMPTY_META: ContentMeta = {
   imageOverrides: {},
   messageOverrides: {},
   categoryLayout: {},
+  seoOverrides: {},
 }
 
 let meta: ContentMeta = { ...EMPTY_META }
@@ -38,6 +60,7 @@ function parseMeta(raw: unknown): ContentMeta {
     imageOverrides: data.imageOverrides ?? {},
     messageOverrides: data.messageOverrides ?? {},
     categoryLayout: data.categoryLayout ?? {},
+    seoOverrides: data.seoOverrides ?? {},
   }
 }
 

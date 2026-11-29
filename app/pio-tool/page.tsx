@@ -27,6 +27,8 @@ import {
   prefetchPostOpportunities,
 } from "@/lib/post-generator/prefetch-briefing"
 import { startHostedCheckoutSession } from "@/app/actions/stripe"
+import { TokenPackPurchasePanel } from "@/components/generation-limit-modal"
+import { useTokenPackPurchase } from "@/components/pio/token-pack-provider"
 import { pressCenterSignInUrl, pressCenterSignUpUrl } from "@/lib/press-center-routes"
 import {
   GRAPHIC_STUDIO_PATH,
@@ -41,10 +43,6 @@ import {
 } from "@/lib/pio-events-store"
 
 const MONTHLY_PRODUCT = "pio-tool-monthly"
-
-interface GenerationStatus {
-  remaining: number
-}
 
 const DEMO_EVENTS = [
   {
@@ -184,8 +182,7 @@ export default function PIODashboardPage() {
   const { settings, locationReady } = useAgency()
   const { member, isLoading: sessionLoading } = useMemberSession()
   const { isSubscribed, isLoading: subLoading } = useSubscription()
-  const [genStatus, setGenStatus] = useState<GenerationStatus | null>(null)
-  const [packLoading, setPackLoading] = useState<string | null>(null)
+  const { status: genStatus, refreshStatus } = useTokenPackPurchase()
   const [checkoutLoading, setCheckoutLoading] = useState(false)
   const [upcomingEvents, setUpcomingEvents] = useState<PioEvent[]>([])
   const [postTab, setPostTab] = useState<"today" | "week" | "month">("today")
@@ -196,13 +193,8 @@ export default function PIODashboardPage() {
 
   useEffect(() => {
     if (!isSubscribed) return
-    fetch("/api/pio/generations")
-      .then((r) => r.json())
-      .then((data) => {
-        if (data.remaining !== undefined) setGenStatus(data)
-      })
-      .catch(() => {})
-  }, [isSubscribed])
+    void refreshStatus()
+  }, [isSubscribed, refreshStatus])
 
   useEffect(() => {
     setHasMounted(true)
@@ -262,22 +254,6 @@ export default function PIODashboardPage() {
       setCheckoutLoading(false)
     }
   }
-
-  async function handlePackPurchase(productId: string) {
-    setPackLoading(productId)
-    try {
-      const url = await startHostedCheckoutSession(productId)
-      if (url) window.location.href = url
-    } catch {
-      setPackLoading(null)
-    }
-  }
-
-  const packs = [
-    { id: "generations-5", label: "25,000 tokens", price: "$10" },
-    { id: "generations-12", label: "50,000 tokens", price: "$20", popular: true },
-    { id: "generations-35", label: "125,000 tokens", price: "$50" },
-  ]
 
   const createHref = (href: string) => {
     if (loading) return href
@@ -590,23 +566,11 @@ export default function PIODashboardPage() {
       </section>
 
       {isOutOfGenerations && (
-        <div className="rounded-2xl border border-[#f2d48a] bg-[#fff8e8] p-4">
-          <p className="mb-3 font-semibold text-[#0f1c3f]">You&apos;ve used all your AI tokens this month</p>
-          <div className="divide-y overflow-hidden rounded-xl border border-[#f2d48a] bg-white">
-            {packs.map((pack) => (
-              <button
-                key={pack.id}
-                type="button"
-                disabled={packLoading !== null}
-                onClick={() => handlePackPurchase(pack.id)}
-                className="flex w-full items-center justify-between px-4 py-3 text-left hover:bg-[#f8f5ff] disabled:opacity-60"
-              >
-                <span className="text-sm font-medium">{pack.label}</span>
-                <span className="text-sm font-semibold text-[#2563EB]">{pack.price}</span>
-              </button>
-            ))}
-          </div>
-        </div>
+        <TokenPackPurchasePanel
+          title="You've used all your AI tokens this month"
+          returnPath="/pio-tool"
+          onRefreshBalance={() => void refreshStatus()}
+        />
       )}
 
       {/* Upcoming Events (left) + Posts to Share (right) */}

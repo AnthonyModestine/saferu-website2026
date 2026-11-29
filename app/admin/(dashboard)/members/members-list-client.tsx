@@ -32,6 +32,7 @@ import {
 import { Download, Users, CreditCard, XCircle, Trash2, Plus, ChevronDown, Sparkles, Search, UserX, UserCheck, Filter, KeyRound } from "lucide-react"
 import type { MemberRow, MemberPaymentStatus } from "@/lib/admin-members"
 import { deleteMember, addMemberAdmin, grantPioTrial, grantGenerationPack, setMemberDisabled, setMemberTemporaryPassword } from "@/lib/admin-members"
+import { MemberTokenUsagePanel } from "@/components/admin/member-token-usage-panel"
 
 function formatDate(ts: number): string {
   return new Date(ts * 1000).toLocaleDateString("en-US", {
@@ -206,6 +207,7 @@ export function MembersListClient({ initialMembers, total, error }: Props) {
   const [filterDateRange, setFilterDateRange] = useState<"all" | "7d" | "30d" | "90d">("all")
   const [packGranting, setPackGranting] = useState<string | null>(null)
   const [packError, setPackError] = useState<string | null>(null)
+  const [usageExpandedId, setUsageExpandedId] = useState<string | null>(null)
 
   const handleAddMember = async (e: React.FormEvent) => {
     e.preventDefault()
@@ -697,8 +699,8 @@ export function MembersListClient({ initialMembers, total, error }: Props) {
                 </tr>
               ) : (
                 filteredMembers.map((m) => (
+                <React.Fragment key={m.id}>
                 <tr
-                  key={m.id}
                   className={`border-b border-gray-100 ${isExample && m.id.startsWith("example_") ? "bg-amber-50/50" : ""}`}
                 >
                   <td className="py-3 pr-4 text-gray-900">{m.email ?? "—"}</td>
@@ -748,6 +750,11 @@ export function MembersListClient({ initialMembers, total, error }: Props) {
                       <DropdownMenuContent align="end">
                         {m.email && !m.id.startsWith("example_") && (
                           <>
+                            <DropdownMenuItem onClick={() => setUsageExpandedId((prev) => (prev === m.id ? null : m.id))}>
+                              <Sparkles className="mr-2 h-4 w-4" />
+                              {usageExpandedId === m.id ? "Hide token usage" : "Token usage history"}
+                            </DropdownMenuItem>
+                            <DropdownMenuSeparator />
                             <DropdownMenuItem
                               onClick={() => handleGrantTrial(m, 7)}
                               disabled={trialGranting === `${m.id}-7`}
@@ -828,6 +835,18 @@ export function MembersListClient({ initialMembers, total, error }: Props) {
                     </DropdownMenu>
                   </td>
                 </tr>
+                {m.email && !m.id.startsWith("example_") && (
+                  <tr className="border-b border-gray-100">
+                    <td colSpan={9} className="pb-3 pt-0">
+                      <MemberTokenUsagePanel
+                        email={m.email}
+                        open={usageExpandedId === m.id}
+                        onToggle={() => setUsageExpandedId((prev) => (prev === m.id ? null : m.id))}
+                      />
+                    </td>
+                  </tr>
+                )}
+                </React.Fragment>
               ))
               )}
             </tbody>

@@ -2,6 +2,7 @@ import { NextResponse } from "next/server"
 import { getCompletedCheckoutSession } from "@/lib/stripe-checkout-session"
 import { checkRateLimit, getClientIp } from "@/lib/rate-limit"
 import { getMemberSession } from "@/lib/member-session"
+import { productTokenAmount } from "@/lib/products"
 
 export async function GET(request: Request) {
   const ip = getClientIp(request)
@@ -26,12 +27,17 @@ export async function GET(request: Request) {
 
   const checkoutEmail = summary.email.trim().toLowerCase()
   const memberEmail = member.email.trim().toLowerCase()
-  if (checkoutEmail !== memberEmail) {
+  const memberIdMatch =
+    Boolean(summary.memberId) && summary.memberId === member.memberId
+  if (checkoutEmail !== memberEmail && !memberIdMatch) {
     return NextResponse.json({ error: "Checkout session not found or not completed" }, { status: 404 })
   }
 
+  const tokens = summary.productId ? productTokenAmount(summary.productId) : 0
   return NextResponse.json({
     ok: true,
     productId: summary.productId,
+    // Tokens in the purchased product (display only; crediting happens in the webhook).
+    tokens: tokens > 0 ? tokens : null,
   })
 }

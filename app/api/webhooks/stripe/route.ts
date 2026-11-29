@@ -45,8 +45,11 @@ export async function POST(request: Request) {
 
   try {
     switch (event.type) {
-      case "checkout.session.completed": {
+      case "checkout.session.completed":
+      case "checkout.session.async_payment_succeeded": {
         const session = event.data.object as Stripe.Checkout.Session
+        // Stripe Checkout never marks email ownership — verification is Resend-token only.
+        // async_payment_succeeded covers delayed methods (e.g. Cash App) after completed fires unpaid.
         if (session.mode === "payment" && session.payment_status === "paid") {
           const email = (
             session.metadata?.memberEmail ||
@@ -59,11 +62,14 @@ export async function POST(request: Request) {
           const productId = session.metadata?.productId?.trim() || ""
           const tokens = productTokenAmount(productId)
           if (email && tokens > 0) {
-            await addTokenPack(email, tokens)
+            await addTokenPack(email, tokens, {
+              source: "stripe_pack",
+              description: "Stripe token pack purchase",
+            })
             console.log(`Credited ${tokens} AI tokens to ${email} from ${productId}`)
           } else {
             console.warn(
-              `checkout.session.completed missing credit info: email=${email || "(none)"} productId=${productId || "(none)"}`
+              `${event.type} missing credit info: email=${email || "(none)"} productId=${productId || "(none)"}`
             )
           }
         }
@@ -74,6 +80,25 @@ export async function POST(request: Request) {
       case "customer.subscription.updated": {
         const subscription = event.data.object as Stripe.Subscription
         console.log(`Subscription ${event.type}: ${subscription.id} status=${subscription.status}`)
+        // Keep Stripe customer metadata linked to SaferU member when Checkout provided it.
+        const memberId = subscription.metadata?.memberId?.trim()
+        const memberEmail = subscription.metadata?.memberEmail?.trim().toLowerCase()
+        const customerId =
+          typeof subscription.customer === "string"
+            ? subscription.customer
+            : subscription.customer?.id
+        if (memberId && customerId) {
+          try {
+            await stripe.customers.update(customerId, {
+              metadata: {
+                memberId,
+                ...(memberEmail ? { saferu_member_email: memberEmail } : {}),
+              },
+            })
+          } catch (metaErr) {
+            console.warn("Could not stamp customer memberId metadata:", metaErr)
+          }
+        }
         break
       }
 

@@ -99,6 +99,26 @@ export async function sendPasswordResetEmail(
   return sendHtmlEmail({ to, subject, html, text })
 }
 
+export async function sendEmailVerificationEmail(
+  to: string,
+  verifyLink: string
+): Promise<{ ok: boolean; error?: string }> {
+  const subject = "Verify your SaferU email"
+  const html = `
+    <div style="font-family: Arial, sans-serif; max-width: 560px; line-height: 1.5; color: #1a365d;">
+      <p>Thanks for creating a SaferU account.</p>
+      <p>Please verify your email address to purchase a subscription and use Press Center AI tools.</p>
+      <p><a href="${verifyLink}" style="display:inline-block;background:#1470AF;color:#fff;padding:12px 20px;border-radius:6px;text-decoration:none;font-weight:bold;">Verify email</a></p>
+      <p style="word-break:break-all;font-size:14px;color:#555;">Or copy this link:<br>${verifyLink}</p>
+      <p style="font-size:14px;color:#555;">This link expires in 24 hours. If you did not create an account, you can ignore this email.</p>
+      <p>— SaferU</p>
+    </div>
+  `.trim()
+  const text = `Verify your SaferU email: ${verifyLink}\n\nThis link expires in 24 hours. If you did not create an account, ignore this email.`
+
+  return sendHtmlEmail({ to, subject, html, text })
+}
+
 /** Admin test email to verify Resend is working. */
 export async function sendTestEmail(to: string): Promise<{ ok: boolean; error?: string }> {
   const subject = "SaferU email test"

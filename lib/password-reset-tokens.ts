@@ -87,6 +87,30 @@ export async function createResetToken(email: string): Promise<string> {
   return token
 }
 
+/**
+ * Non-destructive validity check for reset links (UI preflight).
+ * Does not reveal the email and does not consume the token.
+ */
+export async function isResetTokenValid(token: string): Promise<boolean> {
+  const value = token?.trim()
+  if (!value) return false
+  const now = Math.floor(Date.now() / 1000)
+
+  if (isDatabaseConfigured()) {
+    await ensureSchema()
+    const rows = await getSql()`
+      SELECT 1 AS ok
+      FROM password_reset_tokens
+      WHERE token = ${value} AND expires_at > ${now}
+      LIMIT 1
+    `
+    return (rows as { ok: number }[]).length > 0
+  }
+
+  const store = await ensureFile()
+  return store.tokens.some((t) => t.token === value && t.expiresAt > now)
+}
+
 /** Consume token: return email if valid and not expired, then remove token. */
 export async function consumeResetToken(token: string): Promise<string | null> {
   if (isDatabaseConfigured()) {

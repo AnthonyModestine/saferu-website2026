@@ -28,7 +28,10 @@ export async function loadLogoAsset(logoUrl: string | null | undefined): Promise
       mimeType = res.headers.get("content-type") || "image/png"
       buffer = Buffer.from(await res.arrayBuffer())
     } else if (logoUrl.startsWith("/")) {
-      const filePath = path.join(process.cwd(), "public", logoUrl.replace(/^\//, ""))
+      const publicDir = path.resolve(process.cwd(), "public")
+      const filePath = path.resolve(publicDir, logoUrl.replace(/^\/+/, ""))
+      // Block path traversal (e.g. "/../.env") — logos may only come from /public.
+      if (filePath !== publicDir && !filePath.startsWith(publicDir + path.sep)) return null
       buffer = await readFile(filePath)
       const ext = path.extname(filePath).toLowerCase()
       if (ext === ".jpg" || ext === ".jpeg") mimeType = "image/jpeg"

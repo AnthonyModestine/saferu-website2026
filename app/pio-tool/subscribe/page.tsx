@@ -9,8 +9,7 @@ import { PRODUCTS } from "@/lib/products"
 import { useMemberSession } from "@/lib/use-member-session"
 import { useSubscription } from "@/lib/use-subscription"
 import { startHostedCheckoutSession } from "@/app/actions/stripe"
-
-const MONTHLY_PRODUCT = "pio-tool-monthly"
+import { isCheckoutPlanId } from "@/lib/checkout-plan"
 
 const features = [
   {
@@ -50,8 +49,15 @@ export default function SubscribePage() {
   const { member, isLoading: sessionLoading } = useMemberSession()
   const { isSubscribed, isLoading: subLoading } = useSubscription()
   const [redirectingToStripe, setRedirectingToStripe] = useState(false)
+  const [selectedPlan, setSelectedPlan] = useState("pio-tool-monthly")
 
-  const monthlyPlan = PRODUCTS.find((p) => p.id === "pio-tool-monthly")
+  const plan = PRODUCTS.find((p) => p.id === selectedPlan) || PRODUCTS.find((p) => p.id === "pio-tool-monthly")
+
+  useEffect(() => {
+    const params = new URLSearchParams(window.location.search)
+    const fromQuery = params.get("plan")
+    if (isCheckoutPlanId(fromQuery)) setSelectedPlan(fromQuery)
+  }, [])
 
   useEffect(() => {
     if (sessionLoading || subLoading) return
@@ -61,24 +67,31 @@ export default function SubscribePage() {
     }
     if (!member) {
       const params = new URLSearchParams(window.location.search)
+      const planId = isCheckoutPlanId(params.get("plan")) ? params.get("plan")! : selectedPlan
       const returnPath =
         params.get("checkout") === "1"
-          ? "/pio-tool/subscribe?checkout=1"
-          : "/pio-tool/subscribe"
+          ? `/pio-tool/subscribe?checkout=1&plan=${encodeURIComponent(planId)}`
+          : `/pio-tool/subscribe?plan=${encodeURIComponent(planId)}`
       router.replace(
-        `/sign-up?returnUrl=${encodeURIComponent(returnPath)}&pressCenter=1`
+        `/sign-up?plan=${encodeURIComponent(planId)}&returnUrl=${encodeURIComponent(returnPath)}&pressCenter=1`
       )
     }
-  }, [member, isSubscribed, sessionLoading, subLoading, router])
+  }, [member, isSubscribed, sessionLoading, subLoading, router, selectedPlan])
 
   useEffect(() => {
     if (sessionLoading || subLoading || isSubscribed || !member) return
+    if (member.emailVerified === false) {
+      router.replace(
+        `/verify-email?returnUrl=${encodeURIComponent(`/pio-tool/subscribe?checkout=1&plan=${encodeURIComponent(selectedPlan)}`)}`
+      )
+      return
+    }
     const params = new URLSearchParams(window.location.search)
     if (params.get("checkout") !== "1") return
 
     let cancelled = false
     setRedirectingToStripe(true)
-    startHostedCheckoutSession(MONTHLY_PRODUCT)
+    startHostedCheckoutSession(selectedPlan)
       .then((url) => {
         if (cancelled) return
         if (url) window.location.href = url
@@ -91,12 +104,12 @@ export default function SubscribePage() {
     return () => {
       cancelled = true
     }
-  }, [member, isSubscribed, sessionLoading, subLoading])
+  }, [member, isSubscribed, sessionLoading, subLoading, selectedPlan, router])
 
   async function handleSubscribe() {
     setRedirectingToStripe(true)
     try {
-      const url = await startHostedCheckoutSession(MONTHLY_PRODUCT)
+      const url = await startHostedCheckoutSession(selectedPlan)
       if (url) window.location.href = url
       else setRedirectingToStripe(false)
     } catch {
@@ -156,9 +169,11 @@ export default function SubscribePage() {
           <div className="text-center">
             <div className="flex items-baseline justify-center gap-1">
               <span className="text-5xl font-bold text-foreground">
-                ${monthlyPlan ? (monthlyPlan.priceInCents / 100).toFixed(0) : "30"}
+                ${plan ? (plan.priceInCents / 100).toFixed(0) : "99"}
               </span>
-              <span className="text-muted-foreground">/month</span>
+              <span className="text-muted-foreground">
+                /{plan?.interval === "year" ? "year" : "month"}
+              </span>
             </div>
           </div>
 
@@ -189,7 +204,7 @@ export default function SubscribePage() {
               onClick={handleSubscribe}
               disabled={redirectingToStripe}
             >
-              Subscribe — $99/month
+              {plan?.interval === "year" ? "Subscribe — $999/year" : "Subscribe — $99/month"}
             </Button>
           </div>
         </CardContent>

@@ -1,6 +1,7 @@
 import { NextRequest, NextResponse } from "next/server"
 import { getMemberSession } from "@/lib/member-session"
 import { getIsPaidByEmail } from "@/lib/member-access"
+import { requireEmailVerified } from "@/lib/email-verification"
 import { isOnActiveTrial } from "@/lib/pio-trial"
 import { getMemberDepartmentProfile } from "@/lib/member-profile"
 import {
@@ -22,6 +23,9 @@ export async function GET() {
     if (!session) {
       return NextResponse.json({ shouldShow: false })
     }
+
+    const unverified = await requireEmailVerified(session.email)
+    if (unverified) return unverified
 
     const [stripePaid, trialActive, eligibility] = await Promise.all([
       getIsPaidByEmail(session.email),
@@ -45,6 +49,9 @@ export async function POST(request: NextRequest) {
     if (!session) {
       return NextResponse.json({ error: "Sign in required" }, { status: 401 })
     }
+
+    const unverified = await requireEmailVerified(session.email)
+    if (unverified) return unverified
 
     const [stripePaid, trialActive, eligibility, profile] = await Promise.all([
       getIsPaidByEmail(session.email),

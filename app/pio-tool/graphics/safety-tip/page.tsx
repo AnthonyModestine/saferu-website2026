@@ -29,6 +29,7 @@ import {
 import { SAVED_GRAPHICS_PATH } from "@/lib/press-center-features"
 import { GraphicStudioFeedback } from "@/components/pio/graphic-studio-feedback"
 import { PIOPaywall } from "@/components/pio-paywall"
+import { useTokenPackPurchase } from "@/components/pio/token-pack-provider"
 
 type PreparedMessage = {
   headline: string
@@ -44,6 +45,7 @@ type PreparedMessage = {
 
 export default function SafetyTipGraphicPage() {
   const { settings } = useAgency()
+  const { handleTokenError } = useTokenPackPurchase()
   const [topic, setTopic] = useState("")
   const [style, setStyle] = useState<SafetyGraphicStyle>("Let SaferU Decide")
   const [visualNotes, setVisualNotes] = useState("")
@@ -65,6 +67,8 @@ export default function SafetyTipGraphicPage() {
   const [saved, setSaved] = useState(false)
   const [saveMessage, setSaveMessage] = useState<string | null>(null)
   const [feedbackKey, setFeedbackKey] = useState(0)
+  const [logoWarning, setLogoWarning] = useState<string | null>(null)
+  const [reviewWarning, setReviewWarning] = useState<string | null>(null)
 
   const imageProgress = useEstimatedProgress(
     generating || revising,
@@ -95,6 +99,8 @@ export default function SafetyTipGraphicPage() {
     setEditRequest("")
     setSaved(false)
     setSaveMessage(null)
+    setLogoWarning(null)
+    setReviewWarning(null)
     try {
       const res = await fetch("/api/pio/graphic-studio/prepare-message", {
         method: "POST",
@@ -107,6 +113,7 @@ export default function SafetyTipGraphicPage() {
       })
       const data = await res.json()
       if (!res.ok) {
+        if (handleTokenError(res.status, data)) return
         setError(String(data.error || "Could not prepare this message."))
         return
       }
@@ -163,10 +170,15 @@ export default function SafetyTipGraphicPage() {
       })
       const data = await res.json()
       if (!res.ok) {
+        if (handleTokenError(res.status, data)) return
         setError(String(data.error || "Could not generate graphic."))
         return
       }
       setGraphicId(typeof data.graphicId === "string" ? data.graphicId : null)
+      setLogoWarning(typeof data.logoWarning === "string" && data.logoWarning ? data.logoWarning : null)
+      const generateReviewWarning =
+        typeof data.reviewWarning === "string" && data.reviewWarning ? data.reviewWarning : null
+      setReviewWarning(generateReviewWarning)
       if (typeof data.imageDataUrl === "string") {
         setPreview(data.imageDataUrl)
         setSaved(false)
@@ -178,7 +190,8 @@ export default function SafetyTipGraphicPage() {
       }
       if (typeof data.caption === "string" && data.caption.trim()) {
         setCaption(data.caption.trim())
-      } else {
+      } else if (data.charged !== false) {
+        // Uncharged review-required graphics skip the (billable) auto caption.
         await refreshCaption()
       }
     } catch {
@@ -204,6 +217,8 @@ export default function SafetyTipGraphicPage() {
       const data = await res.json()
       if (res.ok && typeof data.caption === "string") {
         setCaption(data.caption)
+      } else if (!res.ok) {
+        handleTokenError(res.status, data)
       }
     } catch {
       // Caption is secondary — graphic can still succeed without it.
@@ -232,6 +247,7 @@ export default function SafetyTipGraphicPage() {
       })
       const data = await res.json().catch(() => ({}))
       if (!res.ok) {
+        if (handleTokenError(res.status, data)) return
         setError(String((data as { error?: string }).error || "Could not adjust caption."))
         return
       }
@@ -282,11 +298,14 @@ export default function SafetyTipGraphicPage() {
         return
       }
       if (!res.ok) {
+        if (handleTokenError(res.status, data)) return
         setError(String((data as { error?: string }).error || "Could not revise graphic."))
         return
       }
       if (typeof (data as { imageDataUrl?: string }).imageDataUrl === "string") {
         setPreview((data as { imageDataUrl: string }).imageDataUrl)
+        const reviseWarning = (data as { reviewWarning?: unknown }).reviewWarning
+        setReviewWarning(typeof reviseWarning === "string" && reviseWarning ? reviseWarning : null)
         setEditRequest("")
         setSaved(false)
         setSaveMessage(null)
@@ -598,6 +617,28 @@ export default function SafetyTipGraphicPage() {
               <Link href="/pio-tool/settings">Agency logo settings</Link>
             </Button>
           </div>
+
+          {preview && reviewWarning && (
+            <div
+              role="alert"
+              data-testid="graphic-review-warning"
+              className="rounded-lg border-2 border-red-400 bg-red-50 px-4 py-3 text-sm font-medium text-red-900"
+            >
+              {reviewWarning}
+            </div>
+          )}
+
+          {preview && logoWarning && (
+            <p
+              role="alert"
+              className="rounded-lg border border-amber-300 bg-amber-50 px-3 py-2 text-sm text-amber-900"
+            >
+              {logoWarning}{" "}
+              <Link href="/pio-tool/settings" className="font-semibold underline underline-offset-2">
+                Agency settings
+              </Link>
+            </p>
+          )}
 
           {saveMessage && (
             <p className="text-sm text-emerald-700">

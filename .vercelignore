@@ -1,0 +1,53 @@
+# Files never uploaded to Vercel by the CLI (vercel / vercel --prod).
+# Secrets, local runtime data, audit artifacts and scratch files.
+
+# Environment files / local secrets
+.env
+.env.*
+**/.env
+**/.env.*
+.neon
+tmp-iso
+tmp-iso-sk.txt
+tmp-inspect.json
+*.pem
+*.key
+
+# Local JSON data stores (members, sessions, tokens, ledgers, analytics). Production uses the database.
+# NOTE: data/admin-users.json is intentionally NOT listed: lib/admin-users-store.ts reads it at runtime and
+# removing it would silently change admin sign-in. It is tracked in git; see SAFERU_PRODUCTION_RELEASE_PLAN.md
+# (move admins to env/DB, then add it here).
+data/pio-*.json
+data/graphic-studio-*.json
+data/member-*.json
+data/admin-sessions.json
+data/admin-audit.json
+data/admin-contacts.json
+data/free-members.json
+data/disabled-members.json
+data/password-reset-tokens.json
+data/email-verification-tokens.json
+data/stripe-processed-events.json
+data/tickets.json
+data/agency-*.json
+data/content-analytics.json
+data/content-meta.json
+data/weekly-campaigns.json
+data/media-upload-sessions
+
+# Audit / QA / review artifacts and scratch scripts
+scripts/qa
+scripts/ai-eval/results
+scripts/squarespace-graphics-migration
+*.zip
+SAFERU_*ANSWER_KEY*.json
+SAFERU_AI_COMPARISON.html
+
+# Tooling and VCS
+.git
+.vercel
+.cursor
+node_modules
+.next
+*.tsbuildinfo
+npm-debug.log*

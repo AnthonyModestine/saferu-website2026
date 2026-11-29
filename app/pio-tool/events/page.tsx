@@ -23,6 +23,7 @@ import { useAgency } from "@/lib/agency-context"
 import { useSubscription } from "@/lib/use-subscription"
 import { isLocalPreviewClient } from "@/lib/local-preview"
 import { PIOPaywall } from "@/components/pio-paywall"
+import { useTokenPackPurchase } from "@/components/pio/token-pack-provider"
 import {
   daysUntil,
   formatEventDateShort,
@@ -226,6 +227,7 @@ function CreateEventWizard() {
   const searchParams = useSearchParams()
   const templateId = searchParams.get("template")
   const { settings } = useAgency()
+  const { handleTokenError } = useTokenPackPurchase()
   const { isSubscribed } = useSubscription()
   const [form, setForm] = useState<DraftForm>(() => initialCreateForm(Boolean(templateId)))
   const [highlightInput, setHighlightInput] = useState("")
@@ -433,6 +435,7 @@ function CreateEventWizard() {
       })
       const data = await res.json()
       if (!res.ok) {
+        if (handleTokenError(res.status, data)) return
         setError(data.error || "Failed to generate content.")
         return
       }

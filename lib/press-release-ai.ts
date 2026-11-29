@@ -19,6 +19,7 @@ import {
 } from "./pio-structured-schemas"
 import { experimentalPressDraftModel } from "./ai-config/phase2"
 import { runPioStructuredCall } from "./pio-structured-call"
+import { formatReleaseDateDisplay, resolveReleaseDate } from "./press-release-dates"
 
 export type { PressReleasePayload } from "./pio-normalized-facts"
 
@@ -48,20 +49,8 @@ export async function generateStructuredPressReleaseDraft(
     const { default: OpenAI } = await import("openai")
     const openai = new OpenAI({ apiKey })
 
-    const suppliedReleaseDate = payload.releaseDate || ""
-    const parsedReleaseDate = new Date(`${suppliedReleaseDate}T12:00:00Z`)
-    const hasValidReleaseDate =
-      /^\d{4}-\d{2}-\d{2}$/.test(suppliedReleaseDate) &&
-      !Number.isNaN(parsedReleaseDate.getTime()) &&
-      parsedReleaseDate.toISOString().slice(0, 10) === suppliedReleaseDate
-    const releaseDateIso = hasValidReleaseDate
-      ? suppliedReleaseDate
-      : new Date().toISOString().slice(0, 10)
-    const dateStr = new Date(`${releaseDateIso}T12:00:00`).toLocaleDateString("en-US", {
-      year: "numeric",
-      month: "long",
-      day: "numeric",
-    })
+    // Agency-local calendar date (never the UTC date, which is "tomorrow" every US evening).
+    const { iso: releaseDateIso, display: dateStr } = resolveReleaseDate(payload)
 
     const userPayload = buildCall1UserPayload(payload, {
       releaseDateDisplay: dateStr,
@@ -118,7 +107,10 @@ export function renderStructuredPressRelease(draft: {
   if (draft.headline.trim()) lines.push(draft.headline.trim())
   const { city, state, releaseDate } = draft.dateline
   if (city.trim() && state.trim() && releaseDate.trim()) {
-    lines.push(`${city.trim().toUpperCase()}, ${state.trim().toUpperCase()} – ${releaseDate.trim()} – For Immediate Release`)
+    // Models sometimes return YYYY-MM-DD; always render the long form ("November 28, 2026").
+    lines.push(
+      `${city.trim().toUpperCase()}, ${state.trim().toUpperCase()} – ${formatReleaseDateDisplay(releaseDate)} – For Immediate Release`
+    )
   }
   lines.push(...draft.bodyParagraphs.map((p) => p.trim()).filter(Boolean))
   if (draft.boilerplate.trim()) lines.push(draft.boilerplate.trim())

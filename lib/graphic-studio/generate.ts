@@ -7,7 +7,12 @@ import {
 } from "@/lib/graphic-studio/constants"
 import { generateSafetyArtwork } from "@/lib/graphic-studio/generate-image"
 import {
+  graphicTextReviewDecision,
+  MIN_USABLE_GRAPHIC_BYTES,
+} from "@/lib/graphic-studio/graphic-billing"
+import {
   inspectionIsShipable,
+  inspectionIsTextOnlyIssue,
   inspectionNeedsCorrection,
   inspectionUnavailable,
   type GraphicInspection,
@@ -36,9 +41,27 @@ export type GeneratedSafetyGraphic = {
   correctionsAttempted?: number
   /** Internal asset retained when inspection unavailable — never ship as verified. */
   unverifiedAssetPreserved?: boolean
+  /** True when the agency logo asset was loaded and sent to the image model. */
+  logoApplied?: boolean
+  /**
+   * Prominent customer-facing warning: the graphic is delivered but its approved text
+   * could not be fully verified / corrected. Null or absent when clean.
+   */
+  reviewWarning?: string | null
+  /** False when the delivered graphic has confirmed materially wrong text — do NOT charge. */
+  billable?: boolean
+  /** Compact text-fidelity summary for telemetry / support. */
+  textFidelityReason?: "verified" | "unverified" | "possible_text_issue" | "materially_wrong_text"
 }
 
+/** Text-fidelity-only problems get exactly one auto-revise; other defects keep the global cap. */
+export const TEXT_FIDELITY_MAX_AUTO_REVISIONS = 1
+
 export { researchSafetyGraphic, type SafetyResearchResult }
+
+function graphicIsDeliverable(buffer: Buffer | null | undefined): buffer is Buffer {
+  return Boolean(buffer && buffer.length >= MIN_USABLE_GRAPHIC_BYTES)
+}
 
 export async function generateSafetyGraphic(opts: {
   approvedHeadline: string
@@ -109,7 +132,10 @@ export async function generateSafetyGraphic(opts: {
 
     while (
       inspectionNeedsCorrection(inspection) &&
-      correctionsUsed < MAX_CORRECTION_ATTEMPTS &&
+      correctionsUsed <
+        (inspectionIsTextOnlyIssue(inspection)
+          ? Math.min(MAX_CORRECTION_ATTEMPTS, TEXT_FIDELITY_MAX_AUTO_REVISIONS)
+          : MAX_CORRECTION_ATTEMPTS) &&
       timeLeft() > 20_000
     ) {
       correctionsUsed += 1
@@ -156,6 +182,36 @@ export async function generateSafetyGraphic(opts: {
           inspectionOutcome: inspection.outcome,
           promptUsed: lastPrompt,
           correctionsAttempted: correctionsUsed,
+          logoApplied: Boolean(logo),
+          reviewWarning: null,
+          billable: true,
+          textFidelityReason: "verified",
+        },
+      }
+    }
+
+    // Text-fidelity-only failure that survived the single auto-revise: do NOT blank a graphic the
+    // provider already billed us for. Deliver it with a prominent review warning, and withhold the
+    // charge when the wording is confirmed materially wrong (caller abandons the reservation).
+    if (inspectionIsTextOnlyIssue(inspection) && graphicIsDeliverable(buffer)) {
+      const decision = graphicTextReviewDecision(inspection)
+      console.warn(
+        `[graphic-studio] Delivering with review warning (${decision.reason}); billable=${decision.billable}`
+      )
+      return {
+        ok: true,
+        data: {
+          imageDataUrl: bufferToDataUrl(buffer),
+          generationModel: lastModel,
+          qaPassed: false,
+          qaIssues: inspection.issues,
+          inspectionOutcome: inspection.outcome,
+          promptUsed: lastPrompt,
+          correctionsAttempted: correctionsUsed,
+          logoApplied: Boolean(logo),
+          reviewWarning: decision.warning,
+          billable: decision.billable,
+          textFidelityReason: decision.reason,
         },
       }
     }

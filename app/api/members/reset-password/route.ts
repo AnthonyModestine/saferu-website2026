@@ -1,8 +1,33 @@
 import { NextResponse } from "next/server"
 import { getFreeMemberByEmail, updateMemberPassword } from "@/lib/members-store"
-import { consumeResetToken } from "@/lib/password-reset-tokens"
+import { consumeResetToken, isResetTokenValid } from "@/lib/password-reset-tokens"
 import { clearMemberSessionsForUser } from "@/lib/member-session"
 import { checkAuthRateLimit, getClientIp } from "@/lib/auth-rate-limit"
+
+/** Preflight: is this reset token still usable? Does not consume the token. */
+export async function GET(request: Request) {
+  const ip = getClientIp(request)
+  if (!(await checkAuthRateLimit(`reset-password-validate:${ip}`, 30, 60 * 60 * 1000))) {
+    return NextResponse.json(
+      { valid: false, error: "Too many attempts. Please try again later." },
+      { status: 429 }
+    )
+  }
+
+  const token = new URL(request.url).searchParams.get("token")?.trim() || ""
+  if (!token) {
+    return NextResponse.json({ valid: false, error: "Invalid or expired reset link" })
+  }
+
+  const valid = await isResetTokenValid(token)
+  if (!valid) {
+    return NextResponse.json({
+      valid: false,
+      error: "Invalid or expired reset link. Please request a new one.",
+    })
+  }
+  return NextResponse.json({ valid: true })
+}
 
 export async function POST(request: Request) {
   const ip = getClientIp(request)

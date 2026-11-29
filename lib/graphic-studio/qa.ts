@@ -82,6 +82,8 @@ Text extraction protocol:
 - Set headline_text_status / message_text_status to match|mismatch|missing|unreadable|uncertain.
 - Uncertain recognition ≠ confirmed spelling failure and ≠ confirmed correct. Prefer human_review_required when uncertain about meaning.
 - Minor punctuation/case differences are NOT critical mismatches.
+- Bullets, list markers, line breaks and line wrapping are layout, NOT text differences. Never report them as mismatches. Read bulleted lines in order, one per line, without adding or dropping words.
+- Transcribe EXACTLY what is printed, letter for letter, even if it looks misspelled or differs from the approved text. Do NOT autocorrect toward the approved text — a programmatic check compares your transcription to the approved copy.
 
 issues[] must list ONLY real problems or empty — do not put "headline matches…" checklist affirmations in issues[].
 
@@ -184,7 +186,13 @@ Put subjective design commentary only in creative_notes[].`,
 
     return {
       ok: true,
-      data: applyLogoExpectationGuards(toInspection(parsed.data, model), opts.hasLogo),
+      data: applyLogoExpectationGuards(
+        toInspection(parsed.data, model, {
+          headline: opts.approvedHeadline,
+          message: opts.approvedMessage,
+        }),
+        opts.hasLogo
+      ),
     }
   } catch (err) {
     const detail = err instanceof Error ? err.message : String(err)

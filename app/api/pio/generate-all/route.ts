@@ -1,6 +1,7 @@
 import { NextResponse } from "next/server"
 import {
   generateMultiOutput,
+  multiOutputHasUsableContent,
   parseMultiOutputSelection,
   selectionHasAny,
   type MultiOutputRevision,
@@ -8,6 +9,7 @@ import {
 } from "@/lib/multi-output-ai"
 import { getMemberSession } from "@/lib/member-session"
 import { getIsPaidByEmail } from "@/lib/member-access"
+import { requireEmailVerified } from "@/lib/email-verification"
 import { isOnActiveTrial } from "@/lib/pio-trial"
 import { checkRateLimit, getClientIp } from "@/lib/rate-limit"
 import { aiErrorPayload } from "@/lib/ai-result"
@@ -35,6 +37,9 @@ export async function POST(request: Request) {
     return NextResponse.json({ error: "Unauthorized" }, { status: 401 })
   }
 
+  const unverified = await requireEmailVerified(session.email)
+  if (unverified) return unverified
+
   const [stripePaid, trialActive] = await Promise.all([
     getIsPaidByEmail(session.email),
     isOnActiveTrial(session.email),
@@ -56,7 +61,11 @@ export async function POST(request: Request) {
 
   let reservation
   try {
-    reservation = await reserveAiTokens(session.email, TOKEN_ESTIMATES.generateAll)
+    reservation = await reserveAiTokens(session.email, TOKEN_ESTIMATES.generateAll, {
+      feature: "press_center",
+      action: "generate_all_package",
+      description: "Press Center package (generate all)",
+    })
   } catch (e) {
     console.error("[generate-all] token status error:", e)
     return NextResponse.json(
@@ -146,6 +155,18 @@ export async function POST(request: Request) {
       return NextResponse.json(aiErrorPayload(result.reason, result.detail), { status: 503 })
     }
 
+    // Hard-block / empty package: do not charge when no usable customer-facing draft was delivered.
+    // Drafts returned with non-blocking review notes are billable product value.
+    const usable = multiOutputHasUsableContent(result.data)
+    if (!usable) {
+      await abandonAiTokens(session.email, reservation.reservationId, reservation.reserved)
+      return NextResponse.json({
+        ...result.data,
+        tokensCharged: 0,
+        tokensRefunded: true,
+      })
+    }
+
     await settleAiTokens(
       session.email,
       reservation.reservationId,
@@ -155,22 +176,29 @@ export async function POST(request: Request) {
 
     const includeVideoRequest = Boolean(selection.videoRequest && result.data.communityRequest)
 
-    const { departmentType, departmentOther } = await resolveMemberDepartment(session.email, {
-      departmentType: typeof body.departmentType === "string" ? body.departmentType : body.agencyType,
-      departmentOther: body.departmentOther,
-    })
+    // Tokens are already settled. Analytics/session bookkeeping must never turn a charged,
+    // successful generation into a 500 (customer would pay and receive no draft).
+    let sessionIds: Awaited<ReturnType<typeof logPressReleaseSessions>> | undefined
+    try {
+      const { departmentType, departmentOther } = await resolveMemberDepartment(session.email, {
+        departmentType: typeof body.departmentType === "string" ? body.departmentType : body.agencyType,
+        departmentOther: body.departmentOther,
+      })
 
-    const sessionIds = await logPressReleaseSessions({
-      memberSession: session,
-      stripePaid,
-      trialActive,
-      agencyName: payload.agencyName || undefined,
-      departmentType,
-      departmentOther,
-      incidentType: resolvedType,
-      investigationOngoing: payload.investigationOngoing,
-      includeVideoRequest,
-    })
+      sessionIds = await logPressReleaseSessions({
+        memberSession: session,
+        stripePaid,
+        trialActive,
+        agencyName: payload.agencyName || undefined,
+        departmentType,
+        departmentOther,
+        incidentType: resolvedType,
+        investigationOngoing: payload.investigationOngoing,
+        includeVideoRequest,
+      })
+    } catch (logErr) {
+      console.error("[generate-all] post-settle session logging failed (draft still returned):", logErr)
+    }
 
     return NextResponse.json({ ...result.data, sessionIds })
   } catch (e) {

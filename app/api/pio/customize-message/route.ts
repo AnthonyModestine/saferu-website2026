@@ -1,6 +1,7 @@
 import { NextResponse } from "next/server"
 import { getMemberSession } from "@/lib/member-session"
 import { getIsPaidByEmail } from "@/lib/member-access"
+import { requireEmailVerified } from "@/lib/email-verification"
 import { isOnActiveTrial } from "@/lib/pio-trial"
 import { checkRateLimit, getClientIp } from "@/lib/rate-limit"
 import { aiErrorPayload } from "@/lib/ai-result"
@@ -18,7 +19,9 @@ import {
   settleAiTokens,
 } from "@/lib/pio-token-gate"
 import { TOKEN_ESTIMATES } from "@/lib/openai-usage"
+import { noUsableDraftMessage, textHasUsableContent } from "@/lib/pio-usable-output"
 import { getAgencyVoiceBrief, recordVoiceSignal } from "@/lib/agency-voice-memory"
+import { X_SHORTENED_REVIEW_NOTE, ensureXPostWithinLimit } from "@/lib/x-post-limit"
 
 export const maxDuration = 30
 
@@ -40,6 +43,9 @@ export async function POST(request: Request) {
   if (!session) {
     return NextResponse.json({ error: "Unauthorized" }, { status: 401 })
   }
+
+  const unverified = await requireEmailVerified(session.email)
+  if (unverified) return unverified
 
   const [stripePaid, trialActive, localPreview] = await Promise.all([
     getIsPaidByEmail(session.email),
@@ -65,7 +71,10 @@ export async function POST(request: Request) {
     )
   }
 
-  const reservation = await reserveAiTokens(session.email, TOKEN_ESTIMATES.customizeMessage)
+  const reservation = await reserveAiTokens(session.email, TOKEN_ESTIMATES.customizeMessage, {
+    feature: "customize_message",
+    action: "customize_message_generate",
+  })
   if (!reservation.ok) return reservation.response
 
   try {
@@ -159,24 +168,55 @@ export async function POST(request: Request) {
     })
 
     const voiceBrief = await getAgencyVoiceBrief(session.memberId)
+    const customizeContext = {
+      agencyType,
+      verifiedFacts,
+      voiceProfile: voiceBrief || undefined,
+      holidayEmojiFocus: holiday?.emojiFocus,
+    }
+    const customizeLocation = {
+      city: String(body.city || ""),
+      state: String(body.state || ""),
+    }
     const result = await customizeCuratedMessage(
       message,
       mode,
       String(body.agencyName || ""),
-      {
-        city: String(body.city || ""),
-        state: String(body.state || ""),
-      },
-      {
-        agencyType,
-        verifiedFacts,
-        voiceProfile: voiceBrief || undefined,
-        holidayEmojiFocus: holiday?.emojiFocus,
-      }
+      customizeLocation,
+      customizeContext
     )
     if (!result.ok) {
       await abandonAiTokens(session.email, reservation.reservationId, reservation.reserved)
       return NextResponse.json(aiErrorPayload(result.reason, result.detail), { status: 503 })
+    }
+
+    // O-3: for X, the returned text must fit 280 characters and never end mid-sentence.
+    // Rewrite once with the shorten mode, then fall back to a sentence-safe deterministic cut.
+    const isX = mode === "twitter" || String(body.channel || "").trim().toLowerCase() === "x"
+    let shortenedForX = false
+    if (isX && result.ok) {
+      const fit = await ensureXPostWithinLimit(result.data, {
+        retry: async (current) => {
+          const again = await customizeCuratedMessage(
+            current,
+            "twitter",
+            String(body.agencyName || ""),
+            customizeLocation,
+            customizeContext
+          )
+          return again.ok ? again.data : null
+        },
+        maxRetries: 1,
+      })
+      result.data = fit.text
+      shortenedForX = fit.shortened
+    }
+    if (!textHasUsableContent(result.data)) {
+      await abandonAiTokens(session.email, reservation.reservationId, reservation.reserved)
+      return NextResponse.json(
+        { error: noUsableDraftMessage([]), code: "NO_USABLE_DRAFT" },
+        { status: 422 }
+      )
     }
     const settled = await settleAiTokens(
       session.email,
@@ -184,7 +224,11 @@ export async function POST(request: Request) {
       reservation.reserved,
       null
     )
-    return NextResponse.json({ message: result.data, tokensUsed: settled.amount })
+    return NextResponse.json({
+      message: result.data,
+      tokensUsed: settled.amount,
+      ...(shortenedForX ? { notice: X_SHORTENED_REVIEW_NOTE } : {}),
+    })
   } catch (e) {
     await abandonAiTokens(session.email, reservation.reservationId, reservation.reserved)
     console.error("Customize message error:", e)

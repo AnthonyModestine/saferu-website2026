@@ -7,8 +7,13 @@ import { readFile, writeFile, mkdir } from "fs/promises"
 import path from "path"
 import { ensureSchema, getSql, isDatabaseConfigured } from "@/lib/db"
 
-const DATA_DIR = path.join(process.cwd(), "data")
-const FILE_PATH = path.join(DATA_DIR, "stripe-processed-events.json")
+function dataDir(): string {
+  return path.join(process.cwd(), "data")
+}
+
+function filePath(): string {
+  return path.join(dataDir(), "stripe-processed-events.json")
+}
 
 interface FileStore {
   events: Record<string, { eventType: string; processedAt: number }>
@@ -16,7 +21,7 @@ interface FileStore {
 
 async function readFileStore(): Promise<FileStore> {
   try {
-    const raw = await readFile(FILE_PATH, "utf-8")
+    const raw = await readFile(filePath(), "utf-8")
     const data = JSON.parse(raw) as FileStore
     return data?.events && typeof data.events === "object" ? data : { events: {} }
   } catch {
@@ -25,8 +30,8 @@ async function readFileStore(): Promise<FileStore> {
 }
 
 async function writeFileStore(store: FileStore): Promise<void> {
-  await mkdir(DATA_DIR, { recursive: true })
-  await writeFile(FILE_PATH, JSON.stringify(store, null, 2), "utf-8")
+  await mkdir(dataDir(), { recursive: true })
+  await writeFile(filePath(), JSON.stringify(store, null, 2), "utf-8")
 }
 
 /** Returns true if this is the first successful claim (caller should process). */

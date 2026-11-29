@@ -1,7 +1,8 @@
 "use client"
 
-import { useState } from "react"
+import { useMemo, useState } from "react"
 import Link from "next/link"
+import { useSearchParams } from "next/navigation"
 import { Button } from "@/components/ui/button"
 import {
   Accordion,
@@ -13,6 +14,7 @@ import { Check, Flame, Sparkles } from "lucide-react"
 import { CheckoutModal } from "@/components/checkout-modal"
 import { VolunteerPricingModal } from "@/components/volunteer-pricing-modal"
 import { useSubscription } from "@/lib/use-subscription"
+import { isCheckoutPlanId } from "@/lib/checkout-plan"
 
 type Billing = "monthly" | "annual"
 
@@ -133,9 +135,17 @@ function FeatureItem({ label, ai }: { label: string; ai?: boolean }) {
 
 export function Pricing() {
   const { isSubscribed, isLoading: subLoading } = useSubscription()
-  const [billing, setBilling] = useState<Billing>("monthly")
+  const searchParams = useSearchParams()
+  const checkoutPlan = searchParams.get("checkout")
+  const initialBilling: Billing =
+    checkoutPlan === "pio-tool-annual" ? "annual" : "monthly"
+  const [billing, setBilling] = useState<Billing>(initialBilling)
 
   const productId = billing === "annual" ? "pio-tool-annual" : "pio-tool-monthly"
+  const autoOpenCheckout = useMemo(
+    () => isCheckoutPlanId(checkoutPlan) && checkoutPlan === productId,
+    [checkoutPlan, productId]
+  )
 
   return (
     <>
@@ -279,8 +289,9 @@ export function Pricing() {
                   </Button>
                 ) : (
                   <CheckoutModal
-                    key={productId}
+                    key={`${productId}-${autoOpenCheckout ? "auto" : "manual"}`}
                     productId={productId}
+                    autoOpen={autoOpenCheckout}
                     label="Subscribe to Press Center"
                     className="w-full py-6 text-base font-semibold bg-[#1470AF] text-white hover:bg-[#1470AF]/90"
                   />

@@ -26,6 +26,8 @@ async function dbLoad(): Promise<ContentMeta> {
       postOrder: {},
       imageOverrides: {},
       messageOverrides: {},
+      categoryLayout: {},
+      seoOverrides: {},
     }
   }
   const raw = (rows[0] as { data: unknown }).data
@@ -51,6 +53,8 @@ async function fileLoad(): Promise<ContentMeta> {
       postOrder: {},
       imageOverrides: {},
       messageOverrides: {},
+      categoryLayout: {},
+      seoOverrides: {},
     }
   }
 }

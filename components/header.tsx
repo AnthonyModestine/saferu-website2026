@@ -13,6 +13,7 @@ import {
 import { ChevronDown, Menu, X, LogOut, User } from "lucide-react"
 import Image from "next/image"
 import { useMemberSession } from "@/lib/use-member-session"
+import { clearActiveStorageScope } from "@/lib/member-storage-scope"
 
 const templateLinks = [
   { label: "What's New", href: "/whats-new" },
@@ -29,6 +30,7 @@ export function Header() {
   const { member, isLoading } = useMemberSession()
 
   const handleSignOut = async () => {
+    clearActiveStorageScope()
     await fetch("/api/auth/logout", { method: "POST" })
     router.push("/")
     router.refresh()

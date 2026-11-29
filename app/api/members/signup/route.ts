@@ -3,6 +3,9 @@ import { addFreeMember } from "@/lib/members-store"
 import { recordEvent } from "@/lib/metrics"
 import { checkAuthRateLimit, getClientIp } from "@/lib/auth-rate-limit"
 import { isDepartmentType } from "@/lib/department-types"
+import { createEmailVerificationToken } from "@/lib/email-verification-tokens"
+import { sendEmailVerificationEmail } from "@/lib/send-reset-email"
+import { getAppBaseUrl } from "@/lib/app-url"
 
 export async function POST(request: Request) {
   // 5 signups per IP per hour to prevent account farming
@@ -53,8 +56,35 @@ export async function POST(request: Request) {
       return NextResponse.json({ error: result.error }, { status: 400 })
     }
 
+    // Send verification email (do not fail signup if email delivery fails — account still exists).
+    let verificationEmailSent = false
+    let verificationEmailError: string | undefined
+    try {
+      const token = await createEmailVerificationToken(email.trim().toLowerCase())
+      const appUrl = getAppBaseUrl()
+      const verifyLink = `${appUrl}/verify-email?token=${encodeURIComponent(token)}`
+      const sent = await sendEmailVerificationEmail(email.trim().toLowerCase(), verifyLink)
+      verificationEmailSent = sent.ok
+      if (!sent.ok) {
+        verificationEmailError = sent.error || "Verification email could not be sent."
+        console.error("[signup] verification email failed:", sent.error)
+      }
+    } catch (err) {
+      verificationEmailError = err instanceof Error ? err.message : "Verification email could not be sent."
+      console.error("[signup] verification email error:", verificationEmailError)
+    }
+
     recordEvent({ event: "signup" })
-    return NextResponse.json({ ok: true, id: result.id }, { status: 201 })
+    return NextResponse.json(
+      {
+        ok: true,
+        id: result.id,
+        emailVerificationRequired: true,
+        verificationEmailSent,
+        ...(verificationEmailSent ? {} : { verificationEmailError }),
+      },
+      { status: 201 }
+    )
   } catch {
     return NextResponse.json({ error: "Something went wrong" }, { status: 500 })
   }

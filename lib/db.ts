@@ -2,6 +2,7 @@ import { neon, NeonQueryFunction } from "@neondatabase/serverless"
 
 let sql: NeonQueryFunction<false, false> | null = null
 let schemaReady = false
+let schemaPromise: Promise<void> | null = null
 
 /** True when Neon/Postgres env vars are present (Vercel + local env pull). */
 export function isDatabaseConfigured(): boolean {
@@ -62,8 +63,18 @@ export function getSql(): NeonQueryFunction<false, false> {
 /** Create members + sessions + cms tables if they do not exist yet. Safe to call repeatedly. */
 export async function ensureSchema(): Promise<void> {
   if (schemaReady) return
+  if (schemaPromise) return schemaPromise
+  schemaPromise = ensureSchemaInner().finally(() => {
+    schemaPromise = null
+  })
+  return schemaPromise
+}
+
+async function ensureSchemaInner(): Promise<void> {
+  if (schemaReady) return
   const db = getSql()
 
+  try {
   await db`
     CREATE TABLE IF NOT EXISTS free_members (
       id TEXT PRIMARY KEY,
@@ -77,6 +88,7 @@ export async function ensureSchema(): Promise<void> {
 
   await db`ALTER TABLE free_members ADD COLUMN IF NOT EXISTS department_type TEXT`
   await db`ALTER TABLE free_members ADD COLUMN IF NOT EXISTS department_other TEXT`
+  await db`ALTER TABLE free_members ADD COLUMN IF NOT EXISTS email_verified_at BIGINT`
 
   await db`
     CREATE TABLE IF NOT EXISTS member_sessions (
@@ -224,8 +236,26 @@ export async function ensureSchema(): Promise<void> {
   await db`CREATE INDEX IF NOT EXISTS idx_password_reset_tokens_expires ON password_reset_tokens (expires_at)`
 
   await db`
+    CREATE TABLE IF NOT EXISTS email_verification_tokens (
+      token TEXT PRIMARY KEY,
+      email TEXT NOT NULL,
+      expires_at BIGINT NOT NULL
+    )
+  `
+  await db`CREATE INDEX IF NOT EXISTS idx_email_verification_tokens_email ON email_verification_tokens (email)`
+  await db`CREATE INDEX IF NOT EXISTS idx_email_verification_tokens_expires ON email_verification_tokens (expires_at)`
+
+  await db`
     CREATE TABLE IF NOT EXISTS content_meta (
       id TEXT PRIMARY KEY,
+      data JSONB NOT NULL DEFAULT '{}'
+    )
+  `
+
+  await db`
+    CREATE TABLE IF NOT EXISTS content_migration_backups (
+      id TEXT PRIMARY KEY,
+      created_at BIGINT NOT NULL,
       data JSONB NOT NULL DEFAULT '{}'
     )
   `
@@ -368,6 +398,40 @@ export async function ensureSchema(): Promise<void> {
   `
   await db`CREATE INDEX IF NOT EXISTS idx_pio_token_reservations_email ON pio_token_reservations (email, status)`
 
+  // Token usage ledger + reservation enrichment (admin support history)
+  await db`
+    CREATE TABLE IF NOT EXISTS pio_token_ledger (
+      id TEXT PRIMARY KEY,
+      created_at BIGINT NOT NULL,
+      email TEXT NOT NULL,
+      member_id TEXT,
+      kind TEXT NOT NULL,
+      status TEXT NOT NULL,
+      feature TEXT NOT NULL,
+      action TEXT NOT NULL,
+      description TEXT,
+      project_title TEXT,
+      tokens_delta INT NOT NULL,
+      monthly_consumed INT NOT NULL DEFAULT 0,
+      packs_consumed INT NOT NULL DEFAULT 0,
+      balance_before INT NOT NULL,
+      balance_after INT NOT NULL,
+      reservation_id TEXT,
+      month_key TEXT NOT NULL
+    )
+  `
+  await db`CREATE INDEX IF NOT EXISTS idx_pio_token_ledger_email_created ON pio_token_ledger (email, created_at DESC)`
+  await db`ALTER TABLE pio_token_reservations ADD COLUMN IF NOT EXISTS feature TEXT`
+  await db`ALTER TABLE pio_token_reservations ADD COLUMN IF NOT EXISTS action TEXT`
+  await db`ALTER TABLE pio_token_reservations ADD COLUMN IF NOT EXISTS description TEXT`
+  await db`ALTER TABLE pio_token_reservations ADD COLUMN IF NOT EXISTS member_id TEXT`
+  await db`ALTER TABLE pio_token_reservations ADD COLUMN IF NOT EXISTS project_title TEXT`
+  await db`ALTER TABLE pio_token_reservations ADD COLUMN IF NOT EXISTS monthly_consumed INT`
+  await db`ALTER TABLE pio_token_reservations ADD COLUMN IF NOT EXISTS packs_consumed INT`
+  await db`ALTER TABLE pio_token_reservations ADD COLUMN IF NOT EXISTS balance_before INT`
+  await db`ALTER TABLE pio_token_reservations ADD COLUMN IF NOT EXISTS balance_after INT`
+  await db`ALTER TABLE pio_token_reservations ADD COLUMN IF NOT EXISTS finalized_at BIGINT`
+
   await db`
     CREATE TABLE IF NOT EXISTS rate_limit_buckets (
       bucket_key TEXT PRIMARY KEY,
@@ -400,5 +464,42 @@ export async function ensureSchema(): Promise<void> {
   await db`CREATE UNIQUE INDEX IF NOT EXISTS idx_admin_contacts_email ON admin_contacts (email)`
   await db`CREATE INDEX IF NOT EXISTS idx_admin_contacts_created ON admin_contacts (created_at DESC)`
 
+  await db`
+    CREATE TABLE IF NOT EXISTS library_graphics (
+      asset_id TEXT PRIMARY KEY,
+      filename TEXT NOT NULL,
+      title TEXT,
+      description TEXT,
+      alt_text TEXT,
+      category TEXT NOT NULL,
+      categories JSONB NOT NULL DEFAULT '[]',
+      tags JSONB NOT NULL DEFAULT '[]',
+      source_pages JSONB NOT NULL DEFAULT '[]',
+      source_url TEXT,
+      sha256 TEXT NOT NULL,
+      bytes BIGINT NOT NULL,
+      content_type TEXT,
+      blob_url_original TEXT NOT NULL,
+      blob_url_preview TEXT,
+      classification TEXT,
+      created_at BIGINT NOT NULL,
+      updated_at BIGINT NOT NULL
+    )
+  `
+  await db`CREATE UNIQUE INDEX IF NOT EXISTS idx_library_graphics_sha256_asset
+    ON library_graphics (sha256, asset_id)`
+  await db`CREATE INDEX IF NOT EXISTS idx_library_graphics_category ON library_graphics (category)`
+  await db`CREATE INDEX IF NOT EXISTS idx_library_graphics_title ON library_graphics (title)`
+
   schemaReady = true
+  } catch (err) {
+    // Concurrent CREATE TABLE IF NOT EXISTS can race on pg_type in Neon serverless.
+    const code = (err as { code?: string } | null)?.code
+    const detail = String((err as { detail?: string } | null)?.detail || "")
+    if (code === "23505" && detail.includes("library_graphics")) {
+      schemaReady = true
+      return
+    }
+    throw err
+  }
 }

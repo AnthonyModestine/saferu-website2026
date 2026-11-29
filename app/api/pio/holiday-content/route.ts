@@ -1,6 +1,7 @@
 import { NextResponse } from "next/server"
 import { getMemberSession } from "@/lib/member-session"
 import { getIsPaidByEmail } from "@/lib/member-access"
+import { requireEmailVerified } from "@/lib/email-verification"
 import { isOnActiveTrial } from "@/lib/pio-trial"
 import { checkRateLimit } from "@/lib/rate-limit"
 import { aiErrorPayload } from "@/lib/ai-result"
@@ -17,6 +18,10 @@ import {
   settleAiTokens,
 } from "@/lib/pio-token-gate"
 import { TOKEN_ESTIMATES } from "@/lib/openai-usage"
+import {
+  holidayMessagesHaveUsableContent,
+  noUsableDraftMessage,
+} from "@/lib/pio-usable-output"
 
 type HolidayInput = {
   id: string
@@ -30,6 +35,9 @@ export async function POST(request: Request) {
   if (!session) {
     return NextResponse.json({ error: "Unauthorized" }, { status: 401 })
   }
+
+  const unverified = await requireEmailVerified(session.email)
+  if (unverified) return unverified
 
   const [stripePaid, trialActive, localPreview] = await Promise.all([
     getIsPaidByEmail(session.email),
@@ -83,7 +91,10 @@ export async function POST(request: Request) {
   const estimate = includeBackgrounds
     ? TOKEN_ESTIMATES.holidayContentWithBackgrounds
     : TOKEN_ESTIMATES.holidayContent
-  const reservation = await reserveAiTokens(session.email, estimate)
+  const reservation = await reserveAiTokens(session.email, estimate, {
+    feature: "holiday",
+    action: "holiday_content_generate",
+  })
   if (!reservation.ok) return reservation.response
 
   try {
@@ -108,6 +119,14 @@ export async function POST(request: Request) {
       return NextResponse.json(
         aiErrorPayload(messagesResult.reason, messagesResult.detail),
         { status: 503 }
+      )
+    }
+
+    if (!holidayMessagesHaveUsableContent(messagesResult.data)) {
+      await abandonAiTokens(session.email, reservation.reservationId, reservation.reserved)
+      return NextResponse.json(
+        { error: noUsableDraftMessage([]), code: "NO_USABLE_DRAFT" },
+        { status: 422 }
       )
     }
 

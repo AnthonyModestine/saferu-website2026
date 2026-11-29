@@ -24,7 +24,7 @@ import {
   PioStepper,
 } from "@/components/pio/pio-form-shell"
 import { PIOPreviewGate } from "@/components/pio-preview-gate"
-import { GenerationLimitModal } from "@/components/generation-limit-modal"
+import { useTokenPackPurchase } from "@/components/pio/token-pack-provider"
 import { track } from "@/lib/track"
 import { trackPioAction } from "@/lib/pio-analytics-client"
 import { GenerationFeedback } from "@/components/pio/generation-feedback"
@@ -72,7 +72,7 @@ export default function CommunityPostPage() {
   const [generated, setGenerated] = useState(false)
   const [copied, setCopied] = useState(false)
   const [step, setStep] = useState<StepId>("incident")
-  const [showGenLimitModal, setShowGenLimitModal] = useState(false)
+  const { handleTokenError } = useTokenPackPurchase()
   const [generateError, setGenerateError] = useState<string | null>(null)
 
   const [incidentType, setIncidentType] = useState("")
@@ -186,9 +186,8 @@ export default function CommunityPostPage() {
         track("pio_generate", { source: "community_post" })
         return
       }
-      if (res.status === 403 && data?.error?.toLowerCase().includes("token")) {
+      if (handleTokenError(res.status, data)) {
         setGenerating(false)
-        setShowGenLimitModal(true)
         return
       }
       setGenerateError(
@@ -236,6 +235,7 @@ export default function CommunityPostPage() {
         setLangView("es")
         return
       }
+      if (handleTokenError(res.status, data)) return
       setTranslateError(data?.error || "Translation failed. Please try again.")
     } catch {
       setTranslateError("Could not reach the server. Check your connection and try again.")
@@ -268,7 +268,6 @@ export default function CommunityPostPage() {
 
   return (
     <PIOPreviewGate>
-      <GenerationLimitModal open={showGenLimitModal} onOpenChange={setShowGenLimitModal} />
       <div className="mx-auto max-w-5xl space-y-6 pb-10">
         <PioPageHeader
           icon={<Video className="h-6 w-6" />}

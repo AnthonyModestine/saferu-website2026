@@ -259,6 +259,9 @@ export async function markGraphicSaved(opts: {
   const now = new Date().toISOString()
   const email = normalizeEmail(opts.userEmail)
 
+  // Never let one member take over (or overwrite) another member's graphic record.
+  if (existing && normalizeEmail(existing.user_id) !== email) return null
+
   const record: GraphicStudioRecord = existing
     ? {
         ...existing,
@@ -407,11 +410,14 @@ export async function resolveMemberAgencyLogo(
   const stored = await getStoredAgencySettings(memberId)
   if (stored?.logoUrl) return stored.logoUrl
   if (typeof fallback === "string" && fallback.startsWith("/")) return fallback.slice(0, 300)
-  if (
-    typeof fallback === "string" &&
-    (fallback.startsWith("http://") || fallback.startsWith("https://"))
-  ) {
-    return fallback.slice(0, 400)
+  // Client-supplied remote URLs are fetched server-side — only allow our own Blob storage (SSRF guard).
+  if (typeof fallback === "string" && fallback.startsWith("https://")) {
+    try {
+      const host = new URL(fallback).hostname.toLowerCase()
+      if (host.endsWith(".public.blob.vercel-storage.com")) return fallback.slice(0, 400)
+    } catch {
+      return null
+    }
   }
   if (typeof fallback === "string" && fallback.startsWith("data:") && fallback.length < 400_000) {
     return fallback

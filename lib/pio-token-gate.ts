@@ -2,13 +2,29 @@ import { NextResponse } from "next/server"
 import { OUT_OF_TOKENS_MESSAGE } from "@/lib/pio-generations"
 import { tokensOrEstimate } from "@/lib/openai-usage"
 import {
+  getAtomicTokenStatus,
   releaseReservation,
   reserveTokens,
   settleReservation,
 } from "@/lib/pio-token-balances"
+import type { TokenUsageContext } from "@/lib/pio-token-ledger-types"
+import { buildTokenErrorPayload } from "@/lib/token-errors"
 
+/** Generic exhaustion response (no balance details). Prefer tokenShortfallResponse. */
 export function outOfTokensResponse() {
-  return NextResponse.json({ error: OUT_OF_TOKENS_MESSAGE }, { status: 403 })
+  return NextResponse.json(
+    { error: OUT_OF_TOKENS_MESSAGE, code: "OUT_OF_TOKENS", remaining: 0 },
+    { status: 403 }
+  )
+}
+
+/**
+ * 403 with structured code so the UI can branch:
+ * - remaining === 0 → OUT_OF_TOKENS (OUT_OF_TOKENS_MESSAGE, packs offered)
+ * - 0 < remaining < required → INSUFFICIENT_TOKENS (explains remaining vs needed)
+ */
+export function tokenShortfallResponse(remaining: number, required: number) {
+  return NextResponse.json(buildTokenErrorPayload(remaining, required), { status: 403 })
 }
 
 /**
@@ -17,15 +33,21 @@ export function outOfTokensResponse() {
  */
 export async function reserveAiTokens(
   email: string,
-  estimate: number
+  estimate: number,
+  usage?: TokenUsageContext | null
 ): Promise<
   | { ok: true; reservationId: string; reserved: number }
   | { ok: false; response: NextResponse }
 > {
   const amount = tokensOrEstimate(null, estimate)
-  const result = await reserveTokens(email, amount)
+  const result = await reserveTokens(email, amount, usage)
   if (!result.ok) {
-    return { ok: false, response: outOfTokensResponse() }
+    try {
+      const status = await getAtomicTokenStatus(email)
+      return { ok: false, response: tokenShortfallResponse(status.remaining, amount) }
+    } catch {
+      return { ok: false, response: outOfTokensResponse() }
+    }
   }
   return {
     ok: true,

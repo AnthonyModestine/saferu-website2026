@@ -18,7 +18,9 @@ import {
 } from "lucide-react"
 import { useAgency } from "@/lib/agency-context"
 import { useSubscription } from "@/lib/use-subscription"
+import { X_SHORTENED_REVIEW_NOTE, ensureXPostWithinLimit } from "@/lib/x-post-limit"
 import { PIOPaywall } from "@/components/pio-paywall"
+import { useTokenPackPurchase } from "@/components/pio/token-pack-provider"
 import {
   buildEventCampaignPlan,
   eventHolidayCopy,
@@ -131,6 +133,7 @@ function GenerateMessagesInner() {
   const router = useRouter()
   const id = String(params.id || "")
   const { settings } = useAgency()
+  const { handleTokenError } = useTokenPackPurchase()
   const { isSubscribed } = useSubscription()
 
   const [event, setEvent] = useState<PioEvent | null>(null)
@@ -138,6 +141,7 @@ function GenerateMessagesInner() {
   const [channel, setChannel] = useState<SocialChannel>("Facebook")
   const [generating, setGenerating] = useState(false)
   const [error, setError] = useState<string | null>(null)
+  const [notice, setNotice] = useState<string | null>(null)
   const [copied, setCopied] = useState(false)
   const [spanishMessage, setSpanishMessage] = useState("")
   const [langView, setLangView] = useState<"en" | "es">("en")
@@ -297,6 +301,7 @@ function GenerateMessagesInner() {
     if (!event || !selectedSlot || !isSubscribed || generating) return
     setGenerating(true)
     setError(null)
+    setNotice(null)
     try {
       const res = await fetch("/api/pio/generate-event-posts", {
         method: "POST",
@@ -338,6 +343,7 @@ function GenerateMessagesInner() {
       })
       const data = await res.json()
       if (!res.ok) {
+        if (handleTokenError(res.status, data)) return
         setError(data.error || "Failed to generate message.")
         return
       }
@@ -407,6 +413,7 @@ function GenerateMessagesInner() {
   function switchChannel(next: SocialChannel) {
     setChannel(next)
     setError(null)
+    setNotice(null)
     setSpanishMessage("")
     setLangView("en")
     setTranslateError(null)
@@ -432,6 +439,7 @@ function GenerateMessagesInner() {
         body: JSON.stringify({
           action: "customize",
           mode: channel === "X" && mode === "shorten" ? "twitter" : mode,
+          channel,
           message: existingPost.message,
           agencyName: settings.agencyName || "",
           city: settings.city || "",
@@ -446,13 +454,20 @@ function GenerateMessagesInner() {
       })
       const data = await res.json()
       if (!res.ok || !data.message) {
+        if (handleTokenError(res.status, data)) return
         setError(data.error || "Could not adjust this message.")
         return
       }
       let nextMessage = String(data.message)
+      let xNote: string | null = typeof data.notice === "string" ? data.notice : null
       if (channel === "X" && nextMessage.length > 280) {
-        nextMessage = nextMessage.slice(0, 280)
+        // The server already enforces this; if an over-long post ever arrives, shorten at a
+        // sentence/clause boundary. Never cut mid-sentence.
+        const fit = await ensureXPostWithinLimit(nextMessage)
+        nextMessage = fit.text
+        if (fit.shortened) xNote = X_SHORTENED_REVIEW_NOTE
       }
+      setNotice(xNote)
       const next: PioEvent = {
         ...event,
         posts: event.posts.map((post) =>
@@ -520,6 +535,7 @@ function GenerateMessagesInner() {
         setLangView("es")
         return
       }
+      if (handleTokenError(res.status, data)) return
       setTranslateError(data?.error || "Translation failed. Please try again.")
     } catch {
       setTranslateError("Could not reach the server. Check your connection and try again.")
@@ -613,6 +629,14 @@ function GenerateMessagesInner() {
           role="alert"
         >
           {error}
+        </p>
+      )}
+      {notice && !error && (
+        <p
+          className="rounded-xl border border-amber-200 bg-amber-50 px-4 py-3 text-sm text-amber-800"
+          role="status"
+        >
+          {notice}
         </p>
       )}
 

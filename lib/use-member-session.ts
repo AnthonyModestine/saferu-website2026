@@ -12,6 +12,7 @@ export interface MemberSession {
   email: string
   name: string | null
   paid: boolean
+  emailVerified?: boolean
 }
 
 function localPreviewMember(): MemberSession {
@@ -20,6 +21,7 @@ function localPreviewMember(): MemberSession {
     email: LOCAL_PREVIEW_MEMBER.email,
     name: LOCAL_PREVIEW_MEMBER.name,
     paid: true,
+    emailVerified: true,
   }
 }
 

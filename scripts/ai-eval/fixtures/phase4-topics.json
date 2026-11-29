@@ -1,0 +1,25 @@
+{
+  "topics": [
+    {
+      "id": "co-awareness",
+      "topic": "Carbon monoxide awareness — install working CO detectors and never ignore the alarm; CO is odorless and can kill while you sleep",
+      "style": "Serious / Urgent",
+      "audience": "General Community",
+      "challenge": "invisible_hazard"
+    },
+    {
+      "id": "holiday-scam",
+      "topic": "Holiday shopping scam prevention — government agencies will not demand payment by gift card; hang up on urgent payment threats",
+      "style": "Modern",
+      "audience": "General Community",
+      "challenge": "conceptual_storytelling"
+    },
+    {
+      "id": "child-passenger",
+      "topic": "Child passenger safety — use the correct car seat for your child's age and height; never place a rear-facing seat in front of an active airbag",
+      "style": "Friendly / Family",
+      "audience": "Parents / Caregivers",
+      "challenge": "accuracy_critical_equipment"
+    }
+  ]
+}

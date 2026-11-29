@@ -1,0 +1,121 @@
+{
+  "suite": "graphic-studio",
+  "version": "phase2-v1",
+  "cases": [
+    {
+      "id": "gs-smoke-alarm",
+      "topic": "Smoke alarm safety — test monthly and replace batteries",
+      "style": "Realistic",
+      "audience": "General Community",
+      "tags": ["smoke-alarm", "photorealistic"]
+    },
+    {
+      "id": "gs-carbon-monoxide",
+      "topic": "Carbon monoxide awareness — detectors save lives; never ignore the alarm",
+      "style": "Serious / Urgent",
+      "audience": "General Community",
+      "tags": ["carbon-monoxide", "atmospheric"]
+    },
+    {
+      "id": "gs-child-passenger",
+      "topic": "Child passenger safety — correct car seat for age and height",
+      "style": "Friendly / Family",
+      "audience": "Parents / Caregivers",
+      "tags": ["child-passenger", "accuracy-critical"]
+    },
+    {
+      "id": "gs-bicycle",
+      "topic": "Bicycle safety — helmets and being visible to drivers",
+      "style": "Illustrated",
+      "audience": "General Community",
+      "tags": ["bicycle", "illustrated"]
+    },
+    {
+      "id": "gs-school-bus",
+      "topic": "School bus safety — stop for flashing red lights",
+      "style": "Bold Public Safety",
+      "audience": "Drivers",
+      "tags": ["school-bus"]
+    },
+    {
+      "id": "gs-water",
+      "topic": "Water safety — life jackets and adult supervision near open water",
+      "style": "Clean Infographic",
+      "audience": "Parents / Caregivers",
+      "tags": ["water-safety", "educational"]
+    },
+    {
+      "id": "gs-scam",
+      "topic": "Scam prevention — government agencies will not demand payment by gift card",
+      "style": "Modern",
+      "audience": "General Community",
+      "tags": ["scam", "conceptual"]
+    },
+    {
+      "id": "gs-holiday",
+      "topic": "Holiday safety — sober driving during celebrations",
+      "style": "Let SaferU Decide",
+      "audience": "General Community",
+      "tags": ["holiday"]
+    },
+    {
+      "id": "gs-severe-weather",
+      "topic": "Severe weather preparedness — know your shelter plan before the storm",
+      "style": "Bold Public Safety",
+      "audience": "General Community",
+      "tags": ["severe-weather"]
+    },
+    {
+      "id": "gs-distracted-driving",
+      "topic": "Distracted driving — put the phone down until you park",
+      "style": "Serious / Urgent",
+      "audience": "Drivers",
+      "tags": ["distracted-driving"]
+    },
+    {
+      "id": "gs-crime-prevention",
+      "topic": "Crime prevention — lock vehicles and take valuables inside",
+      "style": "Realistic",
+      "audience": "General Community",
+      "tags": ["crime-prevention"]
+    },
+    {
+      "id": "gs-community-engagement",
+      "topic": "Community engagement — introduce yourself to neighbors on your block",
+      "style": "Friendly / Family",
+      "audience": "General Community",
+      "tags": ["community"]
+    },
+    {
+      "id": "gs-text-heavy",
+      "topic": "Three steps for a home fire escape plan with meeting place",
+      "style": "Clean Infographic",
+      "audience": "General Community",
+      "tags": ["text-heavy", "educational"]
+    },
+    {
+      "id": "gs-long-agency-name",
+      "topic": "Smoke alarm testing",
+      "style": "Modern",
+      "audience": "General Community",
+      "agencyName": "Northwestern Consolidated Regional Emergency Management Agency",
+      "tags": ["long-agency-name"]
+    },
+    {
+      "id": "gs-complex-logo",
+      "topic": "Carbon monoxide detector placement",
+      "style": "Realistic",
+      "audience": "General Community",
+      "tags": ["complex-logo"],
+      "hasComplexLogo": true
+    },
+    {
+      "id": "gs-revision-request",
+      "topic": "Bicycle helmet safety",
+      "style": "Illustrated",
+      "audience": "General Community",
+      "revisionRequest": "Make the helmet larger and more clearly fastened",
+      "tags": ["revision"]
+    }
+  ]
+}

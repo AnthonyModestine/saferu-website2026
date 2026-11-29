@@ -3,6 +3,10 @@ import { graphicStudioErrorPayload } from "@/lib/ai-result"
 import { requireGraphicStudioAccess } from "@/lib/graphic-studio/api-auth"
 import { generateSafetyGraphic } from "@/lib/graphic-studio/generate"
 import { generateSafetySocialCaption } from "@/lib/graphic-studio/social-caption"
+import {
+  graphicGenerateSettleTokens,
+  graphicImageIsUsable,
+} from "@/lib/graphic-studio/graphic-billing"
 import { saveGraphicStudioRecord, resolveMemberAgencyLogo } from "@/lib/graphic-studio-store"
 import {
   abandonAiTokens,
@@ -29,7 +33,12 @@ export async function POST(request: Request) {
 
   const reservation = await reserveAiTokens(
     session.email,
-    TOKEN_ESTIMATES.graphicStudioImage + TOKEN_ESTIMATES.graphicStudioCaption
+    TOKEN_ESTIMATES.graphicStudioImage + TOKEN_ESTIMATES.graphicStudioCaption,
+    {
+      feature: "graphic_studio",
+      action: "graphic_generate_image",
+      memberId: session.memberId,
+    }
   )
   if (!reservation.ok) return reservation.response
 
@@ -114,25 +123,63 @@ export async function POST(request: Request) {
         imageVariant: String(snap.imageVariant || "autonomy"),
         hadLogo: Boolean(agencyLogoUrl),
       })
-      return NextResponse.json(graphicStudioErrorPayload(result.reason, result.detail), { status: 503 })
+      return NextResponse.json(graphicStudioErrorPayload(result.reason, result.detail, "generate"), {
+        status: 503,
+      })
     }
 
-    const voiceBrief = await getAgencyVoiceBrief(session.memberId)
-    const captionResult = await generateSafetySocialCaption({
-      topic,
-      headline,
-      message,
-      agencyName,
-      agencyVoiceBrief: voiceBrief || undefined,
-    })
-    const caption = captionResult.ok ? captionResult.data : ""
+    // Empty-output guard: never charge for a missing / corrupt image payload.
+    if (!graphicImageIsUsable(result.data.imageDataUrl)) {
+      await abandonAiTokens(session.email, reservation.reservationId, reservation.reserved)
+      recordGraphicQualityEvent({
+        at: new Date().toISOString(),
+        result: "failed_generation",
+        latencyMs: Date.now() - started,
+        failureReason: "empty_image_payload",
+      })
+      return NextResponse.json(graphicStudioErrorPayload("empty_response"), { status: 503 })
+    }
 
-    await settleAiTokens(
-      session.email,
-      reservation.reservationId,
-      reservation.reserved,
-      (result.tokensUsed ?? 0) + (captionResult.ok ? captionResult.tokensUsed ?? 0 : 0)
-    )
+    // Delivered-for-review graphic with confirmed materially wrong approved text:
+    // return it (so the customer can edit it) but never charge — same abandon policy as empty output.
+    const billable = result.data.billable !== false
+    const reviewWarning = result.data.reviewWarning || null
+
+    let caption = ""
+    if (billable) {
+      const voiceBrief = await getAgencyVoiceBrief(session.memberId)
+      const captionResult = await generateSafetySocialCaption({
+        topic,
+        headline,
+        message,
+        agencyName,
+        agencyVoiceBrief: voiceBrief || undefined,
+      })
+      caption = captionResult.ok ? captionResult.data : ""
+
+      // Image generation reports no token usage, so bill the fixed image estimate
+      // (previously only the caption's usage was billed whenever the caption succeeded).
+      await settleAiTokens(
+        session.email,
+        reservation.reservationId,
+        reservation.reserved,
+        graphicGenerateSettleTokens({
+          imageTokensUsed: result.tokensUsed,
+          imageEstimate: TOKEN_ESTIMATES.graphicStudioImage,
+          captionOk: captionResult.ok,
+          captionTokensUsed: captionResult.ok ? captionResult.tokensUsed : undefined,
+          captionEstimate: TOKEN_ESTIMATES.graphicStudioCaption,
+        })
+      )
+    } else {
+      await abandonAiTokens(session.email, reservation.reservationId, reservation.reserved)
+    }
+
+    const logoApplied = Boolean(result.data.logoApplied)
+    const logoWarning =
+      agencyLogoUrl && !logoApplied
+        ? "Your agency logo could not be loaded, so this graphic was created without it. Check your logo in Agency Settings."
+        : null
 
     const graphicId = crypto.randomUUID()
     const sources = (Array.isArray(body.sourceRecords) ? body.sourceRecords : []) as GraphicStudioSource[]
@@ -169,10 +216,12 @@ export async function POST(request: Request) {
         important_visual_details: importantVisualDetails,
         social_caption: caption || undefined,
         creative_strategy: creativeStrategy || undefined,
+        review_warning: reviewWarning || undefined,
+        charged: billable,
       },
       source_records: sources,
       image_prompt: result.data.promptUsed || [headline, message].join(" — "),
-      agency_logo_used: Boolean(agencyLogoUrl),
+      agency_logo_used: logoApplied,
       generation_model: result.data.generationModel,
       generated_at: new Date().toISOString(),
       revision_count: 0,
@@ -201,6 +250,10 @@ export async function POST(request: Request) {
       graphicId,
       qaPassed: result.data.qaPassed,
       caption,
+      logoApplied,
+      logoWarning,
+      reviewWarning,
+      charged: billable,
     })
   } catch (err) {
     await abandonAiTokens(session.email, reservation.reservationId, reservation.reserved)

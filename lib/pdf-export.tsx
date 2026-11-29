@@ -1,6 +1,8 @@
 "use client"
 
-interface PressReleaseData {
+import { formatReleaseDateDisplay } from "./press-release-dates"
+
+export interface PressReleaseData {
   agencyName: string
   city: string
   state: string
@@ -15,44 +17,132 @@ interface PressReleaseData {
   boilerplate?: string
   documentLabel?: string
   includeContactSection?: boolean
+  /** Optional release headline, printed under the dateline. */
+  headline?: string
 }
 
-export async function generatePressReleasePDF(data: PressReleaseData): Promise<void> {
-  // Create a new window for printing
-  const printWindow = window.open('', '_blank')
-  if (!printWindow) {
-    alert('Please allow popups to download PDF')
-    return
-  }
+/**
+ * Splits a generated press release ("Headline\n\nCITY, ST – Date – For Immediate Release\n\nbody…
+ * \n\nMedia Contact:\n…") into its headline and body. The PDF supplies its own header, dateline and
+ * media-contact block, so repeating them from the draft duplicated the dateline and contact info.
+ * Tolerates markdown bold (`**Media Contact:**`), CRLF, and drafts without a dateline.
+ */
+export function splitPressRelease(content: string): { headline: string; body: string } {
+  const text = String(content ?? "").replace(/\r\n/g, "\n").trim()
+  const withoutContact = text.split(/\n\s*\n\s*(?:\*\*)?\s*Media Contact\b/i)[0].trim() || text
+  const m = withoutContact.match(/^([\s\S]*?)\n*[^\n]*For Immediate Release[^\n]*\n+([\s\S]*)$/i)
+  if (!m) return { headline: "", body: withoutContact }
+  const headlineLines = m[1].split("\n").map((l) => l.trim()).filter(Boolean)
+  const headline = (headlineLines[headlineLines.length - 1] || "").replace(/^\*+|\*+$/g, "").trim()
+  const body = m[2].trim()
+  return { headline, body: body || withoutContact }
+}
 
-  const logoHtml = data.logoUrl 
-    ? `<img src="${data.logoUrl}" alt="${data.agencyName} Logo" style="max-height: 80px; max-width: 160px; object-fit: contain; display: block;" />`
-    : ''
+/** Escape text for safe interpolation into the generated print document. */
+export function escapeHtml(value: unknown): string {
+  return String(value ?? "")
+    .replace(/&/g, "&amp;")
+    .replace(/</g, "&lt;")
+    .replace(/>/g, "&gt;")
+    .replace(/"/g, "&quot;")
+    .replace(/'/g, "&#39;")
+}
 
-  // Header: logo left, agency name + details center, logo right
-  const headerLeft = data.logoUrl ? `<div class="header-logo">${logoHtml}</div>` : '<div class="header-logo"></div>'
-  const headerRight = data.logoUrl ? `<div class="header-logo">${logoHtml}</div>` : '<div class="header-logo"></div>'
+/** Only allow image URLs that cannot execute script in the print window. */
+export function safeImageUrl(url: string | undefined | null): string {
+  const value = String(url ?? "").trim()
+  if (!value) return ""
+  if (/^https?:\/\//i.test(value)) return value
+  if (/^data:image\/(png|jpe?g|gif|webp|svg\+xml);/i.test(value)) return value
+  if (value.startsWith("/") && !value.startsWith("//")) return value
+  return ""
+}
+
+function nonEmpty(value: string | undefined | null): string {
+  return String(value ?? "").trim()
+}
+
+/**
+ * Builds the printable HTML. Pure and escaped so it can be unit-tested and so
+ * AI output / agency settings can never inject markup into the print window.
+ * Empty contact fields are omitted (never printed as placeholder text).
+ */
+export function buildPressReleaseHtml(data: PressReleaseData): string {
+  const agencyName = nonEmpty(data.agencyName)
+  const label = nonEmpty(data.documentLabel) || "PRESS RELEASE"
+  const logoSrc = safeImageUrl(data.logoUrl)
+  const logoHtml = logoSrc
+    ? `<img src="${escapeHtml(logoSrc)}" alt="${escapeHtml(agencyName)} Logo" style="max-height: 80px; max-width: 160px; object-fit: contain; display: block;" />`
+    : ""
+
+  const headerLogo = `<div class="header-logo">${logoHtml}</div>`
+  const caseNumber = nonEmpty(data.caseNumber)
   const headerCenter = `
-    <h1 class="agency-name">${data.agencyName}</h1>
-    <div class="release-type">${data.documentLabel || "PRESS RELEASE"}</div>
+    ${agencyName ? `<h1 class="agency-name">${escapeHtml(agencyName)}</h1>` : ""}
+    <div class="release-type">${escapeHtml(label)}</div>
     <div class="release-info">
-      ${data.caseNumber ? `Case #: ${data.caseNumber}<br>` : ''}
+      ${caseNumber ? `Case #: ${escapeHtml(caseNumber)}<br>` : ""}
       FOR IMMEDIATE RELEASE
     </div>
   `
 
-  const boilerplateHtml = data.boilerplate
+  const boilerplate = nonEmpty(data.boilerplate)
+  const boilerplateHtml = boilerplate
     ? `<div style="margin-top: 30px; padding-top: 20px; border-top: 1px solid #e5e7eb; font-size: 11px; color: #6b7280; line-height: 1.6;">
-        ${data.boilerplate}
+        ${escapeHtml(boilerplate)}
        </div>`
-    : ''
+    : ""
 
-  const html = `
+  const location = [nonEmpty(data.city), nonEmpty(data.state)]
+    .filter(Boolean)
+    .map((part) => part.toUpperCase())
+    .join(", ")
+  const releaseDate = formatReleaseDateDisplay(nonEmpty(data.releaseDate))
+  const datelineText = [location, releaseDate].filter(Boolean).join(" — ")
+  const datelineHtml = datelineText
+    ? `<div class="dateline">${escapeHtml(datelineText)}</div>`
+    : ""
+
+  const headlineText = nonEmpty(data.headline)
+  const headlineHtml = headlineText ? `<h2 class="headline">${escapeHtml(headlineText)}</h2>` : ""
+
+  const paragraphs = String(data.content ?? "")
+    .split("\n")
+    .filter((p) => p.trim())
+    .map((p) => `<p>${escapeHtml(p)}</p>`)
+    .join("")
+
+  const contactLines = [
+    nonEmpty(data.contactName),
+    agencyName,
+    nonEmpty(data.contactPhone) ? `Phone: ${nonEmpty(data.contactPhone)}` : "",
+    nonEmpty(data.contactPhone2) ? `Secondary: ${nonEmpty(data.contactPhone2)}` : "",
+    nonEmpty(data.contactEmail) ? `Email: ${nonEmpty(data.contactEmail)}` : "",
+  ].filter(Boolean)
+  const hasContactDetails = Boolean(
+    nonEmpty(data.contactName) ||
+      nonEmpty(data.contactPhone) ||
+      nonEmpty(data.contactPhone2) ||
+      nonEmpty(data.contactEmail)
+  )
+  const contactHtml =
+    data.includeContactSection !== false && hasContactDetails
+      ? `
+  <div class="contact-section">
+    <div class="contact-title">Media Contact:</div>
+    <div class="contact-info">
+      ${contactLines.map((line) => escapeHtml(line)).join("<br>")}
+    </div>
+  </div>
+  `
+      : ""
+
+  return `
 <!DOCTYPE html>
 <html>
 <head>
   <meta charset="utf-8">
-  <title>Press Release - ${data.agencyName}</title>
+  <title>${escapeHtml(label)}${agencyName ? ` - ${escapeHtml(agencyName)}` : ""}</title>
   <style>
     @page {
       size: letter;
@@ -125,6 +215,14 @@ export async function generatePressReleasePDF(data: PressReleaseData): Promise<v
       font-weight: bold;
       margin-bottom: 15px;
     }
+
+    .headline {
+      font-size: 15pt;
+      font-weight: bold;
+      color: #1a365d;
+      margin: 0 0 12px 0;
+      line-height: 1.3;
+    }
     
     .content {
       text-align: justify;
@@ -181,32 +279,21 @@ export async function generatePressReleasePDF(data: PressReleaseData): Promise<v
 </head>
 <body>
   <div class="header">
-    ${headerLeft}
+    ${headerLogo}
     <div class="header-center">
       ${headerCenter}
     </div>
-    ${headerRight}
+    ${headerLogo}
   </div>
   
-  <div class="dateline">
-    ${data.city.toUpperCase()}, ${data.state.toUpperCase()} — ${data.releaseDate}
-  </div>
+  ${datelineHtml}
+  ${headlineHtml}
   
   <div class="content">
-    ${data.content.split('\n').filter(p => p.trim()).map(p => `<p>${p}</p>`).join('')}
+    ${paragraphs}
   </div>
   
-  ${data.includeContactSection !== false ? `
-  <div class="contact-section">
-    <div class="contact-title">Media Contact:</div>
-    <div class="contact-info">
-      ${data.contactName}<br>
-      ${data.agencyName}<br>
-      Phone: ${data.contactPhone}${data.contactPhone2 ? `<br>Secondary: ${data.contactPhone2}` : ''}<br>
-      Email: ${data.contactEmail}
-    </div>
-  </div>
-  ` : ""}
+  ${contactHtml}
   
   <div class="end-marker">###</div>
   
@@ -214,16 +301,30 @@ export async function generatePressReleasePDF(data: PressReleaseData): Promise<v
 </body>
 </html>
 `
+}
 
-  printWindow.document.write(html)
+export async function generatePressReleasePDF(data: PressReleaseData): Promise<void> {
+  // Create a new window for printing
+  const printWindow = window.open("", "_blank")
+  if (!printWindow) {
+    alert("Please allow popups to download PDF")
+    return
+  }
+
+  printWindow.document.write(buildPressReleaseHtml(data))
   printWindow.document.close()
 
-  // Wait for images to load then print
-  printWindow.onload = () => {
-    setTimeout(() => {
-      printWindow.print()
-    }, 250)
+  // Print once, after images (logo) have had a chance to load. `onload` can fire before
+  // the handler is attached on some browsers, so also schedule a fallback.
+  let printed = false
+  const printOnce = () => {
+    if (printed) return
+    printed = true
+    printWindow.focus()
+    printWindow.print()
   }
+  printWindow.onload = () => setTimeout(printOnce, 250)
+  setTimeout(printOnce, 1500)
 }
 
 // Alternative: Generate PDF using canvas/jsPDF approach for better control

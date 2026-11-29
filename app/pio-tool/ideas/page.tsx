@@ -7,6 +7,7 @@ import { ArrowLeft, Loader2, RefreshCw, Sparkles } from "lucide-react"
 import { Button } from "@/components/ui/button"
 import { OpportunityCard } from "@/components/pio/opportunity-card"
 import { useAgency } from "@/lib/agency-context"
+import { useTokenPackPurchase } from "@/components/pio/token-pack-provider"
 import { useMemberSession } from "@/lib/use-member-session"
 import { isLocalGuestPreviewClient } from "@/lib/local-preview"
 import { pressCenterSignInUrl } from "@/lib/press-center-routes"
@@ -117,6 +118,7 @@ function serviceAreaLabel(settings: {
 export default function PostGeneratorPage() {
   const router = useRouter()
   const { settings, locationReady, locationMissing } = useAgency()
+  const { handleTokenError } = useTokenPackPurchase()
   const { member, isLoading: sessionLoading } = useMemberSession()
   const [localGuestPreview, setLocalGuestPreview] = useState(false)
   const guest = localGuestPreview || (!sessionLoading && !member)
@@ -375,6 +377,7 @@ export default function PostGeneratorPage() {
         return
       }
       if (!res.ok) {
+        if (handleTokenError(res.status, data)) return
         setError(String(data.error || "Could not generate recommendations."))
         return
       }
@@ -468,6 +471,7 @@ export default function PostGeneratorPage() {
       })
       const data = await res.json()
       if (!res.ok) {
+        if (handleTokenError(res.status, data)) return
         setError(String(data.error || "Could not generate caption."))
         return
       }

@@ -1,28 +1,19 @@
 /**
- * User-saved custom event highlights (client localStorage).
+ * User-saved custom event highlights (client localStorage, scoped per member).
  */
+
+import { readScopedArray, writeScopedValue } from "@/lib/member-storage-scope"
 
 const STORAGE_KEY = "pio_custom_event_highlights"
 
 function getStorage(): string[] {
-  if (typeof window === "undefined") return []
-  try {
-    const raw = localStorage.getItem(STORAGE_KEY)
-    if (!raw) return []
-    const parsed = JSON.parse(raw) as string[]
-    return Array.isArray(parsed) ? parsed.filter((s) => typeof s === "string" && s.trim()) : []
-  } catch {
-    return []
-  }
+  return readScopedArray<unknown>(STORAGE_KEY).filter(
+    (s): s is string => typeof s === "string" && s.trim() !== ""
+  )
 }
 
 function setStorage(items: string[]): void {
-  if (typeof window === "undefined") return
-  try {
-    localStorage.setItem(STORAGE_KEY, JSON.stringify(items))
-  } catch {
-    // ignore
-  }
+  writeScopedValue(STORAGE_KEY, items)
 }
 
 export function getCustomEventHighlights(): string[] {

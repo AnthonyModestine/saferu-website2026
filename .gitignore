@@ -19,12 +19,23 @@ yarn-error.log*
 # env files
 .env*
 
+# local commercial validation secrets / isolation probes (never commit)
+tmp-iso/
+tmp-iso-sk.txt
+
 # vercel
 .vercel
 
 # typescript
 *.tsbuildinfo
 next-env.d.ts
+
+# Squarespace graphics migration (local cache only; full backup is outside this repo)
+scripts/squarespace-graphics-migration/out/
+scripts/squarespace-graphics-migration/.cache/
+
+# Preview QA artifacts (screenshots/reports; may contain session tokens in logs — never commit)
+scripts/qa/artifacts/
 
 # sensitive data files
 data/admin-users.json
@@ -44,4 +55,17 @@ data/agency-voice-memory.json
 data/agency-recommendation-preferences.json
 data/agency-settings.json
 data/media-upload-sessions/
-data/media-upload-sessions/
+data/pio-token-balances.json
+data/pio-token-ledger.json
+data/pio-analytics.json
+data/graphic-studio-generations.json
+data/graphic-studio-metrics.json
+data/email-verification-tokens.json
+data/stripe-processed-events.json
+data/admin-audit.json
+.neon
+
+# audit review bundles, answer keys and scratch inspection dumps (never commit)
+*.zip
+SAFERU_*ANSWER_KEY*.json
+tmp-inspect.json

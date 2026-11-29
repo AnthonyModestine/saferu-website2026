@@ -14,6 +14,7 @@ import {
 } from "@/lib/pio-token-gate"
 import { TOKEN_ESTIMATES } from "@/lib/openai-usage"
 import { recordGraphicQualityEvent } from "@/lib/graphic-studio/quality-metrics"
+import { graphicImageIsUsable } from "@/lib/graphic-studio/graphic-billing"
 
 export const maxDuration = 300
 
@@ -22,7 +23,10 @@ export async function POST(request: Request) {
   if (auth instanceof NextResponse) return auth
   const { session } = auth
 
-  const reservation = await reserveAiTokens(session.email, TOKEN_ESTIMATES.graphicStudioRevise)
+  const reservation = await reserveAiTokens(session.email, TOKEN_ESTIMATES.graphicStudioRevise, {
+    feature: "graphic_studio",
+    action: "graphic_revise",
+  })
   if (!reservation.ok) return reservation.response
 
   try {
@@ -76,9 +80,21 @@ export async function POST(request: Request) {
         revision: true,
         failureReason: result.reason,
       })
-      return NextResponse.json(graphicStudioErrorPayload(result.reason, result.detail), {
+      return NextResponse.json(graphicStudioErrorPayload(result.reason, result.detail, "revise"), {
         status: 503,
       })
+    }
+
+    // Empty-output guard: never charge for a missing / corrupt revised image.
+    if (!graphicImageIsUsable(result.data.imageDataUrl)) {
+      await abandonAiTokens(session.email, reservation.reservationId, reservation.reserved)
+      recordGraphicQualityEvent({
+        at: new Date().toISOString(),
+        result: "failed_generation",
+        revision: true,
+        failureReason: "empty_image_payload",
+      })
+      return NextResponse.json(graphicStudioErrorPayload("empty_response"), { status: 503 })
     }
 
     recordGraphicQualityEvent({
@@ -130,6 +146,8 @@ export async function POST(request: Request) {
       qaPassed: result.data.qaPassed,
       qaIssues: result.data.qaIssues,
       inspectionOutcome: result.data.inspectionOutcome,
+      reviewWarning: result.data.reviewWarning || null,
+      charged: true,
     })
   } catch (err) {
     await abandonAiTokens(session.email, reservation.reservationId, reservation.reserved)

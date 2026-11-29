@@ -1,0 +1,20 @@
+{
+  "name": "baseline",
+  "promptVersion": "baseline-image-v0",
+  "image": {
+    "model": "gpt-image-2.5-sunburst",
+    "quality": "high",
+    "size": "2048x1152"
+  },
+  "qa": {
+    "model": "gpt-4o-mini",
+    "hardFailOpen": true
+  },
+  "press": {
+    "draftModel": "gpt-4o-mini",
+    "gateModel": "gpt-4o-mini"
+  },
+  "creativeDirection": false,
+  "styleGuidance": false,
+  "notes": "Frozen production-like baseline for A/B comparison. Do not change silently."
+}

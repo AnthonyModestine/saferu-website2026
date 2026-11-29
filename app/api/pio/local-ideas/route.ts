@@ -1,6 +1,7 @@
 import { NextResponse } from "next/server"
 import { getMemberSession } from "@/lib/member-session"
 import { getIsPaidByEmail } from "@/lib/member-access"
+import { requireEmailVerified } from "@/lib/email-verification"
 import { isOnActiveTrial } from "@/lib/pio-trial"
 import { checkRateLimit, getClientIp } from "@/lib/rate-limit"
 import { aiErrorPayload } from "@/lib/ai-result"
@@ -23,6 +24,9 @@ export async function POST(request: Request) {
     return NextResponse.json({ error: "Unauthorized" }, { status: 401 })
   }
 
+  const unverified = await requireEmailVerified(session.email)
+  if (unverified) return unverified
+
   const [stripePaid, trialActive, localPreview] = await Promise.all([
     getIsPaidByEmail(session.email),
     isOnActiveTrial(session.email),
@@ -40,7 +44,10 @@ export async function POST(request: Request) {
     return NextResponse.json({ error: "Too many requests." }, { status: 429 })
   }
 
-  const reservation = await reserveAiTokens(session.email, TOKEN_ESTIMATES.localIdeas)
+  const reservation = await reserveAiTokens(session.email, TOKEN_ESTIMATES.localIdeas, {
+    feature: "local_ideas",
+    action: "local_ideas_generate",
+  })
   if (!reservation.ok) return reservation.response
 
   try {

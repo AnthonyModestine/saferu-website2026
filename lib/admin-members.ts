@@ -361,7 +361,7 @@ export async function grantGenerationPack(
     return { success: false, error: "Token amount must be between 1 and 500,000" }
   }
   try {
-    await addTokenPack(normalized, Math.floor(count))
+    await addTokenPack(normalized, Math.floor(count), { source: "admin_credit" })
     return { success: true }
   } catch (e) {
     const message = e instanceof Error ? e.message : "Failed to add tokens"

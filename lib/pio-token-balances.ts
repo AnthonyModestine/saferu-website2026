@@ -14,6 +14,13 @@ import { readFile, writeFile, mkdir } from "fs/promises"
 import path from "path"
 import { ensureSchema, getSql, isDatabaseConfigured } from "@/lib/db"
 import { MONTHLY_TOKEN_QUOTA } from "@/lib/pio-generations-constants"
+import type { TokenUsageContext } from "@/lib/pio-token-ledger-types"
+import {
+  appendTokenLedger,
+  contextOrUnknown,
+  ensureTokenLedgerSchema,
+  updateTokenLedgerByReservation,
+} from "@/lib/pio-token-ledger"
 
 const DATA_DIR = path.join(process.cwd(), "data")
 const BALANCE_FILE = path.join(DATA_DIR, "pio-token-balances.json")
@@ -224,14 +231,38 @@ export async function getAtomicTokenStatus(email: string): Promise<{
   }
 }
 
+export type TokenDebitDetail = {
+  ok: true
+  monthlyConsumed: number
+  packsConsumed: number
+  balanceBefore: number
+  balanceAfter: number
+  monthKey: string
+}
+
 /**
- * Atomically deduct tokens. Returns false if insufficient balance.
+ * Atomically deduct tokens with monthly/pack split details.
  * Uses a single conditional UPDATE on Neon so concurrent reserves cannot both succeed.
  */
-export async function atomicConsumeTokens(email: string, amount: number): Promise<boolean> {
+export async function atomicConsumeTokensDetailed(
+  email: string,
+  amount: number
+): Promise<TokenDebitDetail | { ok: false }> {
   const tokens = Math.max(0, Math.floor(amount))
-  if (tokens <= 0) return true
   const key = email.trim().toLowerCase()
+  const beforeBal = await getBalance(key)
+  const balanceBefore = remainingOf(beforeBal)
+  if (tokens <= 0) {
+    return {
+      ok: true,
+      monthlyConsumed: 0,
+      packsConsumed: 0,
+      balanceBefore,
+      balanceAfter: balanceBefore,
+      monthKey: beforeBal.monthKey,
+    }
+  }
+
   const month = currentMonthKey()
   const now = Math.floor(Date.now() / 1000)
   const quota = MONTHLY_TOKEN_QUOTA
@@ -240,7 +271,6 @@ export async function atomicConsumeTokens(email: string, amount: number): Promis
     await ensureSchema()
     await getBalance(key) // ensure row + month roll
 
-    // Atomic: only update if remaining >= tokens. Compute new used/packs in SQL.
     const rows = await getSql()`
       UPDATE pio_token_balances
       SET
@@ -258,23 +288,74 @@ export async function atomicConsumeTokens(email: string, amount: number): Promis
       WHERE email = ${key}
         AND month_key = ${month}
         AND (GREATEST(0, ${quota} - monthly_used) + packs) >= ${tokens}
-      RETURNING email
+      RETURNING monthly_used, packs, month_key
     `
-    return (rows as unknown[]).length > 0
+    if ((rows as unknown[]).length === 0) return { ok: false }
+    const row = (rows as { monthly_used: number; packs: number; month_key: string }[])[0]
+    const afterBal = normalizeBalance({
+      monthKey: String(row.month_key),
+      monthlyUsed: Number(row.monthly_used),
+      packs: Number(row.packs),
+    })
+    const monthlyConsumed = Math.max(0, afterBal.monthlyUsed - beforeBal.monthlyUsed)
+    const packsConsumed = Math.max(0, beforeBal.packs - afterBal.packs)
+    return {
+      ok: true,
+      monthlyConsumed,
+      packsConsumed,
+      balanceBefore,
+      balanceAfter: remainingOf(afterBal),
+      monthKey: afterBal.monthKey,
+    }
   }
 
-  const bal = await getBalance(key)
-  const next = applyDebit(bal, tokens)
-  if (!next) return false
+  const next = applyDebit(beforeBal, tokens)
+  if (!next) return { ok: false }
   await writeBalance(key, next)
-  return true
+  return {
+    ok: true,
+    monthlyConsumed: Math.max(0, next.monthlyUsed - beforeBal.monthlyUsed),
+    packsConsumed: Math.max(0, beforeBal.packs - next.packs),
+    balanceBefore,
+    balanceAfter: remainingOf(next),
+    monthKey: next.monthKey,
+  }
 }
 
-/** Atomically credit tokens (refund / pack purchase). */
-export async function atomicCreditTokens(email: string, amount: number): Promise<void> {
+/** Atomically deduct tokens. Returns false if insufficient balance. */
+export async function atomicConsumeTokens(email: string, amount: number): Promise<boolean> {
+  const result = await atomicConsumeTokensDetailed(email, amount)
+  return result.ok === true
+}
+
+export type TokenCreditDetail = {
+  balanceBefore: number
+  balanceAfter: number
+  monthKey: string
+  credited: number
+}
+
+/**
+ * Atomically credit purchased/pack tokens (pack purchase, admin credit).
+ * Do NOT use this to refund a reservation that consumed monthly allowance —
+ * use atomicRestoreReservationCredit so monthly is restored correctly.
+ */
+export async function atomicCreditTokens(
+  email: string,
+  amount: number
+): Promise<TokenCreditDetail> {
   const tokens = Math.max(0, Math.floor(amount))
-  if (tokens <= 0) return
   const key = email.trim().toLowerCase()
+  const beforeBal = await getBalance(key)
+  const balanceBefore = remainingOf(beforeBal)
+  if (tokens <= 0) {
+    return {
+      balanceBefore,
+      balanceAfter: balanceBefore,
+      monthKey: beforeBal.monthKey,
+      credited: 0,
+    }
+  }
   const month = currentMonthKey()
   const now = Math.floor(Date.now() / 1000)
 
@@ -296,11 +377,84 @@ export async function atomicCreditTokens(email: string, amount: number): Promise
       const bal = await getBalance(key)
       await writeBalance(key, { ...bal, packs: bal.packs + tokens })
     }
-    return
+  } else {
+    const bal = await getBalance(key)
+    await writeBalance(key, { ...bal, packs: bal.packs + tokens })
   }
 
-  const bal = await getBalance(key)
-  await writeBalance(key, { ...bal, packs: bal.packs + tokens })
+  const afterBal = await getBalance(key)
+  return {
+    balanceBefore,
+    balanceAfter: remainingOf(afterBal),
+    monthKey: afterBal.monthKey,
+    credited: tokens,
+  }
+}
+
+/**
+ * Restore tokens to the same buckets a reservation consumed (monthly first, then packs).
+ * Prevents pack inflation when unused reserved monthly tokens are refunded.
+ */
+export async function atomicRestoreReservationCredit(
+  email: string,
+  monthlyToRestore: number,
+  packsToRestore: number
+): Promise<TokenCreditDetail> {
+  const monthly = Math.max(0, Math.floor(monthlyToRestore))
+  const packs = Math.max(0, Math.floor(packsToRestore))
+  const key = email.trim().toLowerCase()
+  const beforeBal = await getBalance(key)
+  const balanceBefore = remainingOf(beforeBal)
+  if (monthly <= 0 && packs <= 0) {
+    return {
+      balanceBefore,
+      balanceAfter: balanceBefore,
+      monthKey: beforeBal.monthKey,
+      credited: 0,
+    }
+  }
+
+  const month = currentMonthKey()
+  const now = Math.floor(Date.now() / 1000)
+  const nextMonthlyUsed = Math.max(0, beforeBal.monthlyUsed - monthly)
+  const nextPacks = beforeBal.packs + packs
+
+  if (isDatabaseConfigured()) {
+    await ensureSchema()
+    await getBalance(key)
+    await getSql()`
+      UPDATE pio_token_balances
+      SET monthly_used = GREATEST(0, monthly_used - ${monthly}),
+          packs = packs + ${packs},
+          updated_at = ${now}
+      WHERE email = ${key}
+        AND month_key = ${month}
+    `
+    const check = await getSql()`
+      SELECT 1 AS ok FROM pio_token_balances WHERE email = ${key} AND month_key = ${month}
+    `
+    if ((check as unknown[]).length === 0) {
+      await writeBalance(key, {
+        monthKey: month,
+        monthlyUsed: nextMonthlyUsed,
+        packs: nextPacks,
+      })
+    }
+  } else {
+    await writeBalance(key, {
+      monthKey: beforeBal.monthKey || month,
+      monthlyUsed: nextMonthlyUsed,
+      packs: nextPacks,
+    })
+  }
+
+  const afterBal = await getBalance(key)
+  return {
+    balanceBefore,
+    balanceAfter: remainingOf(afterBal),
+    monthKey: afterBal.monthKey,
+    credited: monthly + packs,
+  }
 }
 
 /**
@@ -308,26 +462,57 @@ export async function atomicCreditTokens(email: string, amount: number): Promise
  */
 export async function reserveTokens(
   email: string,
-  amount: number
+  amount: number,
+  usage?: TokenUsageContext | null
 ): Promise<{ ok: true; reservationId: string; reserved: number } | { ok: false }> {
   const tokens = Math.max(0, Math.floor(amount))
   if (tokens <= 0) {
     return { ok: true, reservationId: `noop_${crypto.randomUUID()}`, reserved: 0 }
   }
-  const reserved = await atomicConsumeTokens(email, tokens)
-  if (!reserved) return { ok: false }
+  const debit = await atomicConsumeTokensDetailed(email, tokens)
+  if (!debit.ok) return { ok: false }
 
   const reservationId = crypto.randomUUID()
   const key = email.trim().toLowerCase()
   const now = Math.floor(Date.now() / 1000)
+  const ctx = contextOrUnknown(usage)
 
+  await ensureTokenLedgerSchema()
   if (isDatabaseConfigured()) {
     await ensureSchema()
     await getSql()`
-      INSERT INTO pio_token_reservations (id, email, amount, status, created_at)
-      VALUES (${reservationId}, ${key}, ${tokens}, 'held', ${now})
+      INSERT INTO pio_token_reservations (
+        id, email, amount, status, created_at,
+        feature, action, description, member_id, project_title,
+        monthly_consumed, packs_consumed, balance_before, balance_after
+      ) VALUES (
+        ${reservationId}, ${key}, ${tokens}, 'held', ${now},
+        ${ctx.feature}, ${ctx.action}, ${ctx.description ?? null}, ${ctx.memberId ?? null},
+        ${ctx.projectTitle ?? null},
+        ${debit.monthlyConsumed}, ${debit.packsConsumed}, ${debit.balanceBefore}, ${debit.balanceAfter}
+      )
     `
   }
+
+  await appendTokenLedger({
+    id: `led_${reservationId}`,
+    email: key,
+    memberId: ctx.memberId,
+    kind: "ai_reserve",
+    status: "held",
+    feature: ctx.feature,
+    action: ctx.action,
+    description: ctx.description,
+    projectTitle: ctx.projectTitle,
+    tokensDelta: -tokens,
+    monthlyConsumed: debit.monthlyConsumed,
+    packsConsumed: debit.packsConsumed,
+    balanceBefore: debit.balanceBefore,
+    balanceAfter: debit.balanceAfter,
+    reservationId,
+    monthKey: debit.monthKey,
+    createdAt: now,
+  })
 
   return { ok: true, reservationId, reserved: tokens }
 }
@@ -341,20 +526,40 @@ export async function releaseReservation(
   if (reserved <= 0) return
   const key = email.trim().toLowerCase()
 
+  let reservedMonthly = reserved
+  let reservedPacks = 0
+
   if (isDatabaseConfigured()) {
     await ensureSchema()
     const rows = await getSql()`
       UPDATE pio_token_reservations
-      SET status = 'released'
+      SET status = 'released', finalized_at = ${Math.floor(Date.now() / 1000)}
       WHERE id = ${reservationId}
         AND email = ${key}
         AND status = 'held'
-      RETURNING id
+      RETURNING id, monthly_consumed, packs_consumed
     `
     if ((rows as unknown[]).length === 0) return // already settled/released
+    const row = (rows as { monthly_consumed?: number; packs_consumed?: number }[])[0]
+    reservedMonthly = Math.max(0, Math.floor(Number(row?.monthly_consumed) || 0))
+    reservedPacks = Math.max(0, Math.floor(Number(row?.packs_consumed) || 0))
+    // File-store / legacy rows may lack split — treat full reserved as monthly.
+    if (reservedMonthly + reservedPacks <= 0) {
+      reservedMonthly = reserved
+      reservedPacks = 0
+    }
   }
 
-  await atomicCreditTokens(email, reserved)
+  const credit = await atomicRestoreReservationCredit(email, reservedMonthly, reservedPacks)
+  await updateTokenLedgerByReservation(reservationId, key, {
+    status: "refunded",
+    kind: "ai_refund",
+    tokensDelta: 0,
+    monthlyConsumed: 0,
+    packsConsumed: 0,
+    balanceAfter: credit.balanceAfter,
+    description: "Generation failed — reserved tokens refunded",
+  })
 }
 
 /**
@@ -371,31 +576,71 @@ export async function settleReservation(
   const used = Math.max(0, Math.floor(actual))
   const key = email.trim().toLowerCase()
 
+  let reservedMonthly = 0
+  let reservedPacks = Math.min(used, reserved)
+
   if (isDatabaseConfigured()) {
     await ensureSchema()
     const rows = await getSql()`
       UPDATE pio_token_reservations
-      SET status = 'finalized'
+      SET status = 'finalized', finalized_at = ${Math.floor(Date.now() / 1000)}
       WHERE id = ${reservationId}
         AND email = ${key}
         AND status = 'held'
-      RETURNING id
+      RETURNING id, monthly_consumed, packs_consumed, balance_before
     `
     if ((rows as unknown[]).length === 0) {
       // Already finalized/released — do not double-adjust
       return { amount: used || reserved }
     }
+    const row = (rows as { monthly_consumed?: number; packs_consumed?: number }[])[0]
+    reservedMonthly = Math.max(0, Math.floor(Number(row?.monthly_consumed) || 0))
+    reservedPacks = Math.max(0, Math.floor(Number(row?.packs_consumed) || 0))
   }
 
+  let balanceAfter = 0
+  // Default: attribute settled usage using the reservation split (packs after monthly).
+  let monthlyConsumed = Math.min(used, reservedMonthly)
+  let packsConsumed = Math.max(0, Math.min(used, reserved) - monthlyConsumed)
+
   if (used < reserved) {
-    await atomicCreditTokens(email, reserved - used)
-    return { amount: used }
+    const refund = reserved - used
+    // Reverse of monthly-first consume: restore packs first, then monthly.
+    const refundPacks = Math.min(reservedPacks, refund)
+    const refundMonthly = Math.max(0, refund - refundPacks)
+    monthlyConsumed = Math.max(0, reservedMonthly - refundMonthly)
+    packsConsumed = Math.max(0, reservedPacks - refundPacks)
+    const credit = await atomicRestoreReservationCredit(email, refundMonthly, refundPacks)
+    balanceAfter = credit.balanceAfter
+  } else if (used > reserved) {
+    const extra = await atomicConsumeTokensDetailed(email, used - reserved)
+    if (extra.ok) {
+      monthlyConsumed = reservedMonthly + (extra.monthlyConsumed || 0)
+      packsConsumed = reservedPacks + (extra.packsConsumed || 0)
+      balanceAfter = extra.balanceAfter
+    } else {
+      monthlyConsumed = reservedMonthly
+      packsConsumed = reservedPacks
+      const status = await getAtomicTokenStatus(key)
+      balanceAfter = status.remaining
+    }
+  } else {
+    monthlyConsumed = reservedMonthly
+    packsConsumed = reservedPacks
+    const status = await getAtomicTokenStatus(key)
+    balanceAfter = status.remaining
   }
-  if (used > reserved) {
-    await atomicConsumeTokens(email, used - reserved)
-    return { amount: used }
-  }
-  return { amount: reserved }
+
+  await updateTokenLedgerByReservation(reservationId, key, {
+    status: "completed",
+    kind: "ai_settle",
+    tokensDelta: -used,
+    monthlyConsumed,
+    packsConsumed,
+    balanceAfter,
+  })
+
+  return { amount: used }
 }
 
 export async function purgeTokenBalances(email: string): Promise<void> {

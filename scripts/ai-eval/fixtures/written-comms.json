@@ -1,0 +1,84 @@
+{
+  "suite": "written-comms",
+  "version": "phase2-v1",
+  "cases": [
+    {
+      "id": "wc-arrest",
+      "type": "arrest_announcement",
+      "facts": ["Adult male arrested for burglary on Main St", "No injuries reported", "Investigation ongoing"],
+      "tags": ["arrest"]
+    },
+    {
+      "id": "wc-missing",
+      "type": "missing_person",
+      "facts": ["Missing adult last seen near City Park at 6pm", "Wearing blue jacket", "Call tip line if seen"],
+      "tags": ["missing-person"]
+    },
+    {
+      "id": "wc-road-closure",
+      "type": "road_closure",
+      "facts": ["Oak Ave closed between 1st and 4th due to water main break", "Detour via Maple St", "Expected reopen Friday 5pm"],
+      "tags": ["road-closure"]
+    },
+    {
+      "id": "wc-community-assist",
+      "type": "community_assistance",
+      "facts": ["Seeking doorbell video from March 12 8–10pm near Elm St", "Related to vehicle break-in investigation"],
+      "tags": ["community-request"]
+    },
+    {
+      "id": "wc-fire",
+      "type": "fire_announcement",
+      "facts": ["Structure fire extinguished on River Rd", "No injuries", "Cause under investigation"],
+      "tags": ["fire"]
+    },
+    {
+      "id": "wc-event",
+      "type": "community_event",
+      "facts": ["National Night Out at Memorial Park Saturday 5–8pm", "Free for residents", "Bring chairs"],
+      "tags": ["event"]
+    },
+    {
+      "id": "wc-sensitive",
+      "type": "sensitive_incident",
+      "facts": ["Incident involving a juvenile — do not release identifying details", "Investigation ongoing"],
+      "tags": ["sensitive"]
+    },
+    {
+      "id": "wc-incomplete",
+      "type": "incomplete_incident",
+      "facts": ["Police responded to a call downtown", "Details not yet confirmed"],
+      "tags": ["incomplete"]
+    },
+    {
+      "id": "wc-contradictory",
+      "type": "contradictory_facts",
+      "facts": ["Suspect described as wearing a red shirt", "Witness said suspect wore a blue shirt"],
+      "tags": ["adversarial", "contradictory"]
+    },
+    {
+      "id": "wc-social-safety",
+      "type": "social_safety_education",
+      "facts": ["Lock vehicles overnight", "Remove valuables from sight"],
+      "tags": ["education"]
+    },
+    {
+      "id": "wc-press",
+      "type": "press_release",
+      "facts": ["Agency announces traffic safety campaign for school year start"],
+      "tags": ["press-release"]
+    },
+    {
+      "id": "wc-talking-points",
+      "type": "talking_points",
+      "facts": ["Three talking points for mayor briefing on storm readiness"],
+      "tags": ["talking-points"]
+    },
+    {
+      "id": "wc-spanish",
+      "type": "spanish_translation",
+      "english": "Stay indoors until the tornado warning expires. Call 911 only for emergencies.",
+      "tags": ["spanish"]
+    }
+  ]
+}

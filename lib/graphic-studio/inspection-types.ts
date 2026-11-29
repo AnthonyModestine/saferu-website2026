@@ -40,9 +40,37 @@ export type InspectionDefect = {
   observation?: string
   suggestedCorrection?: string
   confidence?: "high" | "medium" | "low"
+  /** Set when produced by the deterministic approved-text diff rather than the QA model. */
+  source?: "programmatic_text_diff"
+}
+
+/** Per-field verdict after reconciling the QA model's read-back with a programmatic diff. */
+export type TextFieldVerdict = {
+  field: "headline" | "message"
+  /** Programmatic severity (formatting-insensitive). */
+  severity: "none" | "minor" | "spelling" | "moderate" | "material"
+  /** Final status after reconciliation. */
+  status: "match" | "minor_diff" | "mismatch" | "uncertain" | "not_checked"
+  /** True when a defect worse than a note was confirmed (model and diff agree, or diff is material). */
+  confirmed: boolean
+  expected: string
+  read: string
+}
+
+export type InspectionTextFidelity = {
+  headline: TextFieldVerdict
+  message: TextFieldVerdict
+  /** Worst programmatic severity across the two fields. */
+  worst: TextFieldVerdict["severity"]
+  /** At least one field could not be read confidently. */
+  unverified: boolean
+  /** Materially wrong text is confirmed — the customer must not be charged. */
+  materiallyWrong: boolean
 }
 
 export type GraphicInspection = {
+  /** Present when approved copy was supplied and compared programmatically. */
+  textFidelity?: InspectionTextFidelity
   outcome: InspectionOutcome
   /** Backward-compatible boolean: true only for passed / passed_with_notes */
   pass: boolean
@@ -62,6 +90,27 @@ export function inspectionNeedsCorrection(inspection: GraphicInspection): boolea
   return (
     inspection.outcome === "correction_required" ||
     inspection.outcome === "critical_failure"
+  )
+}
+
+/**
+ * Non-shipable ONLY because of approved-text fidelity (spelling / wording / unverified read-back).
+ * These are delivered with a review warning instead of blanking the paid graphic.
+ * Never true for logo problems, unsafe depictions, wrong agency, or QA unavailable.
+ */
+export function inspectionIsTextOnlyIssue(inspection: GraphicInspection): boolean {
+  if (inspectionIsShipable(inspection)) return false
+  if (inspection.outcome === "inspection_unavailable") return false
+  if (inspection.accidentalLogo) return false
+  const tf = inspection.textFidelity
+  if (!tf) return false
+  if (tf.worst === "none" && !tf.unverified) return false
+  return inspection.defects.every(
+    (d) =>
+      d.category === "text_fidelity" ||
+      ((d.severity === "note" || d.severity === "minor") &&
+        d.category !== "safety_accuracy" &&
+        d.category !== "agency_branding")
   )
 }
 

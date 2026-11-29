@@ -24,6 +24,23 @@ Rules:
 - If the translation is already good, set ok=true and return the same Spanish.
 - correctedSpanish must always be the final Spanish to publish.`
 
+/**
+ * The route accepts up to 5,000 characters of English (~1,300 tokens). Spanish runs ~20–30%
+ * longer, so the old 1,200 cap truncated long inputs silently. Keep comfortable headroom.
+ */
+export const TRANSLATE_MAX_TOKENS = 3000
+
+/**
+ * Applies the review pass result only when the corrected text is complete enough:
+ * a review that returns a much shorter "correction" is treated as truncation and ignored.
+ */
+export function acceptReviewedSpanish(original: string, corrected: string | undefined): string {
+  const next = corrected?.trim()
+  if (!next) return original
+  if (next.length < original.length * 0.6) return original
+  return next
+}
+
 function deterministicInvariants(english: string, spanish: string): string[] {
   const issues: string[] = []
   const urlRe = /https?:\/\/[^\s]+/gi
@@ -86,13 +103,23 @@ export async function translateToAmericanSpanish(
           content: `Translate this ${options?.contentType === "event" ? "event" : "public-safety"} message to U.S. Spanish:\n\n${trimmed}`,
         },
       ],
-      max_tokens: 1200,
+      max_tokens: TRANSLATE_MAX_TOKENS,
       temperature: 0,
     })
 
-    let translated = completion.choices?.[0]?.message?.content?.trim()
+    const choice = completion.choices?.[0]
+    let translated = choice?.message?.content?.trim()
     if (!translated) {
       return { ok: false, reason: "empty_response" }
+    }
+    // A truncated translation must never be presented (or charged) as complete —
+    // for public-safety copy a clipped sentence can drop dates, phone numbers or instructions.
+    if (choice?.finish_reason === "length") {
+      return {
+        ok: false,
+        reason: "invalid_json",
+        detail: "Translation was truncated before completion.",
+      }
     }
 
     const invariantIssues = deterministicInvariants(trimmed, translated)
@@ -115,7 +142,7 @@ export async function translateToAmericanSpanish(
           },
         ],
         response_format: { type: "json_object" },
-        max_tokens: 1400,
+        max_tokens: TRANSLATE_MAX_TOKENS + 500,
         temperature: 0,
       })
       const raw = review.choices?.[0]?.message?.content?.trim()
@@ -126,9 +153,7 @@ export async function translateToAmericanSpanish(
             ok?: boolean
             issues?: string[]
           }
-          if (parsed.correctedSpanish?.trim()) {
-            translated = parsed.correctedSpanish.trim()
-          }
+          translated = acceptReviewedSpanish(translated, parsed.correctedSpanish)
         } catch {
           // Keep original translation if review JSON is invalid
         }

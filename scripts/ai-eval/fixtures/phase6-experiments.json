@@ -1,0 +1,46 @@
+{
+  "status": "prepared_not_executed",
+  "note": "Do not run until owner authorizes a new paid budget after blind human review.",
+  "experiments": [
+    {
+      "id": "p6-prompt-original-vs-concise",
+      "question": "Does the concise prompt improve first-attempt text fidelity and usability vs original SaferU?",
+      "variants": ["original_saferu", "concise_prompt"],
+      "topics": ["holiday-scam"],
+      "frozenCopy": "reuse phase4 frozen-copy.json for holiday-scam",
+      "conservativeUsd": 1.4,
+      "successMetric": "human publish-ready score + programmatic text match; not mini QA alone"
+    },
+    {
+      "id": "p6-native-vs-hybrid-type",
+      "question": "Does hybrid exact typography beat native AI type for text-heavy educational graphics without looking templated?",
+      "variants": ["concise_prompt", "hybrid_text_free"],
+      "topics": ["holiday-scam", "co-awareness"],
+      "postProcess": "Sharp SVG/Canvas exact text + optional logo composite",
+      "conservativeUsd": 2.5,
+      "successMetric": "exact approved text + distinctive artwork (not Canva-like stamp)"
+    },
+    {
+      "id": "p6-qa-calibration-human-labels",
+      "question": "What are mini vs strong precision/recall against owner-labeled calibration assets?",
+      "assets": "scripts/ai-eval/results/phase5-calibration",
+      "requireOwnerLabelsFirst": true,
+      "conservativeUsd": 1.2,
+      "successMetric": "critical detection rate, miss rate, false rejection, uncertainty handling"
+    },
+    {
+      "id": "p6-writing-matrix-completion",
+      "question": "Do professional + editorial improve community-event and fire-advisory without unauthorized expansions?",
+      "cases": ["community-event", "fire-advisory", "road-closure__editorial"],
+      "variants": ["generic_ai", "saferu_baseline", "saferu_professional", "saferu_professional_editorial"],
+      "conservativeUsd": 0.6,
+      "successMetric": "factual grounding audit + edit effort; shorter ≠ better"
+    }
+  ],
+  "totalConservativeUsd": 5.7,
+  "suggestedAuthorizationUsd": "6-8",
+  "doNotRun": [
+    "full 12-graphic architecture bake-off",
+    "any production deploy of winners"
+  ]
+}

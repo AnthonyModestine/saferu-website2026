@@ -31,7 +31,7 @@ import { trackPioAction } from "@/lib/pio-analytics-client"
 import type { GenerationActionType } from "@/lib/pio-analytics"
 import { GenerationFeedback } from "@/components/pio/generation-feedback"
 import { PIOPreviewGate } from "@/components/pio-preview-gate"
-import { GenerationLimitModal } from "@/components/generation-limit-modal"
+import { useTokenPackPurchase } from "@/components/pio/token-pack-provider"
 import { VideoRequestGuidelinesNote } from "@/components/pio/video-request-guidelines-note"
 import {
   PioFormPanel,
@@ -40,7 +40,7 @@ import {
   PioStepFooter,
   PioStepper,
 } from "@/components/pio/pio-form-shell"
-import { downloadPressReleasePDF } from "@/lib/pdf-export"
+import { downloadPressReleasePDF, splitPressRelease } from "@/lib/pdf-export"
 import { addPioHistoryItem } from "@/lib/pio-history-store"
 import Image from "next/image"
 
@@ -118,7 +118,7 @@ export default function NewPressReleasePage() {
   const [generating, setGenerating] = useState(false)
   const [generated, setGenerated] = useState(false)
   const [copied, setCopied] = useState(false)
-  const [showGenLimitModal, setShowGenLimitModal] = useState(false)
+  const { handleTokenError } = useTokenPackPurchase()
   const [generateError, setGenerateError] = useState<string | null>(null)
   const [regenerationDirection, setRegenerationDirection] = useState("")
   const [incidentType, setIncidentType] = useState("")
@@ -428,9 +428,8 @@ export default function NewPressReleasePage() {
         return
       }
       // Out of generations — show purchase modal, keep form intact
-      if (res.status === 403 && data?.error?.toLowerCase().includes("token")) {
+      if (handleTokenError(res.status, data)) {
         setGenerating(false)
-        setShowGenLimitModal(true)
         return
       }
       setGenerateError(
@@ -487,6 +486,7 @@ export default function NewPressReleasePage() {
         setFacebookLangView("es")
         return
       }
+      if (handleTokenError(res.status, data)) return
       setTranslateError(data?.error || "Translation failed. Please try again.")
     } catch {
       setTranslateError("Could not reach the server. Check your connection and try again.")
@@ -516,6 +516,7 @@ export default function NewPressReleasePage() {
         setCommunityRequestLangView("es")
         return
       }
+      if (handleTokenError(res.status, data)) return
       setTranslateError(data?.error || "Translation failed. Please try again.")
     } catch {
       setTranslateError("Could not reach the server. Check your connection and try again.")
@@ -610,20 +611,22 @@ export default function NewPressReleasePage() {
       day: 'numeric' 
     })
     
-    // Extract the main content from the generated release (between dateline and contact info)
-    const contentMatch = generatedRelease.match(/(?:For Immediate Release\n\n)([\s\S]*?)(?=\n\n\*\*Media Contact)/i)
-    const mainContent = contentMatch ? contentMatch[1].trim() : generatedRelease
+    // The PDF prints its own header, dateline and media-contact block, so pass only the headline
+    // and body (the draft's own dateline/contact would otherwise be printed twice).
+    const { headline: releaseHeadline, body: mainContent } = splitPressRelease(generatedRelease)
     
     await downloadPressReleasePDF({
-      agencyName: agencyName || "Agency Name",
-      city: city || "City",
-      state: state || "State",
+      // Never print placeholder text ("Agency Name", "email@agency.gov") on a public document.
+      agencyName: agencyName || "",
+      city: city || "",
+      state: state || "",
       releaseDate: today,
+      headline: releaseHeadline || undefined,
       content: mainContent,
-      contactName: contactName || "Contact Name",
-      contactPhone: contactPhone || "Phone Number",
+      contactName: contactName || "",
+      contactPhone: contactPhone || "",
       contactPhone2: contactPhone2 || undefined,
-      contactEmail: contactEmail || "email@agency.gov",
+      contactEmail: contactEmail || "",
       logoUrl: agencySettings.logoUrl || undefined,
       boilerplate: agencySettings.boilerplate || undefined,
     })
@@ -652,7 +655,6 @@ export default function NewPressReleasePage() {
 
   return (
     <PIOPreviewGate>
-      <GenerationLimitModal open={showGenLimitModal} onOpenChange={setShowGenLimitModal} />
       <div className="mx-auto max-w-5xl space-y-6 pb-10">
         <PioPageHeader
           icon={<FileText className="h-6 w-6" />}
@@ -1233,10 +1235,12 @@ export default function NewPressReleasePage() {
                 {detailsToVerify.length > 0 && (
                   <div className="mt-3">
                     <p className="text-xs font-semibold uppercase tracking-wide">
-                      Details requiring verification
+                      {qualityStatus === "needs_human_review"
+                        ? "Required before publication"
+                        : "Review notes (non-blocking)"}
                     </p>
                     <ul className="mt-1 list-disc space-y-1 pl-5 text-sm">
-                      {detailsToVerify.map((detail, index) => (
+                      {[...new Set(detailsToVerify)].map((detail, index) => (
                         <li key={`${detail}-${index}`}>{detail}</li>
                       ))}
                     </ul>

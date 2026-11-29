@@ -106,7 +106,12 @@ export default function SavedGraphicsPage() {
       })
       if (res.ok) {
         setItems((prev) => prev.filter((item) => item.graphicId !== graphicId))
+      } else {
+        const data = await res.json().catch(() => ({}))
+        setError(String((data as { error?: string }).error || "Could not remove this graphic."))
       }
+    } catch {
+      setError("Could not remove this graphic. Please try again.")
     } finally {
       setRemovingId(null)
     }

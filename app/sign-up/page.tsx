@@ -100,7 +100,9 @@ function SignUpForm() {
         body: JSON.stringify({ email, password }),
       })
       if (loginRes.ok) {
-        window.location.href = returnUrl
+        // New accounts must verify email before purchase / AI; keep session for resend.
+        const emailSent = data.verificationEmailSent === true ? "1" : "0"
+        window.location.href = `/verify-email?registered=1&emailSent=${emailSent}&returnUrl=${encodeURIComponent(returnUrl)}`
         return
       }
       setSuccess(true)

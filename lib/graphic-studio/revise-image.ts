@@ -4,8 +4,10 @@ import { toFile } from "openai"
 import type { AiResult } from "@/lib/ai-result"
 import { resolveImageModelAndQuality } from "@/lib/ai-config/phase2"
 import { GRAPHIC_SIZE } from "@/lib/graphic-studio/constants"
+import { graphicTextReviewDecision } from "@/lib/graphic-studio/graphic-billing"
 import {
   inspectionIsShipable,
+  inspectionIsTextOnlyIssue,
   inspectionUnavailable,
   type GraphicInspection,
 } from "@/lib/graphic-studio/inspection-types"
@@ -27,6 +29,8 @@ export type RevisedSafetyGraphic = {
   qaPassed: boolean
   qaIssues: string[]
   inspectionOutcome?: GraphicInspection["outcome"]
+  /** Prominent warning when the revised graphic's wording could not be fully verified. */
+  reviewWarning?: string | null
 }
 
 export async function reviseSafetyGraphicBuffer(opts: {
@@ -145,6 +149,27 @@ export async function reviseSafetyGraphic(opts: {
       detail:
         inspection.issues.join(" ") ||
         "Quality inspection was unavailable after revision. Graphic was not released as verified.",
+    }
+  }
+
+  if (!inspectionIsShipable(inspection) && inspectionIsTextOnlyIssue(inspection)) {
+    // Possible / unverified wording concern (not confirmed materially wrong): deliver the revised
+    // graphic with a prominent warning instead of discarding paid work. Confirmed materially wrong
+    // text falls through to the failure path below — the customer keeps their current graphic and
+    // is not charged.
+    const decision = graphicTextReviewDecision(inspection)
+    if (decision.billable) {
+      return {
+        ok: true,
+        data: {
+          imageDataUrl: bufferToDataUrl(revised.data.buffer),
+          generationModel: revised.data.model,
+          qaPassed: false,
+          qaIssues: inspection.issues,
+          inspectionOutcome: inspection.outcome,
+          reviewWarning: decision.warning,
+        },
+      }
     }
   }
 

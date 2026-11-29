@@ -49,8 +49,33 @@ export async function consumeGeneration(email: string, amount = 1): Promise<bool
 }
 
 /** Add purchased token pack credits to a member's account. */
-export async function addTokenPack(email: string, count: number): Promise<void> {
-  await atomicCreditTokens(email, count)
+export async function addTokenPack(
+  email: string,
+  count: number,
+  meta?: { source?: "stripe_pack" | "admin_credit"; description?: string; memberId?: string }
+): Promise<void> {
+  const { appendTokenLedger } = await import("@/lib/pio-token-ledger")
+  const credit = await atomicCreditTokens(email, count)
+  if (credit.credited <= 0) return
+  await appendTokenLedger({
+    email,
+    memberId: meta?.memberId,
+    kind: meta?.source === "admin_credit" ? "admin_credit" : "pack_purchase",
+    status: meta?.source === "admin_credit" ? "adjusted" : "completed",
+    feature: meta?.source === "admin_credit" ? "admin" : "billing",
+    action: meta?.source === "admin_credit" ? "admin_credit" : "token_pack_purchase",
+    description:
+      meta?.description ||
+      (meta?.source === "admin_credit"
+        ? "Administrative token credit"
+        : `Token pack credit (+${credit.credited.toLocaleString()})`),
+    tokensDelta: credit.credited,
+    monthlyConsumed: 0,
+    packsConsumed: 0,
+    balanceBefore: credit.balanceBefore,
+    balanceAfter: credit.balanceAfter,
+    monthKey: credit.monthKey,
+  })
 }
 
 /** @deprecated Prefer addTokenPack. */

@@ -1,14 +1,34 @@
 "use client"
 
-import { useState, Suspense } from "react"
+import { useEffect, useState, Suspense } from "react"
 import { useSearchParams } from "next/navigation"
 import Link from "next/link"
 import Image from "next/image"
 import { Button } from "@/components/ui/button"
-import { Input } from "@/components/ui/input"
 import { Label } from "@/components/ui/label"
 import { PasswordInput } from "@/components/ui/password-input"
 import { Card, CardContent, CardDescription, CardHeader, CardTitle } from "@/components/ui/card"
+
+function InvalidResetLink({ message }: { message: string }) {
+  return (
+    <div className="min-h-screen flex items-center justify-center bg-gradient-to-b from-[#f0f4f8] to-[#dae6f0] px-4 py-12">
+      <Card className="w-full max-w-md">
+        <CardHeader className="text-center">
+          <Link href="/" className="mx-auto mb-4">
+            <Image src="/images/saferu-logo.png" alt="SaferU" width={160} height={45} className="h-12 w-auto" />
+          </Link>
+          <CardTitle className="text-2xl font-bold text-[#1a365d]">Invalid link</CardTitle>
+          <CardDescription>{message}</CardDescription>
+        </CardHeader>
+        <CardContent>
+          <Button asChild className="w-full bg-[#1470AF] text-white hover:bg-[#1470AF]/90">
+            <Link href="/forgot-password">Request new link</Link>
+          </Button>
+        </CardContent>
+      </Card>
+    </div>
+  )
+}
 
 function ResetPasswordForm() {
   const searchParams = useSearchParams()
@@ -18,24 +38,60 @@ function ResetPasswordForm() {
   const [loading, setLoading] = useState(false)
   const [error, setError] = useState<string | null>(null)
   const [success, setSuccess] = useState(false)
+  const [tokenState, setTokenState] = useState<"checking" | "valid" | "invalid">(
+    token ? "checking" : "invalid"
+  )
+  const [invalidMessage, setInvalidMessage] = useState(
+    "This reset link is missing or invalid. Please request a new one from the forgot password page."
+  )
 
-  if (!token) {
+  useEffect(() => {
+    if (!token) {
+      setTokenState("invalid")
+      return
+    }
+
+    let cancelled = false
+    ;(async () => {
+      try {
+        const res = await fetch(
+          `/api/members/reset-password?token=${encodeURIComponent(token)}`,
+          { method: "GET", cache: "no-store" }
+        )
+        const data = await res.json().catch(() => ({}))
+        if (cancelled) return
+        if (res.ok && data?.valid === true) {
+          setTokenState("valid")
+          return
+        }
+        setInvalidMessage(
+          typeof data?.error === "string" && data.error
+            ? data.error
+            : "This reset link is invalid, expired, or has already been used. Please request a new one."
+        )
+        setTokenState("invalid")
+      } catch {
+        if (cancelled) return
+        setInvalidMessage(
+          "We could not verify this reset link. Please request a new one and try again."
+        )
+        setTokenState("invalid")
+      }
+    })()
+
+    return () => {
+      cancelled = true
+    }
+  }, [token])
+
+  if (!token || tokenState === "invalid") {
+    return <InvalidResetLink message={invalidMessage} />
+  }
+
+  if (tokenState === "checking") {
     return (
-      <div className="min-h-screen flex items-center justify-center bg-gradient-to-b from-[#f0f4f8] to-[#dae6f0] px-4 py-12">
-        <Card className="w-full max-w-md">
-          <CardHeader className="text-center">
-            <Link href="/" className="mx-auto mb-4">
-              <Image src="/images/saferu-logo.png" alt="SaferU" width={160} height={45} className="h-12 w-auto" />
-            </Link>
-            <CardTitle className="text-2xl font-bold text-[#1a365d]">Invalid link</CardTitle>
-            <CardDescription>This reset link is missing or invalid. Please request a new one from the forgot password page.</CardDescription>
-          </CardHeader>
-          <CardContent>
-            <Button asChild className="w-full bg-[#1470AF] text-white hover:bg-[#1470AF]/90">
-              <Link href="/forgot-password">Request new link</Link>
-            </Button>
-          </CardContent>
-        </Card>
+      <div className="min-h-screen flex items-center justify-center bg-gradient-to-b from-[#f0f4f8] to-[#dae6f0]">
+        <p className="text-muted-foreground">Checking reset link…</p>
       </div>
     )
   }
@@ -60,7 +116,13 @@ function ResetPasswordForm() {
       })
       const data = await res.json()
       if (!res.ok) {
-        setError(data.error ?? "Something went wrong")
+        const msg = data.error ?? "Something went wrong"
+        setError(msg)
+        // Token may have been consumed/expired between preflight and submit.
+        if (res.status === 400) {
+          setInvalidMessage(msg)
+          setTokenState("invalid")
+        }
         return
       }
       setSuccess(true)

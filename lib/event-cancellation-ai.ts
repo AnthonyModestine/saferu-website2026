@@ -4,6 +4,7 @@
 
 import type { AiResult } from "./ai-result"
 import { tokensFromOpenAIUsage } from "./openai-usage"
+import { X_SHORTENED_REVIEW_NOTE, ensureXPostWithinLimit } from "./x-post-limit"
 import { z } from "zod"
 
 export type CancellationDraft = {
@@ -43,6 +44,44 @@ const CANCELLATION_RESPONSE_FORMAT = {
       },
     },
   },
+}
+
+type ChatMessage = { role: "system" | "user" | "assistant"; content: string }
+
+/**
+ * Turns the model's parsed output into the customer-facing draft. For X, the message is guaranteed
+ * to be at most 280 characters and never cut mid-sentence; if it had to be shortened
+ * deterministically, a review note is added to `detailsToVerify`.
+ */
+export async function finalizeCancellationDraft(
+  parsed: z.infer<typeof cancellationSchema>,
+  ctx: { channel: "Facebook" | "X"; isReschedule: boolean },
+  retryShorter?: (current: string, length: number) => Promise<string | null | undefined>
+): Promise<CancellationDraft> {
+  const isX = ctx.channel === "X"
+  let message = parsed.message.trim()
+  const details = parsed.detailsToVerify.map((d) => d.trim()).filter(Boolean).slice(0, 12)
+
+  if (isX) {
+    const fit = await ensureXPostWithinLimit(message, { retry: retryShorter, maxRetries: 1 })
+    message = fit.text
+    if (fit.shortened && !details.includes(X_SHORTENED_REVIEW_NOTE)) {
+      details.push(X_SHORTENED_REVIEW_NOTE)
+    }
+  }
+
+  return {
+    channel: ctx.channel,
+    postTitle: String(parsed.postTitle || (ctx.isReschedule ? "Event Rescheduled" : "Event Cancelled"))
+      .trim()
+      .slice(0, 160),
+    message: isX ? message : message.slice(0, 4500),
+    callToAction: String(parsed.callToAction || "")
+      .trim()
+      .slice(0, isX ? 80 : 400),
+    suggestedImage: String(parsed.suggestedImage || "").trim().slice(0, 400),
+    detailsToVerify: details,
+  }
 }
 
 export async function generateEventCancellationWithAI(input: {
@@ -102,10 +141,7 @@ ${
     const { default: OpenAI } = await import("openai")
     const openai = new OpenAI({ apiKey })
 
-    const completion = await openai.chat.completions.create({
-      model: "gpt-4o-mini",
-      response_format: CANCELLATION_RESPONSE_FORMAT,
-      messages: [
+    const baseMessages: ChatMessage[] = [
         { role: "system", content: system },
         {
           role: "user",
@@ -132,11 +168,18 @@ ${JSON.stringify(
   2
 )}`,
         },
-      ],
-      max_tokens: isX ? 600 : 1200,
-      temperature: 0.35,
-    })
+      ]
 
+    const callModel = (messages: ChatMessage[]) =>
+      openai.chat.completions.create({
+        model: "gpt-4o-mini",
+        response_format: CANCELLATION_RESPONSE_FORMAT,
+        messages,
+        max_tokens: isX ? 600 : 1200,
+        temperature: 0.35,
+      })
+
+    const completion = await callModel(baseMessages)
     const text = completion.choices?.[0]?.message?.content?.trim()
     if (!text) return { ok: false, reason: "empty_response" }
     const tokensUsed = tokensFromOpenAIUsage(completion.usage)
@@ -150,34 +193,33 @@ ${JSON.stringify(
       }
     }
 
-    let message = parsed.data.message.trim()
-    if (isX && message.length > 280) {
-      return {
-        ok: false,
-        reason: "invalid_json",
-        detail: "Cancellation message exceeded the 280-character X limit.",
+    // O-2: an X notice over 280 characters is shortened (one rewrite, then a deterministic
+    // sentence-safe shortening) instead of failing the whole request.
+    let retryTokens = 0
+    const finalized = await finalizeCancellationDraft(
+      parsed.data,
+      { channel: input.channel, isReschedule },
+      async (current, length) => {
+        const rewrite = await callModel([
+          ...baseMessages,
+          { role: "assistant", content: text },
+          {
+            role: "user",
+            content: `The "message" is ${length} characters, over X's 280-character limit. Rewrite it in 240 characters or fewer using complete sentences, keeping the event name, the cancellation or new date, and the essential reason. Do not cut a sentence short. Return the full JSON again.\n\nCurrent message:\n${current}`,
+          },
+        ])
+        retryTokens += tokensFromOpenAIUsage(rewrite.usage)
+        const rewriteText = rewrite.choices?.[0]?.message?.content?.trim()
+        if (!rewriteText) return null
+        const reparsed = cancellationSchema.safeParse(JSON.parse(rewriteText))
+        return reparsed.success ? reparsed.data.message : null
       }
-    }
-
-    const details = parsed.data.detailsToVerify.map((d) => d.trim()).filter(Boolean).slice(0, 12)
+    )
 
     return {
       ok: true,
-      tokensUsed,
-      data: {
-        channel: input.channel,
-        postTitle: String(
-          parsed.data.postTitle || (isReschedule ? "Event Rescheduled" : "Event Cancelled")
-        )
-          .trim()
-          .slice(0, 160),
-        message: message.slice(0, isX ? 280 : 4500),
-        callToAction: String(parsed.data.callToAction || "")
-          .trim()
-          .slice(0, isX ? 80 : 400),
-        suggestedImage: String(parsed.data.suggestedImage || "").trim().slice(0, 400),
-        detailsToVerify: details,
-      },
+      tokensUsed: tokensUsed + retryTokens,
+      data: finalized,
     }
   } catch (err) {
     const detail = err instanceof Error ? err.message : String(err)

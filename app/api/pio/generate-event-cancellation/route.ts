@@ -2,6 +2,7 @@ import { NextResponse } from "next/server"
 import { generateEventCancellationWithAI } from "@/lib/event-cancellation-ai"
 import { getMemberSession } from "@/lib/member-session"
 import { getIsPaidByEmail } from "@/lib/member-access"
+import { requireEmailVerified } from "@/lib/email-verification"
 import { isOnActiveTrial } from "@/lib/pio-trial"
 import { checkRateLimit, getClientIp } from "@/lib/rate-limit"
 import { aiErrorPayload } from "@/lib/ai-result"
@@ -11,6 +12,7 @@ import {
   settleAiTokens,
 } from "@/lib/pio-token-gate"
 import { TOKEN_ESTIMATES } from "@/lib/openai-usage"
+import { noUsableDraftMessage, singlePostHasUsableContent } from "@/lib/pio-usable-output"
 
 function cap(val: unknown, max = 2000): string {
   return String(val ?? "").trim().slice(0, max)
@@ -21,6 +23,9 @@ export async function POST(request: Request) {
   if (!session) {
     return NextResponse.json({ error: "Unauthorized" }, { status: 401 })
   }
+
+  const unverified = await requireEmailVerified(session.email)
+  if (unverified) return unverified
 
   const [stripePaid, trialActive] = await Promise.all([
     getIsPaidByEmail(session.email),
@@ -39,7 +44,10 @@ export async function POST(request: Request) {
     return NextResponse.json({ error: "Too many requests." }, { status: 429 })
   }
 
-  const reservation = await reserveAiTokens(session.email, TOKEN_ESTIMATES.eventCancellation)
+  const reservation = await reserveAiTokens(session.email, TOKEN_ESTIMATES.eventCancellation, {
+    feature: "events",
+    action: "event_cancellation_generate",
+  })
   if (!reservation.ok) return reservation.response
 
   try {
@@ -98,6 +106,15 @@ export async function POST(request: Request) {
       await abandonAiTokens(session.email, reservation.reservationId, reservation.reserved)
       console.error("[generate-event-cancellation] AI failed:", result.reason, result.detail ?? "")
       return NextResponse.json(aiErrorPayload(result.reason, result.detail), { status: 503 })
+    }
+
+    if (!singlePostHasUsableContent(result.data)) {
+      await abandonAiTokens(session.email, reservation.reservationId, reservation.reserved)
+      console.warn("[generate-event-cancellation] empty message; tokens released")
+      return NextResponse.json(
+        { error: noUsableDraftMessage([]), code: "NO_USABLE_DRAFT" },
+        { status: 422 }
+      )
     }
 
     await settleAiTokens(

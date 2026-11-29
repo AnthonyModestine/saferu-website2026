@@ -6,6 +6,7 @@ import { isDisabled } from "@/lib/disabled-members"
 import { getMemberDepartmentProfile } from "@/lib/member-profile"
 import { LOCAL_PREVIEW_MEMBER } from "@/lib/local-preview"
 import { isLocalPreviewServer } from "@/lib/local-preview-server"
+import { isMemberEmailVerified } from "@/lib/email-verification"
 
 export async function GET() {
   try {
@@ -20,10 +21,11 @@ export async function GET() {
     const localPreview =
       (await isLocalPreviewServer()) && session.email === LOCAL_PREVIEW_MEMBER.email
 
-    const [stripePaid, trialActive, profile] = await Promise.all([
+    const [stripePaid, trialActive, profile, emailVerified] = await Promise.all([
       getIsPaidByEmail(session.email),
       localPreview ? Promise.resolve(false) : isOnActiveTrial(session.email),
       localPreview ? Promise.resolve(null) : getMemberDepartmentProfile(session.email),
+      localPreview ? Promise.resolve(true) : isMemberEmailVerified(session.email),
     ])
     const paid = localPreview || stripePaid || trialActive
     return NextResponse.json({
@@ -32,6 +34,7 @@ export async function GET() {
         email: session.email,
         name: session.name ?? null,
         paid,
+        emailVerified: Boolean(emailVerified),
         agency: profile?.agency ?? "Demo Township Police Department",
         departmentType: profile?.departmentType ?? null,
         departmentOther: profile?.departmentOther ?? null,

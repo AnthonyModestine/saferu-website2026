@@ -1,7 +1,9 @@
 /**
  * Recurring event templates for Press Center.
- * Stored in localStorage (key: pio_event_templates). Client-only.
+ * Stored in localStorage, scoped per member (base key: pio_event_templates). Client-only.
  */
+
+import { readScopedArray, writeScopedValue } from "@/lib/member-storage-scope"
 
 export type PioEventTemplate = {
   id: string
@@ -40,25 +42,13 @@ export type PioEventTemplate = {
 
 const STORAGE_KEY = "pio_event_templates"
 
+/** Member-scoped (see lib/member-storage-scope.ts): empty with no signed-in member. */
 function getStorage(): PioEventTemplate[] {
-  if (typeof window === "undefined") return []
-  try {
-    const raw = localStorage.getItem(STORAGE_KEY)
-    if (!raw) return []
-    const parsed = JSON.parse(raw) as PioEventTemplate[]
-    return Array.isArray(parsed) ? parsed : []
-  } catch {
-    return []
-  }
+  return readScopedArray<PioEventTemplate>(STORAGE_KEY)
 }
 
 function setStorage(items: PioEventTemplate[]): void {
-  if (typeof window === "undefined") return
-  try {
-    localStorage.setItem(STORAGE_KEY, JSON.stringify(items))
-  } catch {
-    // ignore
-  }
+  writeScopedValue(STORAGE_KEY, items)
 }
 
 export function getEventTemplates(): PioEventTemplate[] {

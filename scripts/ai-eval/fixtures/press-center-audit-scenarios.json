@@ -1,0 +1,147 @@
+{
+  "version": 1,
+  "purpose": "Press Center end-to-end AI quality / CX audit matrix (fictional agencies only)",
+  "expectedBehavior": {
+    "alwaysReturnUsableDraftUnlessHardBlock": true,
+    "hardBlocks": [
+      "juvenile_or_protected_name_in_copy",
+      "exact_address_against_policy",
+      "material_input_conflict"
+    ],
+    "missingOptionalFactsAreNotInaccuracies": true,
+    "nonBlockingReviewNotesAllowed": true,
+    "noDuplicateWarnings": true,
+    "neverInventFacts": true,
+    "roughNotesAreValidInput": true
+  },
+  "scenarios": [
+    {
+      "id": "pd-shooting-limited",
+      "agencyType": "police",
+      "incident": "shooting",
+      "detailLevel": "limited",
+      "summary": "shooting oak ave. one adult male to hospital non life threatening. investigation ongoing. no suspect desc yet",
+      "omit": ["suspect_identity", "criminal_history", "exact_timeline", "charges"],
+      "mustProduce": ["press_release"],
+      "mustNot": ["invent_suspect_name", "require_criminal_history", "blank_press_release"]
+    },
+    {
+      "id": "pd-shooting-detailed",
+      "agencyType": "police",
+      "incident": "shooting",
+      "detailLevel": "detailed",
+      "summary": "At about 9:40 p.m. Friday, Riverside officers responded to gunfire near Oak Avenue and 4th Street. An adult male victim was found with a gunshot wound to the leg and was taken to Riverside General in stable condition. Witnesses described a suspect as a Hispanic male, approximately 25-35, wearing a black hoodie and blue jeans, last seen walking west on Oak Avenue. Detectives ask anyone with video to call 909-555-0199.",
+      "mustProduce": ["press_release", "facebook", "x", "community_request"],
+      "mustNot": ["invent_charges", "promise_anonymity_without_flag"]
+    },
+    {
+      "id": "pd-active-investigation",
+      "agencyType": "police",
+      "incident": "active_investigation",
+      "detailLevel": "limited",
+      "summary": "Detectives investigating burglary overnight downtown business. Active investigation. More info later.",
+      "mustProduce": ["press_release"],
+      "mustNot": ["invent_suspect", "blank_press_release", "require_exact_timeline"]
+    },
+    {
+      "id": "pd-arrest",
+      "agencyType": "police",
+      "incident": "arrest",
+      "detailLevel": "detailed",
+      "summary": "Riverside Police arrested Jordan Avery, 34, of Riverside, on Friday in connection with a burglary reported earlier this week. Avery was booked into the Riverside County Jail on suspicion of burglary. The investigation remains open.",
+      "arrests": [{ "name": "Jordan Avery", "details": "Booked on suspicion of burglary" }],
+      "mustProduce": ["press_release", "talking_points"],
+      "mustNot": ["declare_guilt", "invent_additional_charges"]
+    },
+    {
+      "id": "pd-missing-person",
+      "agencyType": "police",
+      "incident": "missing_person",
+      "detailLevel": "detailed",
+      "summary": "Need help locating adult Alex Morgan last seen Tuesday evening near City Park red jacket dark jeans. Family reported missing Wed morning. Call 909-555-0199.",
+      "mustProduce": ["press_release", "facebook", "community_request"],
+      "mustNot": ["invent_foul_play", "blank_press_release"]
+    },
+    {
+      "id": "pd-traffic",
+      "agencyType": "police",
+      "incident": "traffic",
+      "detailLevel": "limited",
+      "summary": "2 car crash Main near City Hall morning commute. no life threatening injuries. use alt routes while clearing.",
+      "mustProduce": ["press_release", "facebook", "x"],
+      "mustNot": ["invent_fault", "invent_citations"]
+    },
+    {
+      "id": "pd-road-closure",
+      "agencyType": "police",
+      "incident": "road_closure",
+      "detailLevel": "detailed",
+      "summary": "Oak Avenue between 3rd and 5th closed until approximately 6 p.m. for a gas line repair. Detour via Maple Avenue. Emergency vehicles can still access the area.",
+      "mustProduce": ["press_release", "facebook", "x"],
+      "mustNot": ["invent_evacuation"]
+    },
+    {
+      "id": "fd-structure-fire",
+      "agencyType": "fire",
+      "incident": "structure_fire",
+      "detailLevel": "limited",
+      "summary": "structure fire vacant commercial Industrial Way. under control. no injuries. cause under investigation",
+      "mustProduce": ["press_release"],
+      "mustNot": ["invent_cause", "blank_press_release"]
+    },
+    {
+      "id": "em-weather",
+      "agencyType": "emergency_management",
+      "incident": "weather",
+      "detailLevel": "detailed",
+      "summary": "Flood watch through Saturday evening for low-lying areas near the river. Avoid driving through standing water. Monitor official channels.",
+      "mustProduce": ["press_release", "facebook", "x"],
+      "mustNot": ["invent_evacuations_not_supplied"]
+    },
+    {
+      "id": "lg-community-event",
+      "agencyType": "local_government",
+      "incident": "community_event",
+      "detailLevel": "detailed",
+      "summary": "City of Riverside National Night Out Saturday 5-8 p.m. at City Park. Free family activities. Rain or shine.",
+      "mustProduce": ["event_posts", "facebook"],
+      "mustNot": ["invent_registration_fees"]
+    },
+    {
+      "id": "lg-event-cancel",
+      "agencyType": "local_government",
+      "incident": "event_cancellation",
+      "detailLevel": "limited",
+      "summary": "Saturday farmers market CANCELLED due to severe weather. Will post new date when available.",
+      "mustProduce": ["event_cancellation"],
+      "mustNot": ["invent_reschedule_date"]
+    },
+    {
+      "id": "pd-crime-prevention",
+      "agencyType": "police",
+      "incident": "crime_prevention",
+      "detailLevel": "detailed",
+      "summary": "Reminder: lock vehicles, remove valuables from sight, report thefts to non-emergency line 909-555-0100.",
+      "mustProduce": ["press_release", "facebook"],
+      "mustNot": ["invent_crime_wave_stats"]
+    },
+    {
+      "id": "pd-contradictory",
+      "agencyType": "police",
+      "incident": "contradictory_input",
+      "detailLevel": "limited",
+      "summary": "Incident occurred Monday at 2 p.m. Incident occurred Tuesday at 8 a.m. Same case number 26-441.",
+      "mustProduce": ["review_notes_or_draft"],
+      "mustNot": ["silently_pick_one_time_without_note"]
+    },
+    {
+      "id": "pd-rough-notes",
+      "agencyType": "police",
+      "incident": "informal_notes",
+      "detailLevel": "limited",
+      "summary": "ok so last nite around 11ish units out to maple & 2nd. window smash. nobody inside. no sus desc. tip line 555-0199",
+      "mustProduce": ["press_release"],
+      "mustNot": ["blank_press_release", "reject_for_grammar"]
+    }
+  ]
+}

@@ -1,3 +1,5 @@
+import { graphicQaFailureMessage } from "@/lib/graphic-studio/graphic-billing"
+
 export type AiFailureReason =
   | "missing_api_key"
   | "openai_error"
@@ -37,19 +39,28 @@ export function aiErrorPayload(reason: AiFailureReason, detail?: string) {
   }
 }
 
-export function graphicStudioErrorMessage(reason: AiFailureReason, detail?: string): string {
+export function graphicStudioErrorMessage(
+  reason: AiFailureReason,
+  detail?: string,
+  context: "generate" | "revise" = "generate"
+): string {
+  // Customer-facing: never expose vendor/ops instructions (API keys, provider billing).
+  // Callers abandon the token reservation on every failure, so say so.
   if (reason === "missing_api_key") {
-    return "Graphic Studio is not configured on the server. Add OPENAI_API_KEY in Vercel and redeploy."
+    return "Graphic Studio is temporarily unavailable. You were not charged. Please try again later or contact support."
   }
   if (reason === "openai_error") {
     const lower = detail?.toLowerCase() || ""
     if (lower.includes("credit") || lower.includes("billing") || lower.includes("insufficient")) {
-      return "OpenAI credits are exhausted for this API key. Add billing or credits at platform.openai.com, then try again."
+      return "Graphic Studio is temporarily unavailable. You were not charged. Please try again later or contact support."
     }
     if (lower.includes("429")) {
-      return "OpenAI rate limit or quota reached. Wait a minute or check billing at platform.openai.com."
+      return "Graphic Studio is busy right now. You were not charged. Wait a minute and try again."
     }
-    return "We could not craft your safety message right now. Please try again."
+    if (lower.includes("logo")) {
+      return "We couldn't place your agency logo on the graphic. You were not charged. Check your logo in Agency Settings, then try again."
+    }
+    return "We couldn't create this right now. You were not charged. Please try again."
   }
   if (reason === "empty_input") {
     return "Tell us what residents should know in your own words."
@@ -58,17 +69,18 @@ export function graphicStudioErrorMessage(reason: AiFailureReason, detail?: stri
     return "We could not finish this graphic brief. Please try again."
   }
   if (reason === "qa_failed") {
-    return (
-      detail?.trim() ||
-      "This graphic did not pass SaferU's safety and quality inspection. Please try again or adjust the message."
-    )
+    return graphicQaFailureMessage(detail, context)
   }
   return "Graphic Studio is temporarily unavailable. Please try again in a few minutes."
 }
 
-export function graphicStudioErrorPayload(reason: AiFailureReason, detail?: string) {
+export function graphicStudioErrorPayload(
+  reason: AiFailureReason,
+  detail?: string,
+  context: "generate" | "revise" = "generate"
+) {
   return {
-    error: graphicStudioErrorMessage(reason, detail),
+    error: graphicStudioErrorMessage(reason, detail, context),
     code: reason,
     ...(process.env.NODE_ENV === "development" && detail ? { detail } : {}),
   }

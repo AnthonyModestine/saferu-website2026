@@ -9,11 +9,17 @@ import type {
   GraphicInspection,
   InspectionDefect,
   InspectionOutcome,
+  InspectionTextFidelity,
+  TextFieldVerdict,
 } from "@/lib/graphic-studio/inspection-types"
 import type { GraphicQaResult } from "@/lib/graphic-studio/schemas"
 import {
   compareExtractedText,
+  diffApprovedText,
+  fidelityTokens,
+  TEXT_DIFF_RANK,
   textFidelityNeedsHumanReview,
+  type TextDiffResult,
   type TextFidelityStatus,
 } from "@/lib/graphic-studio/text-fidelity"
 
@@ -88,6 +94,7 @@ export function needsHumanReviewForUnresolvedSafety(
   return defects.some((d) => {
     if (!isMaterialSafetyOrFactual(d)) return false
     if (d.severity === "critical") return false // already blocks as critical
+    if (d.source === "programmatic_text_diff") return false // deterministic; handled by auto-revise
     const conf = d.confidence
     const uncertainLang = /\b(may|might|could|possibly|seem|appears?|unclear|uncertain)\b/i.test(
       d.description
@@ -180,8 +187,180 @@ function deriveOutcome(raw: GraphicQaResult, defects: InspectionDefect[]): Inspe
   return "critical_failure"
 }
 
-export function toInspection(raw: GraphicQaResult, model: string): GraphicInspection {
-  let defects: InspectionDefect[] =
+// ---------------------------------------------------------------------------
+// Calibrated approved-text fidelity (programmatic diff + QA model reconciliation)
+// ---------------------------------------------------------------------------
+
+export type ApprovedCopy = { headline?: string; message?: string }
+
+/** Defect text that only complains about layout/format, never about words. */
+const FORMATTING_ONLY_RE =
+  /\b(line ?breaks?|new ?lines?|bullets?|bulleted|whitespace|spacing|capitali[sz]ation|capitali[sz]ed|upper ?case|lower ?case|punctuation|commas?|colons?|periods?|apostrophes?|hyphens?|dashes?|quotation|formatting|list (?:format|style|markers?)|wrapp?ed|wrapping)\b/i
+const WORD_LEVEL_RE =
+  /\b(missing|wrong words?|different words?|misspell\w*|typo|spelled|incorrect words?|extra (?:words?|instruction)|invent\w*|not present|omitted|changed (?:the )?(?:words?|meaning))\b/i
+const READABILITY_RE =
+  /\b(clipp\w*|cut ?off|cropped|overlap\w*|illegible|unreadable|blurr\w*|too small|low contrast|obscur\w*|hidden)\b/i
+
+export function isFormattingOnlyTextComplaint(description: string): boolean {
+  return FORMATTING_ONLY_RE.test(description) && !WORD_LEVEL_RE.test(description) && !READABILITY_RE.test(description)
+}
+
+type FieldWork = TextFieldVerdict & { diff: TextDiffResult | null }
+
+function describeDiff(diff: TextDiffResult): string {
+  const parts: string[] = []
+  if (diff.criticalChanges.length) parts.push(`changed meaning words (${diff.criticalChanges.slice(0, 4).join("; ")})`)
+  if (diff.typos.length) {
+    parts.push(`misspelled (${diff.typos.slice(0, 3).map(([a, b]) => `${a} → ${b}`).join("; ")})`)
+  }
+  const missing = diff.missingWords.slice(0, 5)
+  const added = diff.addedWords.slice(0, 5)
+  if (missing.length) parts.push(`missing/changed: ${missing.join(" ")}`)
+  if (added.length) parts.push(`unexpected: ${added.join(" ")}`)
+  return parts.join("; ") || "wording differs"
+}
+
+function reconcileField(
+  field: "headline" | "message",
+  expectedRaw: string | undefined,
+  extractedRaw: string | undefined,
+  modelStatus: TextFidelityStatus | undefined,
+  leadingPhrase?: string
+): FieldWork {
+  const expected = (expectedRaw || "").trim()
+  const base = { field, expected, read: (extractedRaw || "").trim() }
+  if (!expected) {
+    return { ...base, severity: "none", status: "not_checked", confirmed: false, diff: null }
+  }
+  let extracted = base.read
+  if (extracted && leadingPhrase) {
+    // The reader sometimes folds the headline into the message block.
+    const lead = fidelityTokens(leadingPhrase)
+    const ex = fidelityTokens(extracted)
+    const own = fidelityTokens(expected)
+    const ownStartsWithLead = lead.length > 0 && own.slice(0, lead.length).join(" ") === lead.join(" ")
+    if (
+      lead.length > 0 &&
+      !ownStartsWithLead &&
+      ex.length > lead.length &&
+      ex.slice(0, lead.length).join(" ") === lead.join(" ")
+    ) {
+      extracted = ex.slice(lead.length).join(" ")
+    }
+  }
+  const modelBad =
+    modelStatus === "mismatch" || modelStatus === "missing" || modelStatus === "unreadable"
+
+  if (!extracted) {
+    if (modelBad) {
+      return { ...base, severity: "material", status: "mismatch", confirmed: true, diff: null }
+    }
+    return { ...base, severity: "none", status: "uncertain", confirmed: false, diff: null }
+  }
+
+  const diff = diffApprovedText(expected, extracted)
+  if (diff.severity === "none") {
+    return { ...base, severity: "none", status: "match", confirmed: false, diff }
+  }
+  if (diff.severity === "minor") {
+    return { ...base, severity: "minor", status: "minor_diff", confirmed: false, diff }
+  }
+  const confirmed = diff.severity === "material" || modelBad
+  return { ...base, severity: diff.severity, status: "mismatch", confirmed, diff }
+}
+
+function fieldDefect(f: FieldWork): InspectionDefect | null {
+  if (f.status !== "mismatch") return null
+  const label = f.field === "headline" ? "headline" : "on-graphic message"
+  const detail = f.diff ? describeDiff(f.diff) : "text is missing or unreadable"
+  const severity = f.severity === "material" ? "critical" : "major"
+  return {
+    category: "text_fidelity",
+    severity,
+    description: `The ${label} on the graphic does not match the approved text (${detail}).`,
+    observation: `Approved: "${f.expected}" | Read on graphic: "${f.read || "(nothing readable)"}"`,
+    suggestedCorrection: `Render the approved ${label} exactly as written, with no other wording: "${f.expected}"`,
+    // The diff is deterministic given the read-back: always actionable for auto-revise.
+    confidence: "high",
+    location: f.field,
+    source: "programmatic_text_diff",
+  }
+}
+
+export function reconcileTextFidelity(
+  raw: GraphicQaResult,
+  approved: ApprovedCopy
+): {
+  textFidelity: InspectionTextFidelity | null
+  rawAdjusted: GraphicQaResult
+  defects: InspectionDefect[]
+  notes: string[]
+} {
+  const headline = reconcileField(
+    "headline",
+    approved.headline,
+    raw.extracted_headline,
+    raw.headline_text_status as TextFidelityStatus
+  )
+  const message = reconcileField(
+    "message",
+    approved.message,
+    raw.extracted_message,
+    raw.message_text_status as TextFidelityStatus,
+    approved.headline
+  )
+  const checked = [headline, message].filter((f) => f.status !== "not_checked")
+  if (checked.length === 0) {
+    return { textFidelity: null, rawAdjusted: raw, defects: [], notes: [] }
+  }
+
+  const rank = TEXT_DIFF_RANK
+  const worst = checked.reduce<TextFieldVerdict["severity"]>(
+    (w, f) => (rank[f.severity] > rank[w] ? f.severity : w),
+    "none"
+  )
+  const unverified = checked.some((f) => f.status === "uncertain")
+  const materiallyWrong = checked.some(
+    (f) => f.status === "mismatch" && f.confirmed && (f.severity === "moderate" || f.severity === "material")
+  )
+  const strip = (f: FieldWork): TextFieldVerdict => ({
+    field: f.field,
+    severity: f.severity,
+    status: f.status,
+    confirmed: f.confirmed,
+    expected: f.expected,
+    read: f.read,
+  })
+  const textFidelity: InspectionTextFidelity = {
+    headline: strip(headline),
+    message: strip(message),
+    worst,
+    unverified,
+    materiallyWrong,
+  }
+
+  const notes: string[] = []
+  for (const f of checked) {
+    if (f.status === "minor_diff" && f.diff) {
+      notes.push(
+        `Minor wording difference in the ${f.field} (${describeDiff(f.diff)}) — verify before posting.`
+      )
+    }
+  }
+
+  const realMismatch = checked.some((f) => f.status === "mismatch")
+  const defects: InspectionDefect[] = []
+  for (const f of checked) {
+    const d = fieldDefect(f)
+    if (d) defects.push(d)
+  }
+
+  // Reconcile the model's own text complaints against the programmatic result.
+  const textOk = !realMismatch && !unverified
+  const allExact = textOk && checked.every((f) => f.status === "match")
+  let overridden = false
+  const modelDefects: InspectionDefect[] = []
+  const rawDefects: InspectionDefect[] =
     raw.defects?.length > 0
       ? raw.defects.map((d) => ({
           category: d.category,
@@ -192,14 +371,127 @@ export function toInspection(raw: GraphicQaResult, model: string): GraphicInspec
           confidence: d.confidence,
           observation: d.evidence,
         }))
-      : (raw.issues || [])
-          .filter((issue) => !/matches approved|supports the safety|not overcrowded/i.test(issue))
-          .map((issue) => ({
-            category: "other" as const,
-            severity: "major" as const,
-            description: issue,
-            confidence: "medium" as const,
+      : []
+  for (const d of rawDefects) {
+    if (d.category !== "text_fidelity" || realMismatch) {
+      modelDefects.push(d)
+      continue
+    }
+    if (isFormattingOnlyTextComplaint(d.description)) {
+      overridden = true // layout/format nit — not a defect
+      continue
+    }
+    if (allExact && !READABILITY_RE.test(d.description) && (d.severity === "critical" || d.severity === "major")) {
+      // The read-back equals the approved copy; the model's complaint contradicts its own extraction.
+      overridden = true
+      notes.push(`QA flagged a text concern that the read-back did not confirm: ${d.description}`)
+      continue
+    }
+    modelDefects.push(d)
+  }
+
+  const wasNonMatchRaw =
+    raw.headline_text_status !== "match" || raw.message_text_status !== "match"
+  if (textOk && wasNonMatchRaw && checked.every((f) => f.status === "match" || f.status === "minor_diff")) {
+    overridden = true
+  }
+
+  const mapStatus = (f: FieldWork, original: TextFidelityStatus): TextFidelityStatus => {
+    if (f.status === "not_checked") return original
+    if (f.status === "match" || f.status === "minor_diff") return "match"
+    if (f.status === "uncertain") return "uncertain"
+    return "mismatch"
+  }
+
+  if (rawDefects.length === 0) {
+    // No structured defects: issues[] become major "other" defects. Drop format-only text complaints.
+    for (const issue of raw.issues || []) {
+      if (/matches approved|supports the safety|not overcrowded/i.test(issue)) continue
+      if (textOk && isFormattingOnlyTextComplaint(issue)) {
+        overridden = true
+        continue
+      }
+      modelDefects.push({
+        category: "other",
+        severity: "major",
+        description: issue,
+        confidence: "medium",
+      })
+    }
+  }
+
+  const remaining = [...modelDefects, ...defects]
+  const blocking = remaining.some((d) => d.severity === "critical" || d.severity === "major")
+  let rawAdjusted: GraphicQaResult = {
+    ...raw,
+    headline_text_status: mapStatus(headline, raw.headline_text_status),
+    message_text_status: mapStatus(message, raw.message_text_status),
+    defects: [],
+  }
+  if (
+    overridden &&
+    textOk &&
+    !blocking &&
+    !raw.accidental_logo &&
+    raw.outcome !== "inspection_unavailable"
+  ) {
+    // The only thing holding this graphic back was a text nit the programmatic diff disproved.
+    const anyNotes =
+      remaining.length > 0 ||
+      notes.length > 0 ||
+      Boolean(raw.notes?.length) ||
+      Boolean(raw.creative_notes?.length)
+    rawAdjusted = {
+      ...rawAdjusted,
+      pass: true,
+      outcome: anyNotes ? "passed_with_notes" : "passed",
+      issues: [],
+    }
+  }
+
+  return { textFidelity, rawAdjusted, defects: remaining, notes }
+}
+
+export function toInspection(
+  rawIn: GraphicQaResult,
+  model: string,
+  approved?: ApprovedCopy
+): GraphicInspection {
+  let raw = rawIn
+  let fidelity: InspectionTextFidelity | undefined
+  let fidelityNotes: string[] = []
+  let preDefects: InspectionDefect[] | null = null
+  if (approved && (approved.headline?.trim() || approved.message?.trim())) {
+    const rec = reconcileTextFidelity(rawIn, approved)
+    if (rec.textFidelity) {
+      fidelity = rec.textFidelity
+      fidelityNotes = rec.notes
+      raw = rec.rawAdjusted
+      preDefects = rec.defects
+    }
+  }
+
+  let defects: InspectionDefect[] =
+    preDefects !== null
+      ? preDefects
+      : raw.defects?.length > 0
+        ? raw.defects.map((d) => ({
+            category: d.category,
+            severity: d.severity,
+            description: d.description,
+            location: d.location,
+            suggestedCorrection: d.suggestedCorrection,
+            confidence: d.confidence,
+            observation: d.evidence,
           }))
+        : (raw.issues || [])
+            .filter((issue) => !/matches approved|supports the safety|not overcrowded/i.test(issue))
+            .map((issue) => ({
+              category: "other" as const,
+              severity: "major" as const,
+              description: issue,
+              confidence: "medium" as const,
+            }))
 
   defects = demoteUnsupportedCriticals(defects)
 
@@ -224,6 +516,8 @@ export function toInspection(raw: GraphicQaResult, model: string): GraphicInspec
     outcome = "correction_required"
   }
 
+  if (outcome === "passed" && fidelityNotes.length > 0) outcome = "passed_with_notes"
+
   const pass = outcome === "passed" || outcome === "passed_with_notes"
 
   return {
@@ -232,9 +526,10 @@ export function toInspection(raw: GraphicQaResult, model: string): GraphicInspec
     accidentalLogo: Boolean(raw.accidental_logo),
     defects,
     issues: defects.map((d) => d.description),
-    notes: [...(raw.notes || []), ...(raw.creative_notes || [])],
+    notes: [...(raw.notes || []), ...(raw.creative_notes || []), ...fidelityNotes],
     model,
     inspectedAt: new Date().toISOString(),
+    ...(fidelity ? { textFidelity: fidelity } : {}),
   }
 }
 

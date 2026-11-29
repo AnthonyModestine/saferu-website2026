@@ -5,6 +5,7 @@
 
 import { UNIVERSAL_POLICY } from "./pio-prompts"
 import { resolveTipLineAnonymity } from "./pio-claim-grounding"
+import { isValidIanaTimeZone } from "./press-release-dates"
 
 export interface PressReleasePayload {
   agencyName: string
@@ -14,6 +15,8 @@ export interface PressReleasePayload {
   incidentSummary?: string
   incidentDate?: string
   releaseDate?: string
+  /** Optional agency IANA time zone (e.g. "America/Chicago") used to resolve the release date. */
+  timeZone?: string
   incidentTime?: string
   location?: string
   investigationOngoing: boolean
@@ -165,8 +168,49 @@ function buildFootageSubmissionMethods(p: PressReleasePayload): string[] {
   }
   if (detective) methods.push(`Detective contact: ${detective}`)
   if (online) methods.push(`Online tips: ${online}`)
-  if (media) methods.push(`Media contact: ${media}`)
+  // The media (PIO) line is for reporters. Only offer it as a public submission route when the
+  // agency supplied no tip line, detective contact, or online tip form.
+  if (media && !tip && !detective && !online) methods.push(`Media contact: ${media}`)
   return methods
+}
+
+const PHONE_IN_TEXT_RE = /(?:\+?1[-.\s]?)?\(?\b\d{3}\)?[-.\s]\d{3}[-.\s]\d{4}\b/g
+const LOCAL_PHONE_IN_TEXT_RE = /(?<![\d-])\d{3}-\d{4}(?![\d-])/g
+const TIP_CONTEXT_RE =
+  /\b(?:call|contact|text|phone|dial|reach|tips?|tip line|detectives?|information line|hotline)\b/i
+
+function digitsOnly(value: string): string {
+  const d = value.replace(/\D/g, "")
+  return d.length === 11 && d.startsWith("1") ? d.slice(1) : d
+}
+
+/**
+ * Agencies often type the tip number into the incident notes ("Detectives ask anyone with video
+ * to call 909-555-0199") without filling the tip-line field. Recover it — but never treat the
+ * media contact's own number as the tip line.
+ */
+export function inferTipLineFromSummary(
+  summary: string | null | undefined,
+  mediaPhones: Array<string | null | undefined>
+): string | null {
+  const text = String(summary || "")
+  if (!text) return null
+  const media = new Set(mediaPhones.map((p) => digitsOnly(String(p || ""))).filter(Boolean))
+  for (const match of text.matchAll(PHONE_IN_TEXT_RE)) {
+    const phone = match[0].trim()
+    if (media.has(digitsOnly(phone))) continue
+    const before = text.slice(Math.max(0, (match.index ?? 0) - 60), match.index ?? 0)
+    if (TIP_CONTEXT_RE.test(before)) return phone
+  }
+  // Local 7-digit numbers with no area code ("tip line 555-0199") — common in rough notes.
+  const mediaLocal = new Set([...media].map((d) => d.slice(-7)))
+  for (const match of text.matchAll(LOCAL_PHONE_IN_TEXT_RE)) {
+    const phone = match[0].trim()
+    if (mediaLocal.has(digitsOnly(phone))) continue
+    const before = text.slice(Math.max(0, (match.index ?? 0) - 30), match.index ?? 0)
+    if (TIP_CONTEXT_RE.test(before)) return phone
+  }
+  return null
 }
 
 export function buildCall1Facts(p: PressReleasePayload): Call1Facts {
@@ -270,7 +314,7 @@ export function normalizePressReleasePayload(raw: Record<string, unknown>): Pres
   const people = pick(raw.persons, valueAt(facts, "persons"), nestedSuspects, nestedVictims)
   const arrests = pick(raw.arrests, valueAt(facts, "arrests"))
 
-  return {
+  const normalized: PressReleasePayload = {
     agencyName: text(pick(raw.agencyName, valueAt(agency, "name"), valueAt(agency, "agency_name")), 100),
     city: text(pick(raw.city, valueAt(release, "city")), 100),
     state: text(pick(raw.state, valueAt(release, "state")), 50),
@@ -278,6 +322,10 @@ export function normalizePressReleasePayload(raw: Record<string, unknown>): Pres
     incidentSummary: text(pick(raw.incidentSummary, valueAt(facts, "incidentSummary"), valueAt(facts, "incident_summary")), 4500),
     incidentDate: text(pick(raw.incidentDate, valueAt(facts, "incidentDate"), valueAt(facts, "incident_date")), 20),
     releaseDate: text(pick(raw.releaseDate, valueAt(release, "date"), valueAt(release, "release_date")), 20),
+    timeZone: (() => {
+      const tz = text(pick(raw.timeZone, valueAt(agency, "timeZone"), valueAt(agency, "timezone")), 60)
+      return isValidIanaTimeZone(tz) ? tz : undefined
+    })(),
     incidentTime: text(pick(raw.incidentTime, valueAt(facts, "incidentTime"), valueAt(facts, "incident_time")), 20),
     location: text(pick(raw.location, valueAt(facts, "generalLocation"), valueAt(facts, "general_location")), 300),
     investigationOngoing: Boolean(pick(raw.investigationOngoing, valueAt(facts, "investigationOngoing"), valueAt(facts, "investigation_ongoing"))),
@@ -347,6 +395,14 @@ export function normalizePressReleasePayload(raw: Record<string, unknown>): Pres
     policy: policy && typeof policy === "object" ? policy as Record<string, unknown> : undefined,
     facts: facts && typeof facts === "object" ? facts as Record<string, unknown> : undefined,
   }
+  if (!normalized.tipLine?.trim() && !normalized.detectiveContact?.trim()) {
+    const inferred = inferTipLineFromSummary(normalized.incidentSummary, [
+      normalized.contactPhone,
+      normalized.contactPhone2,
+    ])
+    if (inferred) normalized.tipLine = inferred
+  }
+  return normalized
 }
 
 export function buildNormalizedPackage(

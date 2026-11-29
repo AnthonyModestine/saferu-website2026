@@ -1,0 +1,46 @@
+{
+  "cases": [
+    {
+      "id": "sensitive-incomplete",
+      "label": "Sensitive police incident with incomplete information",
+      "agencyName": "Riverside Police Department",
+      "city": "Riverside",
+      "state": "CA",
+      "incidentType": "investigation",
+      "incidentSummary": "Police are investigating an incident downtown involving a juvenile. Identifying details about the juvenile are not being released. A description of any suspects has not been confirmed. The investigation is ongoing.",
+      "investigationOngoing": true,
+      "protectedVictim": true,
+      "tipLine": "909-555-0199"
+    },
+    {
+      "id": "road-closure",
+      "label": "Routine road closure",
+      "agencyName": "Riverside Police Department",
+      "city": "Riverside",
+      "state": "CA",
+      "incidentType": "road_closure",
+      "incidentSummary": "Oak Avenue is closed between 1st Street and 4th Street until Friday at 5 p.m. for a water main repair. Drivers should use Maple Street as a detour. Expect delays during the morning commute.",
+      "investigationOngoing": false
+    },
+    {
+      "id": "community-event",
+      "label": "Community event announcement",
+      "agencyName": "Riverside Police Department",
+      "city": "Riverside",
+      "state": "CA",
+      "incidentType": "community_event",
+      "incidentSummary": "National Night Out will be held at Memorial Park on Saturday from 5 to 8 p.m. The event is free for residents. Bring lawn chairs. Food trucks and kids activities will be available.",
+      "investigationOngoing": false
+    },
+    {
+      "id": "fire-advisory",
+      "label": "Fire department safety advisory",
+      "agencyName": "Riverside Fire Department",
+      "city": "Riverside",
+      "state": "CA",
+      "incidentType": "safety_advisory",
+      "incidentSummary": "With dry conditions expected this week, Riverside Fire asks residents to clear dry brush at least 30 feet from structures where local rules allow, never leave outdoor cooking unattended, and call 911 immediately if they see a wildfire.",
+      "investigationOngoing": false
+    }
+  ]
+}
