@@ -22,6 +22,7 @@ describe("email verification tokens", () => {
     delete process.env.DATABASE_URL
     delete process.env.POSTGRES_URL_NON_POOLING
     delete process.env.NEON_DATABASE_URL
+    delete process.env.SAFERU_DATABASE_URL
   })
 
   after(() => {

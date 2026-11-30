@@ -10,6 +10,7 @@ describe("token ledger + accounting", () => {
     delete process.env.POSTGRES_URL_NON_POOLING
     delete process.env.POSTGRES_PRISMA_URL
     delete process.env.NEON_DATABASE_URL
+    delete process.env.SAFERU_DATABASE_URL
   })
 
   it("records reserve, settle refund delta, and rejects duplicate settle", async () => {

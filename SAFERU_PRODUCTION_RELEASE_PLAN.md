@@ -22,6 +22,17 @@ Status: **PLAN ONLY. Nothing here has been run against Production.** Commercial 
 
 **Owner follow-ups (monitoring):** In [Neon Console → Billing](https://console.neon.tech) set spending notifications; on project Overview record compute / storage / network transfer for the current period. Vercel `integration-resource create-threshold` is **not** supported for this Neon resource (not prepayment-based).
 
+## 0B. Database credential incident and permanent safeguard (2026-11-29)
+
+**Root cause:** after the Production Neon password was rotated, the Neon Marketplace integration re-injected the stale (pre-rotation) credentials into the standard `POSTGRES_URL` / `POSTGRES_*` / `DATABASE_URL` variables, overriding the corrected values. Production then failed to authenticate to the database.
+
+**Permanent safeguard:** `lib/db.ts` (the only place a connection is created: `getSql()`; `getConfiguredDatabaseEnvVar()` reports the same choice) now prefers `SAFERU_DATABASE_URL`, a variable the integration does not own. If it is unset, the previous order applies unchanged, so Preview and local behave exactly as before.
+
+**Rules:**
+1. Before every Production deploy, confirm `SAFERU_DATABASE_URL` is set on the Production scope and resolves to hostHash `d9e5e04eb3dd` (names and hashes only; never print the URL). It is set on Production as of 2026-11-29.
+2. Do not set it on Preview. Preview stays on the Preview Neon database (hostHash `884539a08487`) through its existing `POSTGRES_URL`/`DATABASE_URL`.
+3. Long-term: whenever a Neon password is rotated, also resync the integration's credentials (and update `SAFERU_DATABASE_URL`) so the standard variables are not left stale. Do not disconnect the integration.
+
 ## 0. Rules for the release
 
 1. Deploy **a commit**, never a working tree. Push the RC commit (and any docs-only commit after it) to GitHub first so the deployment carries real git metadata.
@@ -48,7 +59,7 @@ Status: **PLAN ONLY. Nothing here has been run against Production.** Commercial 
 | P-11 | Tell shared-computer agencies (optional) that history now lives per member in the browser: **old, pre-release history stored under the unscoped key is no longer shown automatically**; the member sees an import or discard prompt (`legacy-local-data-notice`) | owner | [ ] |
 | **Login security (new)** | | | |
 | P-12 | **DB role can create tables.** The Production database role behind `POSTGRES_URL` must be allowed `CREATE TABLE` / `CREATE INDEX` / `ALTER TABLE ADD COLUMN` (the app already does this for `pio_token_ledger`, `stripe_processed_events`, etc., so it is normally true). Lockout **fails closed**: if `login_attempt_state` cannot be created or written, wrong-password attempts and the post-login counter reset return a generic 500 instead of a 401/session. Verify by running the section 3 DDL once as the app role on the backup branch (section 2A step 6) | owner | [ ] |
-| P-13 | `POSTGRES_URL`/`DATABASE_URL` is set on **Production**. With no database on Vercel Preview/Production the lockout module throws on purpose; it never falls back to in-memory there. (Local dev and unit tests use the in-memory fallback.) | owner | [ ] |
+| P-13 | `SAFERU_DATABASE_URL` (preferred, section 0B) and `POSTGRES_URL`/`DATABASE_URL` are set on **Production**. With no database on Vercel Preview/Production the lockout module throws on purpose; it never falls back to in-memory there. (Local dev and unit tests use the in-memory fallback.) | owner | [ ] |
 | P-14 | **Support runbook** for "I am locked out": the lock is 15 minutes, fixed, never extended; members can simply wait. If support must clear it sooner, use the owner-approved SQL in section 7.2. Support must **not** tell a locked-out person whether an account exists (the lock message is identical for unknown emails) | owner | [ ] |
 | P-15 | **Lockout-DoS trade-off (kept 3 attempts / 15 min fixed):** anyone who knows an email can block *password* sign-in for 15 minutes. **In this RC:** per-IP limiter (15/15 min member, 10/15 min admin); attempts during lock do not extend the window; forgot-password/reset remains available; existing sessions and Stripe access unaffected; security events recorded for monitoring (section 6.1). **Recommended follow-ups (not blocking):** CAPTCHA after 2 failures or on lock; edge bot protection (e.g. Vercel Attack Challenge / WAF); alert on >10 `lockout_started`/hour or one IP locking ≥3 accounts; optional admin unlock tooling. Owner accepts P-15 for this release | owner | [ ] |
 | P-17 | **Entitlement:** paid Press Center requires a *qualifying* SaferU subscription (`pio-tool-monthly` / `pio-tool-annual` metadata, or $99/mo / $999/yr amount match) — not any Stripe sub. Legacy $30 and unrelated plans do not unlock access | agent | [x] |
@@ -60,7 +71,8 @@ Must exist and be correct (Production scope, not Preview):
 
 | Variable | Requirement |
 |---|---|
-| `POSTGRES_URL` / `DATABASE_URL` | Production Neon only (hostHash `d9e5e04eb3dd`). Required by login lockout (fail closed without it) |
+| `SAFERU_DATABASE_URL` | **Preferred by `lib/db.ts` when set.** Production Neon only (hostHash `d9e5e04eb3dd`). Owned by us, not by the Neon Marketplace integration. **Must be set before every Production deploy** (section 0B). Not needed on Preview/local |
+| `POSTGRES_URL` / `DATABASE_URL` | Fallbacks (order: `POSTGRES_URL` → `POSTGRES_URL_NON_POOLING` → `DATABASE_URL` → `NEON_DATABASE_URL`). Managed by the Neon integration, so they can be stale. Preview keeps using these (hostHash `884539a08487`). Required by login lockout (fail closed without a database URL) |
 | `STRIPE_SECRET_KEY` | `sk_live_...`. `lib/stripe-mode.ts` refuses to mix modes |
 | `NEXT_PUBLIC_STRIPE_PUBLISHABLE_KEY` | `pk_live_...` (**observed live** in saferu.com public JS on 2026-11-29; no `pk_test_`, `sk_` or `whsec_` in the 30 chunks scanned) |
 | `STRIPE_WEBHOOK_SECRET` | Signing secret of the **active** Production live webhook: `https://saferu-backend.vercel.app/api/webhooks/stripe` (not the disabled saferu.com endpoint) |

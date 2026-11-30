@@ -25,7 +25,7 @@ import {
 
 const ROOT = path.resolve(path.dirname(fileURLToPath(import.meta.url)), "..")
 const T0 = 1_800_000_000_000
-const DB_ENV_KEYS = ["POSTGRES_URL", "DATABASE_URL", "POSTGRES_URL_NON_POOLING", "NEON_DATABASE_URL"] as const
+const DB_ENV_KEYS = ["SAFERU_DATABASE_URL", "POSTGRES_URL", "DATABASE_URL", "POSTGRES_URL_NON_POOLING", "NEON_DATABASE_URL"] as const
 
 function snapshotEnv() {
   const saved: Record<string, string | undefined> = { VERCEL_ENV: process.env.VERCEL_ENV }

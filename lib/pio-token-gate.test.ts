@@ -10,6 +10,7 @@ describe("token gate shortfall responses", () => {
     delete process.env.POSTGRES_URL_NON_POOLING
     delete process.env.POSTGRES_PRISMA_URL
     delete process.env.NEON_DATABASE_URL
+    delete process.env.SAFERU_DATABASE_URL
   })
 
   it("returns INSUFFICIENT_TOKENS (403) when 0 < remaining < estimate", async () => {

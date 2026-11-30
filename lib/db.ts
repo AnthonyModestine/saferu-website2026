@@ -11,6 +11,7 @@ export function isDatabaseConfigured(): boolean {
 
 /** Which env var supplies the database URL (safe to expose in admin UI). */
 export function getConfiguredDatabaseEnvVar(): string | null {
+  if (process.env.SAFERU_DATABASE_URL) return "SAFERU_DATABASE_URL"
   if (process.env.POSTGRES_URL) return "POSTGRES_URL"
   if (process.env.POSTGRES_URL_NON_POOLING) return "POSTGRES_URL_NON_POOLING"
   if (process.env.DATABASE_URL) return "DATABASE_URL"
@@ -18,12 +19,20 @@ export function getConfiguredDatabaseEnvVar(): string | null {
   return null
 }
 
+/**
+ * SAFERU_DATABASE_URL is preferred when set. It is owned by us, not by the Neon
+ * Marketplace integration, which re-injects stale credentials into the standard
+ * POSTGRES_* / DATABASE_* names after a password rotation. Set it on Production;
+ * Preview/local fall through to the standard names.
+ */
 function getDatabaseUrl(): string | undefined {
   return (
-    process.env.POSTGRES_URL ??
-    process.env.POSTGRES_URL_NON_POOLING ??
-    process.env.DATABASE_URL ??
-    process.env.NEON_DATABASE_URL
+    process.env.SAFERU_DATABASE_URL ||
+    process.env.POSTGRES_URL ||
+    process.env.POSTGRES_URL_NON_POOLING ||
+    process.env.DATABASE_URL ||
+    process.env.NEON_DATABASE_URL ||
+    undefined
   )
 }
 
@@ -52,7 +61,7 @@ export async function getDatabaseStorageMeta(): Promise<DatabaseStorageMeta> {
 export function getSql(): NeonQueryFunction<false, false> {
   const url = getDatabaseUrl()
   if (!url) {
-    throw new Error("Database is not configured. Set POSTGRES_URL or DATABASE_URL.")
+    throw new Error("Database is not configured. Set SAFERU_DATABASE_URL, POSTGRES_URL or DATABASE_URL.")
   }
   if (!sql) {
     sql = neon(url)
