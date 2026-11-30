@@ -22,11 +22,16 @@ export async function POST(request: Request) {
         { status: 400 }
       )
     }
+    // Preview-only test header — never honored in Production.
+    const forceProviderFailure =
+      process.env.VERCEL_ENV === "preview" &&
+      request.headers.get("x-saferu-campaign-test-force-fail") === "1"
     const batch = await retryCampaignPost({
       batchId,
       campaignId,
       postId,
       revisionInstructions,
+      forceProviderFailure,
     })
     return NextResponse.json({ ok: true, batch })
   } catch (err) {

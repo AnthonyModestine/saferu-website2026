@@ -1,3 +1,4 @@
+import { buildCampaignDateContext } from "@/lib/weekly-campaigns/date-context"
 import type {
   CampaignCreativeBrief,
   CampaignLogoPlacement,
@@ -13,12 +14,43 @@ const DEFAULT_AVOID = [
   "generic siren/tape filler that does not teach the lesson",
 ]
 
+/**
+ * Campaign-only third-party brand avoid list (prompt helpers).
+ * SaferU logo is composited programmatically later — never invent competitor marks.
+ */
+export const CAMPAIGN_THIRD_PARTY_BRAND_AVOID = [
+  "recognizable commercial logos or wordmarks (Amazon, UPS, FedEx, USPS, Walmart, Target, etc.)",
+  "brand names printed on packages, boxes, bags, vehicles, uniforms, or clothing",
+  "courier / retailer / shipping company marks or AI-invented brand badges that look commercial",
+  "any third-party trademark, seal, or product packaging branding",
+]
+
+export function mergeCampaignAvoidList(existing?: string[]): string[] {
+  const merged = [...DEFAULT_AVOID, ...CAMPAIGN_THIRD_PARTY_BRAND_AVOID]
+  for (const item of existing || []) {
+    const trimmed = String(item || "").trim()
+    if (!trimmed) continue
+    if (!merged.some((m) => m.toLowerCase() === trimmed.toLowerCase())) {
+      merged.push(trimmed)
+    }
+  }
+  return merged
+}
+
 export function defaultCreativeBrief(opts: {
   theme: CampaignTheme
   title: string
   whyThisWeek: string
   summary?: string
+  weekLabel?: string | null
+  createdAt?: string | null
+  now?: Date
 }): CampaignCreativeBrief {
+  const dateCtx = buildCampaignDateContext({
+    weekLabel: opts.weekLabel,
+    createdAt: opts.createdAt,
+    now: opts.now,
+  })
   const holidayish =
     opts.theme === "holiday" || opts.theme === "seasonal"
       ? opts.whyThisWeek
@@ -26,9 +58,12 @@ export function defaultCreativeBrief(opts: {
         ? `Seasonal weather relevance: ${opts.whyThisWeek}`
         : ""
 
+  const seasonalBase = holidayish || opts.whyThisWeek
+  const holidaySeasonalContext = `${seasonalBase}. Publication window: ${dateCtx.publicationWindowLabel}. Upcoming New Year's for this campaign: ${dateCtx.upcomingNewYearsYear} (omit year numerals on graphics unless clearly useful).`
+
   return {
     theme: opts.theme,
-    holidaySeasonalContext: holidayish || opts.whyThisWeek,
+    holidaySeasonalContext,
     visualIdentity: `Cohesive SaferU educational campaign: ${opts.title}`,
     palette:
       opts.theme === "holiday"
@@ -52,20 +87,27 @@ export function defaultCreativeBrief(opts: {
       "one clear teaching visual",
       "concise on-graphic copy",
     ],
-    avoid: [...DEFAULT_AVOID],
+    avoid: mergeCampaignAvoidList(),
     brandingRequirements:
-      "Leave chosen bottom corner clear of text/critical subjects for programmatic SaferU logo composite. Do not draw any logo, badge, or seal.",
+      "Leave chosen bottom corner clear of text/critical subjects for programmatic SaferU logo composite. Do not draw any logo, badge, or seal. SaferU logo is the ONLY intentional branding unless an editor explicitly requests otherwise.",
   }
 }
 
 export function normalizeCampaignCreativeBrief(
-  campaign: Pick<WeeklyCampaign, "theme" | "title" | "whyThisWeek" | "summary" | "creativeBrief">
+  campaign: Pick<
+    WeeklyCampaign,
+    "theme" | "title" | "whyThisWeek" | "summary" | "creativeBrief"
+  > & { weekLabel?: string | null; createdAt?: string | null },
+  opts?: { now?: Date }
 ): CampaignCreativeBrief {
   const base = defaultCreativeBrief({
     theme: campaign.theme,
     title: campaign.title,
     whyThisWeek: campaign.whyThisWeek,
     summary: campaign.summary,
+    weekLabel: campaign.weekLabel,
+    createdAt: campaign.createdAt,
+    now: opts?.now,
   })
   const brief = campaign.creativeBrief
   if (!brief) return base
@@ -81,7 +123,9 @@ export function normalizeCampaignCreativeBrief(
     typography: brief.typography?.trim() || base.typography,
     tone: brief.tone?.trim() || base.tone,
     include: Array.isArray(brief.include) && brief.include.length ? brief.include : base.include,
-    avoid: Array.isArray(brief.avoid) && brief.avoid.length ? brief.avoid : base.avoid,
+    avoid: mergeCampaignAvoidList(
+      Array.isArray(brief.avoid) && brief.avoid.length ? brief.avoid : base.avoid
+    ),
     brandingRequirements: brief.brandingRequirements?.trim() || base.brandingRequirements,
   }
 }
@@ -95,16 +139,25 @@ export function buildCampaignVisualNotes(opts: {
   whyThisWeek: string
   logoPlacement: CampaignLogoPlacement
   revisionInstructions?: string
+  weekLabel?: string | null
+  createdAt?: string | null
+  now?: Date
 }): string {
   const corner =
     opts.logoPlacement === "bottom-left" ? "BOTTOM-LEFT" : "BOTTOM-RIGHT"
   const motifs = opts.brief.motifs.filter(Boolean).slice(0, 6).join("; ")
   const include = opts.brief.include.filter(Boolean).slice(0, 6).join("; ")
-  const avoid = opts.brief.avoid.filter(Boolean).slice(0, 8).join("; ")
+  const avoid = mergeCampaignAvoidList(opts.brief.avoid).filter(Boolean).slice(0, 12).join("; ")
+  const dateCtx = buildCampaignDateContext({
+    weekLabel: opts.weekLabel,
+    createdAt: opts.createdAt,
+    now: opts.now,
+  })
 
   const parts = [
     `CAMPAIGN CREATIVE BRIEF for "${opts.campaignTitle}"`,
     `Why this week: ${opts.whyThisWeek}`,
+    dateCtx.promptBlock,
     `Holiday/seasonal context: ${opts.brief.holidaySeasonalContext}`,
     `Visual identity: ${opts.brief.visualIdentity}`,
     `Palette: ${opts.brief.palette}`,
@@ -115,7 +168,7 @@ export function buildCampaignVisualNotes(opts: {
     `Tone: ${opts.brief.tone}`,
     include ? `Include: ${include}` : "",
     avoid ? `Avoid: ${avoid}` : "",
-    `BRANDING: Leave the ${corner} corner clear of text and critical subjects (~18% width zone). SaferU logo is composited AFTER generation — do NOT draw any logo, badge, seal, or wordmark.`,
+    `BRANDING: Leave the ${corner} corner clear of text and critical subjects (~18% width zone). SaferU logo is composited AFTER generation — do NOT draw any logo, badge, seal, or wordmark. No third-party commercial branding.`,
     opts.revisionInstructions?.trim()
       ? `REVISION INSTRUCTIONS: ${opts.revisionInstructions.trim()}`
       : "",

@@ -44,6 +44,8 @@ export async function renderWeeklyCampaignPost(opts: {
   logoPlacement?: CampaignLogoPlacement
   /** When set, abort if the post's renderToken no longer matches (stale). */
   expectedRenderToken?: string
+  /** Preview-only simulated provider failure for recovery validation. */
+  forceProviderFailure?: boolean
 }): Promise<WeeklyCampaignBatch> {
   const batch = await getWeeklyCampaignBatch(opts.batchId)
   if (!batch) throw new Error("Campaign batch not found")
@@ -87,6 +89,9 @@ export async function renderWeeklyCampaignPost(opts: {
       post,
       logoPlacement: post.logoPlacement,
       revisionInstructions: post.revisionInstructions,
+      weekLabel: batch.weekLabel,
+      createdAt: batch.createdAt,
+      forceProviderFailure: opts.forceProviderFailure,
     })
 
     // Re-load to detect concurrent updates / stale token
@@ -211,11 +216,13 @@ export async function retryCampaignPost(opts: {
   campaignId: string
   postId: string
   revisionInstructions?: string
+  forceProviderFailure?: boolean
 }): Promise<WeeklyCampaignBatch> {
   return renderWeeklyCampaignPost({
     batchId: opts.batchId,
     campaignId: opts.campaignId,
     postId: opts.postId,
     revisionInstructions: opts.revisionInstructions,
+    forceProviderFailure: opts.forceProviderFailure,
   })
 }

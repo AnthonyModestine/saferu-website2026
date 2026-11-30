@@ -2,7 +2,9 @@ import assert from "node:assert/strict"
 import { describe, it } from "node:test"
 import {
   buildCampaignVisualNotes,
+  CAMPAIGN_THIRD_PARTY_BRAND_AVOID,
   defaultCreativeBrief,
+  mergeCampaignAvoidList,
   normalizeCampaignCreativeBrief,
   CONCISE_MESSAGING_TARGETS,
 } from "@/lib/weekly-campaigns/creative-brief"
@@ -13,10 +15,22 @@ describe("weekly-campaigns creative brief", () => {
       theme: "holiday",
       title: "Christmas Fire Safety",
       whyThisWeek: "Christmas week — tree lights and candles",
+      weekLabel: "Week of Dec 15, 2026",
+      now: new Date("2026-11-30T12:00:00-05:00"),
     })
     assert.match(brief.holidaySeasonalContext, /Christmas/i)
+    assert.match(brief.holidaySeasonalContext, /2027/)
+    assert.doesNotMatch(brief.holidaySeasonalContext, /\b2025\b/)
     assert.ok(brief.motifs.some((m) => /seasonal/i.test(m)))
     assert.match(brief.brandingRequirements, /logo/i)
+    assert.ok(brief.avoid.some((a) => /Amazon|UPS|FedEx/i.test(a)))
+  })
+
+  it("always merges third-party brand avoid rules", () => {
+    const merged = mergeCampaignAvoidList(["walls of text"])
+    for (const rule of CAMPAIGN_THIRD_PARTY_BRAND_AVOID) {
+      assert.ok(merged.includes(rule), `missing avoid rule: ${rule}`)
+    }
   })
 
   it("normalizes partial saved briefs without dropping required fields", () => {
@@ -51,6 +65,7 @@ describe("weekly-campaigns creative brief", () => {
       theme: "holiday",
       title: "Holiday Travel Safety",
       whyThisWeek: "Thanksgiving travel weekend",
+      weekLabel: "Week of Nov 30, 2026",
     })
     const notes = buildCampaignVisualNotes({
       brief,
@@ -58,12 +73,16 @@ describe("weekly-campaigns creative brief", () => {
       whyThisWeek: "Thanksgiving travel weekend",
       logoPlacement: "bottom-left",
       revisionInstructions: "More festive roadside cues",
+      weekLabel: "Week of Nov 30, 2026",
     })
     assert.match(notes, /CAMPAIGN CREATIVE BRIEF/)
     assert.match(notes, /Thanksgiving/i)
     assert.match(notes, /BOTTOM-LEFT/)
     assert.match(notes, /do NOT draw any logo/i)
     assert.match(notes, /More festive roadside cues/)
+    assert.match(notes, /2027/)
+    assert.match(notes, /Amazon|UPS|FedEx/i)
+    assert.match(notes, /No third-party commercial branding/i)
   })
 
   it("exposes concise messaging targets for planners", () => {

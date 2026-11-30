@@ -32,6 +32,25 @@ export type CampaignGraphicResult = {
   detail: string
 }
 
+/**
+ * Test-only failure injection. Honored only when NODE_ENV=test so Production
+ * and Preview production paths cannot accidentally trip it.
+ */
+let testForceFailRemaining = 0
+
+function inAutomatedTestRuntime(): boolean {
+  return process.env.NODE_ENV === "test" || Boolean(process.env.NODE_TEST)
+}
+
+export function __campaignGraphicForceFailForTests(count = 1): void {
+  if (!inAutomatedTestRuntime()) return
+  testForceFailRemaining = Math.max(0, count)
+}
+
+export function __campaignGraphicResetTestHooks(): void {
+  testForceFailRemaining = 0
+}
+
 async function loadSaferuLogoBuffer(): Promise<Buffer> {
   const publicDir = path.resolve(process.cwd(), "public")
   const filePath = path.resolve(publicDir, SAFERU_CAMPAIGN_LOGO_PATH.replace(/^\/+/, ""))
@@ -53,14 +72,47 @@ export async function generateCampaignSafetyGraphic(opts: {
   post: WeeklyCampaignPost
   logoPlacement?: CampaignLogoPlacement
   revisionInstructions?: string
+  /** Batch weekLabel / createdAt for holiday-year date context. */
+  weekLabel?: string | null
+  createdAt?: string | null
+  /**
+   * Preview-only: force a provider failure without calling the image API.
+   * Ignored unless VERCEL_ENV=preview.
+   */
+  forceProviderFailure?: boolean
 }): Promise<CampaignGraphicResult> {
+  if (inAutomatedTestRuntime() && testForceFailRemaining > 0) {
+    testForceFailRemaining -= 1
+    return {
+      ok: false,
+      reason: "simulated_provider_failure",
+      detail: "Simulated provider failure for campaign recovery tests",
+    }
+  }
+  // Preview / automated-test only — never Production.
+  if (
+    opts.forceProviderFailure &&
+    process.env.VERCEL_ENV !== "production" &&
+    (process.env.VERCEL_ENV === "preview" || inAutomatedTestRuntime())
+  ) {
+    return {
+      ok: false,
+      reason: "simulated_provider_failure",
+      detail: "Simulated provider failure for campaign recovery tests",
+    }
+  }
+
   const placement: CampaignLogoPlacement =
     opts.logoPlacement ||
     opts.post.logoPlacement ||
     opts.campaign.defaultLogoPlacement ||
     "bottom-right"
 
-  const brief = normalizeCampaignCreativeBrief(opts.campaign)
+  const brief = normalizeCampaignCreativeBrief({
+    ...opts.campaign,
+    weekLabel: opts.weekLabel,
+    createdAt: opts.createdAt,
+  })
   const visualNotes = buildCampaignVisualNotes({
     brief,
     campaignTitle: opts.campaign.title,
@@ -68,6 +120,8 @@ export async function generateCampaignSafetyGraphic(opts: {
     logoPlacement: placement,
     revisionInstructions:
       opts.revisionInstructions?.trim() || opts.post.revisionInstructions?.trim(),
+    weekLabel: opts.weekLabel,
+    createdAt: opts.createdAt,
   })
 
   // Skip AI logo path entirely — programmatic composite is mandatory for campaigns.

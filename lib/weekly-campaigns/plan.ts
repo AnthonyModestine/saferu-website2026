@@ -4,6 +4,7 @@ import { z } from "zod"
 import { researchModel } from "@/lib/graphic-studio/constants"
 import { defaultCreativeBrief } from "@/lib/weekly-campaigns/creative-brief"
 import { CONCISE_MESSAGING_TARGETS } from "@/lib/weekly-campaigns/creative-brief"
+import { buildCampaignDateContext } from "@/lib/weekly-campaigns/date-context"
 import { saveWeeklyCampaignBatch } from "@/lib/weekly-campaigns/store"
 import type {
   CampaignCreativeBrief,
@@ -109,7 +110,11 @@ function weekContext(): string {
     year: "numeric",
     timeZone: "America/New_York",
   })
-  return `Today is ${weekday}, ${day} (US Eastern). Current month: ${month}.`
+  const dateCtx = buildCampaignDateContext({ now })
+  return [
+    `Today is ${weekday}, ${day} (US Eastern). Current month: ${month}.`,
+    dateCtx.promptBlock,
+  ].join("\n")
 }
 
 function mergeCreativeBrief(
@@ -117,9 +122,17 @@ function mergeCreativeBrief(
   title: string,
   whyThisWeek: string,
   summary: string,
-  partial?: z.infer<typeof creativeBriefSchema>
+  partial: z.infer<typeof creativeBriefSchema> | undefined,
+  dateMeta: { weekLabel?: string; createdAt?: string }
 ): CampaignCreativeBrief {
-  const base = defaultCreativeBrief({ theme, title, whyThisWeek, summary })
+  const base = defaultCreativeBrief({
+    theme,
+    title,
+    whyThisWeek,
+    summary,
+    weekLabel: dateMeta.weekLabel,
+    createdAt: dateMeta.createdAt,
+  })
   if (!partial) return base
   return {
     theme,
@@ -136,7 +149,10 @@ function mergeCreativeBrief(
     tone: partial.tone?.trim() || base.tone,
     include:
       partial.include && partial.include.length > 0 ? partial.include : base.include,
-    avoid: partial.avoid && partial.avoid.length > 0 ? partial.avoid : base.avoid,
+    avoid:
+      partial.avoid && partial.avoid.length > 0
+        ? [...new Set([...base.avoid, ...partial.avoid])]
+        : base.avoid,
     brandingRequirements:
       partial.brandingRequirements?.trim() || base.brandingRequirements,
   }
@@ -181,7 +197,10 @@ Other rules:
 - Do not invent fake statistics, laws, or named local agencies.
 - Campaigns should feel different from each other (not three versions of the same tip).
 - Branding note: SaferU logo is composited programmatically later — do not invent department names or logos in the copy.
+- Third-party branding: NEVER include recognizable commercial logos, Amazon/UPS/FedEx/USPS marks, brand names on packages/vehicles/clothing, or AI-invented brand badges. SaferU logo (programmatic) is the ONLY intentional branding.
+- Holiday year: use the upcoming holiday year implied by THIS week's publication window (see DATE CONTEXT). Do not use stale years (e.g. do not invent 2025 New Year's when the window is late 2026 → New Year's 2027). Prefer omitting year numerals on graphics unless the year clearly helps.
 - Every campaign MUST include a creativeBrief with holiday/seasonal context, visual identity, palette, setting, motifs, photo/illustration direction, typography, tone, include[], avoid[], brandingRequirements.
+- creativeBrief.avoid MUST include third-party commercial branding prohibitions.
 
 Return JSON only.`
 
@@ -227,6 +246,7 @@ For each post use EXACTLY these fields:
   const parsed = result.data
 
   const now = new Date().toISOString()
+  const weekLabel = parsed.weekLabel.trim()
   const campaigns: WeeklyCampaign[] = parsed.campaigns.map((c) => {
     const posts: WeeklyCampaignPost[] = c.posts.map((p) => ({
       id: id("post"),
@@ -254,7 +274,8 @@ For each post use EXACTLY these fields:
         c.title.trim(),
         c.whyThisWeek.trim(),
         c.summary.trim(),
-        c.creativeBrief
+        c.creativeBrief,
+        { weekLabel, createdAt: now }
       ),
       posts,
       status: "pending_graphics",
@@ -264,7 +285,7 @@ For each post use EXACTLY these fields:
 
   const batch: WeeklyCampaignBatch = {
     id: id("week"),
-    weekLabel: parsed.weekLabel.trim(),
+    weekLabel,
     createdAt: now,
     updatedAt: now,
     status: "open",

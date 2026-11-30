@@ -4,6 +4,7 @@ import { z } from "zod"
 import { researchModel } from "@/lib/graphic-studio/constants"
 import { defaultCreativeBrief } from "@/lib/weekly-campaigns/creative-brief"
 import { CONCISE_MESSAGING_TARGETS } from "@/lib/weekly-campaigns/creative-brief"
+import { buildCampaignDateContext } from "@/lib/weekly-campaigns/date-context"
 import { rebrandCampaignGraphic } from "@/lib/weekly-campaigns/generate-graphic"
 import {
   getWeeklyCampaignBatch,
@@ -206,6 +207,11 @@ export async function expandCampaignFromNotes(opts: {
   const existingTopics = campaign.posts.map((p) => `- ${p.headline}: ${p.topic}`).join("\n")
   const brief = campaign.creativeBrief
 
+  const dateCtx = buildCampaignDateContext({
+    weekLabel: batch.weekLabel,
+    createdAt: batch.createdAt,
+  })
+
   const system = `You are SaferU's weekly public-safety content strategist.
 An admin already has a campaign with posts. They want ADDITIONAL posts only — do not rewrite or replace existing ones.
 Write like a local police or fire department: clear, calm, helpful.
@@ -213,6 +219,8 @@ ${CONCISE_RULES}
 Captions: Facebook/Instagram ready for a PD/FD.
 Visual concepts must teach the lesson and follow the campaign creative brief (holiday/seasonal cues when relevant).
 No fake statistics or invented agency names.
+No third-party commercial logos/brand marks (Amazon/UPS/FedEx/etc.); SaferU logo is composited later.
+${dateCtx.promptBlock}
 Return JSON only.`
 
   const user = `Campaign title: ${campaign.title}
@@ -220,6 +228,7 @@ Theme: ${campaign.theme}
 Summary: ${campaign.summary}
 Why this week: ${campaign.whyThisWeek}
 Creative brief: ${JSON.stringify(brief || {})}
+Date context: ${dateCtx.promptBlock}
 
 Existing posts (do NOT duplicate these topics):
 ${existingTopics}
@@ -284,14 +293,22 @@ export async function replaceCampaignPost(opts: {
   const { default: OpenAI } = await import("openai")
   const openai = new OpenAI({ apiKey })
 
+  const dateCtx = buildCampaignDateContext({
+    weekLabel: batch.weekLabel,
+    createdAt: batch.createdAt,
+  })
+
   const system = `You are SaferU's weekly public-safety content strategist.
 Replace ONE campaign post with a better version. Follow the campaign creative brief (holiday/seasonal visuals when relevant).
 ${CONCISE_RULES}
+No third-party commercial logos/brand marks; SaferU logo is composited later.
+${dateCtx.promptBlock}
 Return JSON only: { "post": { ...fields } }.`
 
   const user = `Campaign: ${campaign.title} (${campaign.theme})
 Why this week: ${campaign.whyThisWeek}
 Creative brief: ${JSON.stringify(campaign.creativeBrief || {})}
+Date context: ${dateCtx.promptBlock}
 
 Current post:
 - topic: ${post.topic}
@@ -602,6 +619,8 @@ function applyStructuredOps(
             title: campaign.title,
             whyThisWeek: campaign.whyThisWeek,
             summary: campaign.summary,
+            weekLabel: batch.weekLabel,
+            createdAt: batch.createdAt,
           })
         campaign.creativeBrief = { ...base, ...op.patch, theme: base.theme } as CampaignCreativeBrief
         for (const p of campaign.posts) {
@@ -657,6 +676,11 @@ export async function editCampaignWithNaturalLanguage(opts: {
     logoPlacement: p.logoPlacement || "bottom-right",
   }))
 
+  const dateCtx = buildCampaignDateContext({
+    weekLabel: batch.weekLabel,
+    createdAt: batch.createdAt,
+  })
+
   const system = `You convert admin natural-language campaign edit requests into structured JSON ops.
 Allowed ops only:
 - update_post_copy { op, postId, headline?, message?, caption?, visualConcept?, importantVisualDetails? }
@@ -672,11 +696,15 @@ Rules:
 - Prefer minimal ops.
 - Keep on-graphic copy concise (${CONCISE_MESSAGING_TARGETS.totalWords}).
 - Do not invent post ids.
+- When updating creative brief / visuals for holidays, honor DATE CONTEXT (correct upcoming year; avoid stale years; prefer omitting year numerals unless useful).
+- No third-party commercial branding in copy/visuals.
+${dateCtx.promptBlock}
 Return JSON: { "ops": [...], "summary": "short admin-facing summary" }`
 
   const user = `Campaign: ${campaign.title}
 Posts: ${JSON.stringify(postDigest)}
 Creative brief: ${JSON.stringify(campaign.creativeBrief || {})}
+Date context: ${dateCtx.promptBlock}
 
 Admin instruction:
 ${instruction}`
