@@ -1,6 +1,6 @@
 # SaferU Production Release Plan: Press Center RC (login lockout + release prep)
 
-Status: **PLAN ONLY. Nothing here has been run against Production.** Commercial testing is paused. Originally written 2026-11-29 after the Press Center audit (`PRESS_CENTER_AUDIT_REPORT.md`, sections 14-17); revised 2026-11-29 (evening) for the login-lockout RC.
+Status: **PLAN ONLY. Nothing here has been run against Production.** Commercial testing is paused. Originally written 2026-11-29 after the Press Center audit (`PRESS_CENTER_AUDIT_REPORT.md`, sections 14-17); revised 2026-11-29 (evening) for the login-lockout RC; **Neon Launch upgrade applied 2026-11-29 ~19:40 ET** (see section 0A).
 
 | | |
 |---|---|
@@ -9,7 +9,18 @@ Status: **PLAN ONLY. Nothing here has been run against Production.** Commercial 
 | Superseded RC | `917e849` / `dpl_5tLTiYtcGD2R1Bnw8oEWNo8pEMWL` (no login lockout). Do not ship it |
 | Currently in Production | `dpl_5iEpoVmnKBQyX4JZRx32dFN3XtWq` (saferu.com, www, saferu-backend.vercel.app), built by CLI from `c7fa0b6` + a dirty tree at 14:09 ET 2026-11-28. Not reproducible from git |
 | Production Neon hostHash | `d9e5e04eb3dd` (never use this value in a Preview deploy; the QA routes refuse it) |
+| Neon project | **`neon-red-flame` / `flat-moon-28798815`** — Vercel Marketplace resource for `saferu-backend` **and** `saferu-website2026` (Production + Preview). Plan upgraded **Free → Launch (`launch_v3`)** on 2026-11-29. No connection-string or Vercel env changes |
 | Production DB changes | **Additive and idempotent** (section 3), including the two new login-security tables. No column or table is dropped or retyped |
+
+## 0A. Neon Launch upgrade (2026-11-29) — completed
+
+**Pricing confirmed before upgrade (Neon docs):** Launch is pay-as-you-go with **no monthly minimum**; compute **$0.106/CU-hour**; storage **$0.35/GB-month**; **500 GB** public network transfer included then **$0.10/GB**; spending notifications supported; invoices under $0.50 not collected.
+
+**What changed:** Vercel Marketplace installation billing plan `free_v3` → `launch_v3` for resource `neon-red-flame` (`store_Y3gu9C5JkEAfOAYV`, installation `icfg_LlBvBdGugxZcvp7E0F09nOnJ`). Same project ID `flat-moon-28798815`. No new Neon project, no migration, no connection-string or env-var edits.
+
+**Post-upgrade checks:** Production login returns normal 401 for bad credentials; Preview (RC deploy) returns lockout-aware 401 with `attemptsRemaining`; no DB/quota 5xx in recent Production logs. Transfer restriction treated as lifted once Launch is active and DB queries succeed.
+
+**Owner follow-ups (monitoring):** In [Neon Console → Billing](https://console.neon.tech) set spending notifications; on project Overview record compute / storage / network transfer for the current period. Vercel `integration-resource create-threshold` is **not** supported for this Neon resource (not prepayment-based).
 
 ## 0. Rules for the release
 
@@ -28,7 +39,7 @@ Status: **PLAN ONLY. Nothing here has been run against Production.** Commercial 
 | P-2 | **Export tables** (belt and braces, `pg_dump --data-only`, section 2A step 7) for `pio_token_balances`, `pio_token_reservations`, `free_members`, `member_sessions`, `stripe_processed_events`, `graphic_studio_records`. Store outside the repo, encrypted; they contain member emails and password hashes | owner | [ ] |
 | P-3 | **Read-only B-1 sizing queries** on Production Neon (section 3A). No writes. Compare with Stripe one-time pack payments for `generations-*` and decide: leave inflated packs as goodwill, or apply labeled admin adjustments. **The deploy does not repair existing inflation** | owner | [ ] |
 | P-4 | **Production env verification** in the Vercel dashboard (names and modes only, do not paste values): section 2 | owner | [ ] |
-| P-5 | **Stripe live** (section 2B): webhook endpoint for `https://saferu.com/api/webhooks/stripe` is enabled in **live mode** with at least `checkout.session.completed` and `checkout.session.async_payment_succeeded` (these credit packs) plus `customer.subscription.created/updated/deleted` and `invoice.payment_succeeded/payment_failed`; its signing secret equals Production `STRIPE_WEBHOOK_SECRET`; `STRIPE_SECRET_KEY` is `sk_live_`; a **default Customer portal configuration is saved in live mode** (the "Manage billing" button fails without one) | owner | [ ] |
+| P-5 | **Stripe live** (section 2B): the **active** live webhook must be `https://saferu-backend.vercel.app/api/webhooks/stripe` (endpoint id historically `we_1UfSUEBvNcRnk7zLYggRnrC4` per `SAFERU_LIVE_WEBHOOK_CORRECTION.md`). The obsolete `https://saferu.com/api/webhooks/stripe` endpoint must remain **disabled**. Do **not** recreate/rotate endpoints unless that correction is no longer true. Events: `checkout.session.completed`, `checkout.session.async_payment_succeeded` (+ async_failed), subscription created/updated/deleted, invoice payment succeeded/failed. Signing secret equals Production `STRIPE_WEBHOOK_SECRET`; `STRIPE_SECRET_KEY` is `sk_live_`; default Customer portal configuration saved in live mode | owner | [ ] |
 | P-6 | Confirm **Preview env vars are not reused**: Preview uses the isolated Neon (`884539a08487`), Stripe test mode (`pk_test_`/`sk_test_`), and `SAFERU_COMMERCIAL_VALIDATION`. Production must not have `SAFERU_COMMERCIAL_VALIDATION` set | owner | [ ] |
 | P-7 | Run once more on the exact commit: `npm run test:login-security` (21), `npm run test:commercial` (86, includes lockout), `test:press-center`, `test:press-dates`, `test:graphic-studio`, and `next build` | agent/owner | [ ] |
 | P-8 | Decide support stance for members affected by Production defects #1, #2, #5 (blank or useless charged output). Goodwill refunds are an **owner decision**; none were made | owner | [ ] |
@@ -51,7 +62,7 @@ Must exist and be correct (Production scope, not Preview):
 | `POSTGRES_URL` / `DATABASE_URL` | Production Neon only (hostHash `d9e5e04eb3dd`). Required by login lockout (fail closed without it) |
 | `STRIPE_SECRET_KEY` | `sk_live_...`. `lib/stripe-mode.ts` refuses to mix modes |
 | `NEXT_PUBLIC_STRIPE_PUBLISHABLE_KEY` | `pk_live_...` (**observed live** in saferu.com public JS on 2026-11-29; no `pk_test_`, `sk_` or `whsec_` in the 30 chunks scanned) |
-| `STRIPE_WEBHOOK_SECRET` | Signing secret of the **Production live-mode** webhook endpoint |
+| `STRIPE_WEBHOOK_SECRET` | Signing secret of the **active** Production live webhook: `https://saferu-backend.vercel.app/api/webhooks/stripe` (not the disabled saferu.com endpoint) |
 | `OPENAI_API_KEY` | Present; project budget alert set |
 | `RESEND_API_KEY`, `RESEND_FROM` | `RESEND_FROM` is **required in production** (e.g. `SaferU <support@saferu.com>`); sending from `onboarding@resend.dev` is refused. Email verification and password reset depend on it |
 | `NEXT_PUBLIC_APP_URL` / `APP_URL` | `https://saferu.com` (used for Stripe return URLs and verification links) |
@@ -61,6 +72,21 @@ Must exist and be correct (Production scope, not Preview):
 | `SAFERU_CONTENT_CUTOVER_SECRET` | Remove after cutover (P-10) |
 
 **No new environment variable** is introduced by login lockout (it only needs the existing database URL). Verify rather than assume (P-4).
+
+### 2B. Stripe live webhook (P-5) — correct active endpoint
+
+Source of truth: `SAFERU_LIVE_WEBHOOK_CORRECTION.md` (applied 2026-11-24 on live account `acct_1O8WvWBvNcRnk7zL`).
+
+| Endpoint | Status | Action |
+|---|---|---|
+| `https://saferu-backend.vercel.app/api/webhooks/stripe` (`we_1UfSUEBvNcRnk7zLYggRnrC4`) | **Active / enabled** | Keep. Do not recreate or rotate secret unless broken |
+| `https://saferu.com/api/webhooks/stripe` (`we_1Tb8QIBvNcRnk7zLVV4UaWxq`) | **Disabled** | Leave disabled. Do not re-enable for this release |
+
+Both hosts currently answer GET with **405** (route exists, POST-only). That proves the Next.js handler is mounted on Production and on the vercel.app alias; it does **not** prove which Stripe Dashboard endpoint is enabled — owner confirms in the live Dashboard (P-5).
+
+**Neon quota-window reconciliation (no blind replay):** after Launch restore, in live Dashboard open the **active** `saferu-backend.vercel.app` endpoint → *Recent deliveries* / failed attempts during the Free transfer exhaustion window. For each failed delivery: note `event.id`, type, HTTP status. Prefer Stripe *Resend* only for events that 5xx'd and are **not** already in `stripe_processed_events` (or where the handler released the claim). Do not resend successes. Cross-check paid live Checkout sessions (`mode=payment`, `generations-*`) and active subscriptions against member entitlement / pack ledger before any repair write.
+
+**Test-mode empty-metadata $99 (not Production):** Checkout `cs_test_a08Rxcr2…` / subscription `sub_1Ug4FPJ8tbI1erre8TZLXuWn` (created **2026-11-26**, customer `anthonymodestine@gmail.com`) has `memberEmail`/`memberId` metadata as empty strings. That matches **pre-`917e849`** checkout code (`session?.memberId ?? ''`). Current RC requires `requireVerifiedCheckoutMember()` and always stamps real metadata — **not an RC regression**. Subscription and customer Stripe metadata are empty (not linked to a SaferU `memberId`). Do not modify without approval.
 
 ### 2A. Neon Production backup (P-1, P-2): exact procedure
 
@@ -306,7 +332,8 @@ WHERE email_key = 'member:' || encode(sha256(convert_to(lower(trim('person@examp
 ## 8. Known risks accepted at release
 
 - Existing inflated `packs` in Production from B-1 are not repaired by the deploy (P-3 decides).
-- Production live-mode Stripe configuration (webhook endpoint, signing secret, portal configuration) could not be read by the agent (no live credentials in any tool). Owner verifies P-5 by hand before the window.
+- Production live-mode Stripe Dashboard could not be read by the agent (MCP only has the Commercial Testing sandbox). Owner verifies P-5 against **`saferu-backend.vercel.app`** (not saferu.com) before the window.
+- Neon project `flat-moon-28798815` / `neon-red-flame` is on **Launch** (upgraded 2026-11-29). Keep spending notifications on; monitor Overview transfer/compute/storage. Do not run bulk QA dumps against Production.
 - Login lockout is a lockout-DoS lever for anyone who knows an email (P-15). Reset-by-email still works.
 - Graphic logo placement and the graphic review-warning no-charge branch were not exercised live.
 - Contradictory-fact review notes (B-2) remain a Medium open item.

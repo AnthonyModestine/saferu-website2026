@@ -1,4 +1,4 @@
-﻿# Press Center Audit Report - FINAL
+# Press Center Audit Report - FINAL
 
 Date: 2026-11-28 (local) / 2026-11-29 UTC
 Scope: Preview only (`saferu-commercial-validation.vercel.app`). No Production, no DB switch, no pricing changes, no member recreation. **AI Post Generator is out of scope** (excluded throughout).
@@ -559,7 +559,7 @@ Note: the first smoke run was cut short by the **per-IP limiter** (15 attempts p
 |---|---|
 | Production uses LIVE publishable key | **CONFIRMED**: saferu.com public JS (30 chunks, GET only) contains a `pk_live_` key, no `pk_test_`, no `sk_`, no `whsec_` |
 | Production secret key is `sk_live_` | **Not directly verifiable.** `STRIPE_SECRET_KEY`, `STRIPE_WEBHOOK_SECRET`, `NEXT_PUBLIC_STRIPE_PUBLISHABLE_KEY` exist in the Production scope (names only, 165 days old); `lib/stripe-mode.ts` makes checkout fail rather than mix modes. Owner confirms |
-| Live webhook endpoint list and destination | **Not readable.** `https://saferu.com/api/webhooks/stripe` (and `www`) answers GET with 405 (route exists, POST-only). Owner checks the Dashboard (live): URL, enabled, secret match |
+| Live webhook endpoint list and destination | **Not readable via MCP.** Per `SAFERU_LIVE_WEBHOOK_CORRECTION.md`, the **active** live endpoint is `https://saferu-backend.vercel.app/api/webhooks/stripe` (`we_1UfSUE…`); obsolete `https://saferu.com/api/webhooks/stripe` is **disabled**. Both URLs answer GET 405 (handler mounted). Owner confirms Dashboard matches that correction — do not re-enable saferu.com |
 | Expected events | From code: **required** `checkout.session.completed` and `checkout.session.async_payment_succeeded` (they credit packs); logged or metadata only: `customer.subscription.created/updated/deleted`, `invoice.payment_succeeded`, `invoice.payment_failed`. `invoice.paid` is **not** handled (harmless). Paid access is read live from the Stripe API, not driven by webhooks |
 | Prices (from code `PRODUCTS`) | Monthly **9,900**, annual **99,900**, packs **1,000 / 2,000 / 5,000** for **25,000 / 50,000 / 125,000** tokens, all correct. Checkout uses inline `price_data`, so the live Price objects are not referenced by the app. Sandbox catalog (lookup keys `saferu_press_center_*`, `saferu_tokens_*`) matches the code exactly |
 | Preview uses TEST mode, separate from live | **CONFIRMED**: Preview `NEXT_PUBLIC_STRIPE_PUBLISHABLE_KEY` is `pk_test_`; checkout sessions were `cs_test_` on `SaferU Commercial Testing` (sandbox badge); sandbox webhook `we_1UgbxhR5oqndPapkXtSq9gTH` (enabled, test mode) points at the Preview alias; Preview and Production Stripe/DB variables are separate Vercel scopes; `SAFERU_COMMERCIAL_VALIDATION` exists in Preview only |
@@ -617,7 +617,7 @@ So section 14.7 item 1 is closed for Preview: a real test-mode paid pack purchas
 ### 18.8 Manual actions for the owner
 
 1. **Neon backup (plan 2A):** identify Production by hostHash `d9e5e04eb3dd`; record the PITR anchor; create `pre-release-login-lockout-<date>`; run the verification checklist; dry-run the DDL on a child of the backup; `pg_dump` the six tables.
-2. **Stripe Dashboard (LIVE):** Developers > Webhooks: endpoint `https://saferu.com/api/webhooks/stripe`, Enabled, includes `checkout.session.completed` and `checkout.session.async_payment_succeeded` plus subscription and invoice events, recent deliveries 2xx, signing secret equals Production `STRIPE_WEBHOOK_SECRET` (compare last 4 characters). Settings > Billing > Customer portal: default configuration saved.
+2. **Stripe Dashboard (LIVE):** Developers > Webhooks: confirm **enabled** `https://saferu-backend.vercel.app/api/webhooks/stripe` (`we_1UfSUEBvNcRnk7zLYggRnrC4`); confirm `https://saferu.com/api/webhooks/stripe` remains **disabled**. Required events include `checkout.session.completed` and `checkout.session.async_payment_succeeded` plus subscription/invoice events. Review failed deliveries during the Neon Free-transfer window — identify first, **do not blind-replay**. Signing secret equals Production `STRIPE_WEBHOOK_SECRET` (compare last 4). Customer portal: default configuration saved.
 3. **Vercel Production env:** `STRIPE_SECRET_KEY` starts with `sk_live`; `RESEND_FROM`, `NEXT_PUBLIC_APP_URL=https://saferu.com`, `SAFERU_COMMERCIAL_VALIDATION` absent.
 4. **B-1:** run the read-only SQL in plan 3A on Production Neon; compare with live one-time $10/$20/$50 payments; decide: leave as goodwill or labeled adjustments.
 5. **Neon console:** find and delete the orphan branch behind hostHash `cf09a2e471b5` after confirming it is not Production (18.1).
