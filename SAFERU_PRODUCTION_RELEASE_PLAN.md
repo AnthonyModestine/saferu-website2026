@@ -39,7 +39,7 @@ Status: **PLAN ONLY. Nothing here has been run against Production.** Commercial 
 | P-2 | **Export tables** (belt and braces, `pg_dump --data-only`, section 2A step 7) for `pio_token_balances`, `pio_token_reservations`, `free_members`, `member_sessions`, `stripe_processed_events`, `graphic_studio_records`. Store outside the repo, encrypted; they contain member emails and password hashes | owner | [ ] |
 | P-3 | **Read-only B-1 sizing queries** on Production Neon (section 3A). No writes. Compare with Stripe one-time pack payments for `generations-*` and decide: leave inflated packs as goodwill, or apply labeled admin adjustments. **The deploy does not repair existing inflation** | owner | [ ] |
 | P-4 | **Production env verification** in the Vercel dashboard (names and modes only, do not paste values): section 2 | owner | [ ] |
-| P-5 | **Stripe live** (section 2B): the **active** live webhook must be `https://saferu-backend.vercel.app/api/webhooks/stripe` (endpoint id historically `we_1UfSUEBvNcRnk7zLYggRnrC4` per `SAFERU_LIVE_WEBHOOK_CORRECTION.md`). The obsolete `https://saferu.com/api/webhooks/stripe` endpoint must remain **disabled**. Do **not** recreate/rotate endpoints unless that correction is no longer true. Events: `checkout.session.completed`, `checkout.session.async_payment_succeeded` (+ async_failed), subscription created/updated/deleted, invoice payment succeeded/failed. Signing secret equals Production `STRIPE_WEBHOOK_SECRET`; `STRIPE_SECRET_KEY` is `sk_live_`; default Customer portal configuration saved in live mode | owner | [ ] |
+| P-5 | **Stripe live** (section 2B): active webhook `https://saferu-backend.vercel.app/api/webhooks/stripe`; obsolete saferu.com webhook disabled; portal usable; no Payment Links / Pricing Tables; legacy $30 product has zero active subscriptions. Do **not** recreate/rotate endpoints. Signing secret equals Production `STRIPE_WEBHOOK_SECRET`; `STRIPE_SECRET_KEY` is `sk_live_` | owner | [x] **owner-verified 2026-11-29** (see 2B) |
 | P-6 | Confirm **Preview env vars are not reused**: Preview uses the isolated Neon (`884539a08487`), Stripe test mode (`pk_test_`/`sk_test_`), and `SAFERU_COMMERCIAL_VALIDATION`. Production must not have `SAFERU_COMMERCIAL_VALIDATION` set | owner | [ ] |
 | P-7 | Run once more on the exact commit: `npm run test:login-security` (21), `npm run test:commercial` (86, includes lockout), `test:press-center`, `test:press-dates`, `test:graphic-studio`, and `next build` | agent/owner | [ ] |
 | P-8 | Decide support stance for members affected by Production defects #1, #2, #5 (blank or useless charged output). Goodwill refunds are an **owner decision**; none were made | owner | [ ] |
@@ -73,20 +73,34 @@ Must exist and be correct (Production scope, not Preview):
 
 **No new environment variable** is introduced by login lockout (it only needs the existing database URL). Verify rather than assume (P-4).
 
-### 2B. Stripe live webhook (P-5) — correct active endpoint
+### 2B. Stripe live (P-5) — owner-verified 2026-11-29
 
-Source of truth: `SAFERU_LIVE_WEBHOOK_CORRECTION.md` (applied 2026-11-24 on live account `acct_1O8WvWBvNcRnk7zL`).
+Source of truth: `SAFERU_LIVE_WEBHOOK_CORRECTION.md` + owner Live Dashboard review (no settings changed).
 
-| Endpoint | Status | Action |
-|---|---|---|
-| `https://saferu-backend.vercel.app/api/webhooks/stripe` (`we_1UfSUEBvNcRnk7zLYggRnrC4`) | **Active / enabled** | Keep. Do not recreate or rotate secret unless broken |
-| `https://saferu.com/api/webhooks/stripe` (`we_1Tb8QIBvNcRnk7zLVV4UaWxq`) | **Disabled** | Leave disabled. Do not re-enable for this release |
+| Item | Owner-verified result |
+|---|---|
+| Active webhook | `https://saferu-backend.vercel.app/api/webhooks/stripe` — **Active**, 8 events, **0%** error rate |
+| Obsolete webhook | `https://saferu.com/api/webhooks/stripe` — **Disabled** |
+| Event deliveries shown | None listed on the active endpoint (no blind replay; nothing to reconcile from the quota window UI) |
+| Payment Links | **None** |
+| Pricing Tables | **None** |
+| Legacy catalog product | SaferU Press Center **$30/month** (`prod_UaIbLJsiTTisj9` / `price_1Tb7zuBvNcRnk7zLkjWl6vI0`) — **Active product, zero active subscriptions** |
+| Intended $99 / $999 / packs in Dashboard Products | **Not listed** — expected: RC Checkout uses inline `price_data` from `lib/products.ts`, not catalog Price IDs (see pricing architecture note below) |
+| Customer portal (default) | **Saved and usable:** payment method updates on; invoice history on; cancel at **period end** on; **upgrades/downgrades off** (matches `price_data` architecture — no catalog plans to switch between) |
 
-Both hosts currently answer GET with **405** (route exists, POST-only). That proves the Next.js handler is mounted on Production and on the vercel.app alias; it does **not** prove which Stripe Dashboard endpoint is enabled — owner confirms in the live Dashboard (P-5).
+**Pricing architecture (do not change without approval):** Checkout creates amounts via `price_data` ($99 month / $999 year / $10–$50 packs). App Checkout cannot charge the legacy $30 Price ID. Catalog products are optional for reporting/tax later; absence is **not** a deploy blocker if app Checkout is the only sales path.
 
-**Neon quota-window reconciliation (no blind replay):** after Launch restore, in live Dashboard open the **active** `saferu-backend.vercel.app` endpoint → *Recent deliveries* / failed attempts during the Free transfer exhaustion window. For each failed delivery: note `event.id`, type, HTTP status. Prefer Stripe *Resend* only for events that 5xx'd and are **not** already in `stripe_processed_events` (or where the handler released the claim). Do not resend successes. Cross-check paid live Checkout sessions (`mode=payment`, `generations-*`) and active subscriptions against member entitlement / pack ledger before any repair write.
+**$30 residual risk:** App + Stripe Payment Links / Pricing Tables are clear. Still confirm **Squarespace commerce** (if any) no longer sells the $30 plan (manual step). With zero active $30 subscriptions, current entitlement blast radius is empty.
 
-**Test-mode empty-metadata $99 (not Production):** Checkout `cs_test_a08Rxcr2…` / subscription `sub_1Ug4FPJ8tbI1erre8TZLXuWn` (created **2026-11-26**, customer `anthonymodestine@gmail.com`) has `memberEmail`/`memberId` metadata as empty strings. That matches **pre-`917e849`** checkout code (`session?.memberId ?? ''`). Current RC requires `requireVerifiedCheckoutMember()` and always stamps real metadata — **not an RC regression**. Subscription and customer Stripe metadata are empty (not linked to a SaferU `memberId`). Do not modify without approval.
+**Entitlement security (`getIsPaidByEmail`):** Press Center “paid” is granted for **any** Stripe subscription on that email with status `active` or `trialing` — **not** filtered by `productId` / Price ID / amount (`lib/member-access.ts`). Implications:
+- A legacy $30 sub **would** unlock Press Center (none active today).
+- A Dashboard-created or unrelated sub on the same customer email **would** unlock access.
+- Duplicate-sub checkout guard (`assertNoActivePressCenterSubscription`) likewise treats any active/trialing sub as “already subscribed.”
+- **Risk level:** Medium configuration/entitlement hygiene; **not** an immediate overcharge bug. Accept for this release given zero live subs + no Payment Links, or approve a follow-up that requires `metadata.productId` ∈ `{pio-tool-monthly,pio-tool-annual}` (or equivalent Price allowlist) before deploy.
+
+**Preview pack purchase conflict — resolved:** A prior “unpaid only” note came from the **wrong Stripe sandbox** (MCP `acct_1UfQvUJ8tbI1erre`). Preview keys use **`acct_1UfQv6R5oqndPapk`**. Re-verified 2026-11-29 via Stripe CLI: session `cs_test_a0Z7HiGO1foqcxEFUwDiu4tsLxIQLtFnlqwmTY9jyKM66D294AaDU9Sa4o` is `payment_status=paid`, `amount_total=2000`, `productId=generations-12`, PI `pi_3UhIBxR5oqndPapk0QkbVffO` **succeeded**, event `evt_1UhIBzR5oqndPapkoR4uHp61`. Artifact `tmp-iso/press-audit/qa-pack-purchase.json` summary **PASS** (webhook credit, ledger, confirmation UI, translate −3k from packs). **Actual paid test Checkout — not ledger-only.**
+
+**Test-mode empty-metadata $99 (not Production):** `cs_test_a08Rxcr2…` / `sub_1Ug4FP…` (2026-11-26, older MCP sandbox) — pre-`917e849` empty metadata; leave untouched.
 
 ### 2A. Neon Production backup (P-1, P-2): exact procedure
 
@@ -332,8 +346,10 @@ WHERE email_key = 'member:' || encode(sha256(convert_to(lower(trim('person@examp
 ## 8. Known risks accepted at release
 
 - Existing inflated `packs` in Production from B-1 are not repaired by the deploy (P-3 decides).
-- Production live-mode Stripe Dashboard could not be read by the agent (MCP only has the Commercial Testing sandbox). Owner verifies P-5 against **`saferu-backend.vercel.app`** (not saferu.com) before the window.
+- P-5 Stripe live webhook + portal + no Payment Links/Pricing Tables: **owner-verified 2026-11-29** (section 2B). Legacy $30 catalog product remains but has zero active subscriptions; confirm Squarespace is not still selling it.
+- **Entitlement breadth:** `getIsPaidByEmail` accepts any active/trialing Stripe subscription (section 2B). Accepted for this release unless owner requests a productId allowlist before deploy.
 - Neon project `flat-moon-28798815` / `neon-red-flame` is on **Launch** (upgraded 2026-11-29). Keep spending notifications on; monitor Overview transfer/compute/storage. Do not run bulk QA dumps against Production.
+- Live Dashboard Products list does not show $99/$999/packs because Checkout uses `price_data` — not a customer overcharge defect.
 - Login lockout is a lockout-DoS lever for anyone who knows an email (P-15). Reset-by-email still works.
 - Graphic logo placement and the graphic review-warning no-charge branch were not exercised live.
 - Contradictory-fact review notes (B-2) remain a Medium open item.

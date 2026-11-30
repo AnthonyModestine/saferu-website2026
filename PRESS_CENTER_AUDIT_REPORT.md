@@ -590,6 +590,8 @@ Full record: `tmp-iso/press-audit/qa-pack-purchase.json` (the file keeps the fai
 
 So section 14.7 item 1 is closed for Preview: a real test-mode paid pack purchase now works end to end on this build. It is **not** proof of live mode (18.4).
 
+**Conflict resolution (2026-11-29):** reports that only an unpaid Checkout / ledger-only path existed referred to the **MCP sandbox** `acct_1UfQvUJ8tbI1erre`. Preview Checkout uses **`acct_1UfQv6R5oqndPapk`**. Stripe CLI re-check: `cs_test_a0Z7HiGO1foqcxEFUwDiu4tsLxIQLtFnlqwmTY9jyKM66D294AaDU9Sa4o` is **`payment_status=paid`**, PI succeeded, metadata `generations-12` / `press-qa@saferu.com`. Treat 18.5 as authoritative.
+
 ### 18.6 Production High-risk table, updated for RC `1a4a7d9`
 
 | # | Issue (live in Production now) | Fixed in RC? | Status after this pass |
