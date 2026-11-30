@@ -6,9 +6,9 @@ Scope: Preview only (`saferu-commercial-validation.vercel.app`). No Production, 
 > **Commercial testing is PAUSED.**
 > **Final verdict (2026-11-29, section 14): CONDITIONAL GO as a release candidate. Code is committed (`917e849`), verified on Preview, and no Critical/High defect is open in the audited scope. It is NOT cleared to deploy to Production until the owner completes the Production release plan prerequisites (`SAFERU_PRODUCTION_RELEASE_PLAN.md`): Neon backup, migration window, Production env verification, and the manual acceptance items in section 11 that were not automated.**
 >
-> **Update 2026-11-29 (evening, section 18): RC `1a4a7d9` (login lockout). Preview `dpl_DixJ5Yks9AqaJtqpJRJ3yHqNTMQN` / hostHash `884539a08487`. Lockout live-verified. Preview ledger shows a `pack_purchase` +50k then translate settle; Stripe sandbox has no matching paid pack Checkout (optional card pay still open). CONDITIONAL GO for RC; NO-GO for Production until §18.8.**
+> **Update 2026-11-29 (evening, section 18): the release candidate is now `1a4a7d9` (adds member and admin sign-in lockout), deployed to Preview as `dpl_DixJ5Yks9AqaJtqpJRJ3yHqNTMQN` (hostHash `884539a08487`). Lockout is live-verified on Preview and a real Stripe test-mode `$20` pack purchase was completed there. Verdict: CONDITIONAL GO for the RC, NO-GO for a Production deploy until the owner completes the manual actions in section 18.8 (Neon backup, live Stripe confirmation, B-1 sizing decision).**
 >
-> Sections 1-13 are the history of the audit and keep their original wording. **Section 14 onward supersedes them where they disagree** (for example "fixes are uncommitted", O-1, O-2, O-3 and the Preview deployId). **Section 18 supersedes sections 16 and 17.**
+> Sections 1-13 are the history of the audit and keep their original wording. **Section 14 onward supersedes them where they disagree** (for example "fixes are uncommitted", O-1, O-2, O-3 and the Preview deployId). **Section 18 supersedes sections 14.7 (item 1), 16 and 17.**
 
 ---
 
@@ -446,7 +446,7 @@ hostHash `884539a08487` on every call.
 
 ### 14.7 What is still unverified (honest list)
 
-1. **A real Stripe-paid token-pack checkout through the return page and webhook on this RC.** Webhook idempotency, mode and eligibility are unit-tested; an earlier Preview build credited a@ via `pack_purchase`. On `1a4a7d9` / current Preview: a test-mode `$20` Checkout Session (`generations-12`) was created with correct metadata, but payment was not completed (no test-card attach via MCP). Still open — see section 18.5.
+1. **(Closed on Preview in section 18.5: a real test-mode `$20` pack checkout, webhook credit, ledger row, confirmation UI and an AI call on the purchased tokens all passed on `1a4a7d9`.)** Original text: a real Stripe-paid token-pack checkout through the return page and webhook in this build. Webhook idempotency, mode and eligibility were unit-tested and an earlier Preview build had credited a@ via `pack_purchase`, but no purchase had been made on the RC.
 2. A second real member in the same browser (C5 direct proof) in this build: a@'s stored test password is stale.
 3. Logo placement on a generated graphic (no agency logo supplied) and the review-warning / no-charge graphic branch (no natural failure).
 4. B-2 (contradictory facts give zero review notes), G-2 (agency settings and billing UI only smoke-tested), and Spanish translate / event cancellation / PDF through the browser: covered by unit tests and lib-level real AI only.
@@ -489,7 +489,7 @@ Source: read-only Production assessment (`tmp-iso/production-read-only-assessmen
 
 ## 17. Final launch verdict
 
-> *Superseded by section 18.7.*
+> *Superseded by section 18.7 (RC `1a4a7d9`, login lockout, pack purchase verified on Preview).*
 
 **CONDITIONAL GO for the release candidate; NOT launched; commercial testing stays paused.**
 
@@ -498,71 +498,131 @@ Source: read-only Production assessment (`tmp-iso/production-read-only-assessmen
 - **What is not proven:** a real paid Stripe pack purchase on this exact build (14.7). Run one test-mode purchase on Preview, or accept this risk for the first Production hour and watch the first pack purchase.
 - **Why not "unconditional GO":** the Production database is unaudited, the Stripe live configuration is unverified, and the pack-purchase path has only mocked UI coverage in this build.
 
-## 18. Login-lockout RC (`1a4a7d9`) — Preview validation
+---
 
-Date: 2026-11-29 evening (ET). Scope: Preview only. **No Production deploy.**
+## 18. Login-security release candidate: lockout, Stripe validation, pack purchase (2026-11-29, evening)
 
-### 18.1 Code and deploy
+This section supersedes sections 14.7 (item 1: "no real Stripe-paid pack purchase on this build"), 16 (adds rows) and 17 (verdict). Everything below ran on **Preview** (Stripe **test** mode). **No Production write was made. `a@saferu.com` was never debited, credited or signed in as: 31,668 before and after.**
 
-| Item | Value |
+### 18.1 Release candidate and Preview deploy
+
+| | |
 |---|---|
-| RC commit | `1a4a7d957bacb087aa843cc58c5a426848df29bd` on `staging/ai-lean-v2` (lockout + release-plan revise; parent docs `47f4456`; Press Center harden `917e849`) |
-| Preview deploy | `dpl_DixJ5Yks9AqaJtqpJRJ3yHqNTMQN` → alias `saferu-commercial-validation.vercel.app` |
-| Branch vs origin | local `staging/ai-lean-v2` was **ahead of origin by 6 commits** at validation time — push before any Production window |
-| Automated lockout | `npm run test:login-security` → **21/21 pass** (memory store + route wiring; Neon suite skipped locally because Preview secrets do not pull into `.env`) |
+| RC code commit | `1a4a7d957bacb087aa843cc58c5a426848df29bd` ("Add failed-login lockout (member + admin) and revise Production release plan"), parent `47f4456`, then `917e849`, `c7fa0b6` |
+| Files in the commit | `lib/login-lockout.ts`, `lib/login-lockout.test.ts`, `lib/admin-login-key.ts`, `lib/dummy-password.ts`, `lib/admin-auth.ts`, `lib/db.ts` (two additive tables), `app/api/members/login/route.ts`, `app/api/admin/login/route.ts`, `package.json` (`test:login-security`, lockout added to `test:commercial`), `SAFERU_PRODUCTION_RELEASE_PLAN.md`. **All other dirty files (site/SEO/content migration, `scripts/*`) were left unstaged and are not in this RC.** |
+| Preview deployment | **`dpl_DixJ5Yks9AqaJtqpJRJ3yHqNTMQN`**, `https://saferu-backend-deiag2m9d-anthonys-projects-304858b5.vercel.app`, alias `saferu-commercial-validation.vercel.app` |
+| Provenance check | `vercel api /v13/deployments/dpl_DixJ5...` returns `githubCommitSha = 1a4a7d957bac...`, ref `staging/ai-lean-v2`, not dirty: **deploy SHA = commit SHA** |
+| Preview DB | hostHash **`884539a08487`** (envVar `POSTGRES_URL`), not Production `d9e5e04eb3dd` |
+| Superseded 917e849 RC | `dpl_5tLTiYtcGD2R1Bnw8oEWNo8pEMWL` (no lockout). Do not ship |
 
-### 18.2 Login lockout — live Preview
+**Disclosure: two Preview deploys, not one.** The first deploy of `1a4a7d9` (`dpl_DcmDdycd2YXnAwEtHkHkFsE1XY6W`, `saferu-backend-wb3sac1zm-...`) was built from a detached HEAD, so its git ref was `HEAD`. Its `POSTGRES_URL` resolved to a **different, empty** Neon database: hostHash `cf09a2e471b5` (no `a@` or `press-qa` members, no ledger). It is not the documented Production hash and not the validated Preview database, and it was caught before any test ran. The alias pointed at it for about three minutes; only a handful of read-only status GETs hit it (their `ensureSchema()` created the usual additive tables on that empty database). I re-deployed the identical commit from a clone on the named branch `staging/ai-lean-v2`, re-pointed the alias, waited for the alias to propagate, and confirmed `884539a08487` before any QA write. `dpl_DcmDd...` is orphaned. **Owner follow-up:** in the Neon console look for a branch whose endpoint hashes to `cf09a2e471b5` (it was probably auto-created for git ref `HEAD`), confirm it is not Production using the hash method in the release plan section 2A step 1, and delete it if it is an orphan. Cause not confirmed; rule added to the release plan (section 0, rule 2 and section 4 step 5b).
 
-Throwaway unknown emails only (never `a@saferu.com`, never admin).
+### 18.2 Login security summary
+
+- **Policy:** 3 consecutive failed password sign-ins for an account lock password sign-in for **15 minutes, fixed**. Attempts during a lock never extend it and never change the counter. The counter resets on a successful sign-in or when the lock expires. Applies to **members** (`/api/members/login`) and **admin** (`/api/admin/login`).
+- **Exact lock message** (HTTP 429, with `Retry-After`): "For your security, sign-in is temporarily unavailable after multiple unsuccessful attempts. Please try again in 15 minutes." Earlier failures show "Invalid email or password. N attempts remaining."
+- **Durable and atomic:** Neon tables `login_attempt_state` and `login_security_events` (additive, `IF NOT EXISTS`); every transition is one atomic SQL statement, safe across Vercel instances. On Preview/Production a missing database **fails closed** (no in-memory fallback).
+- **No account enumeration:** keys are SHA-256 hashes of the normalized identifier (case and whitespace variants share one counter); an unknown email locks exactly like a real one; unknown identifiers spend the same scrypt time (`verifyDummyPassword`). Admin: all identifiers for one admin share one counter; the env-bootstrap admin uses one shared counter.
+- **Audit trail:** `login_failed`, `lockout_started`, `login_success_reset`, with hashed email key and a 16-character IP hash. No passwords, tokens, raw emails or raw IPs are stored (unit-tested).
+- **Unchanged:** the per-IP rate limiter (member 15/15 min, admin 10/15 min) and forgot-password/reset (a locked member can still reset by email).
+- **Preview live results** (`tmp-iso/press-audit/login-lockout-preview-smoke.json`, throwaway `press-qa-lockout*@saferu.com` members and a non-existent address only; `press-qa@saferu.com` and `a@saferu.com` were never used for failed attempts):
+
+| # | Check | Result |
+|---|---|---|
+| A1 | 1st wrong password | 401 "2 attempts remaining" **PASS** |
+| A2 | 2nd wrong password | 401 "1 attempt remaining" **PASS** |
+| A3 | 3rd wrong password | **429, exact lock message** **PASS** |
+| A4 | **Correct** password while locked | 429 lock message **PASS** |
+| A5 | Upper-case variant of the email | shares the same lock (429) **PASS** |
+| A6 | `Retry-After` header | present, 1-900 s **PASS** |
+| A7 | Non-existent email | identical 401, 401, 429, 429 sequence **PASS** |
+| A8 | Successful sign-in after 2 failures, then 1 wrong | 200, then "2 attempts remaining" (counter reset) **PASS** |
+| A9 | `press-qa@saferu.com` signs in normally | 200 **PASS** |
+| A10 | Fresh throwaway locked (for expiry test) | 429 lock message **PASS** |
+| A11 | **Auto-unlock after 15 minutes** | Throwaway locked at 00:17:39Z; at **15.4 minutes** the **correct** password signed in (200) **PASS** |
+
+Note: the first smoke run was cut short by the **per-IP limiter** (15 attempts per 15 minutes from one address), which is intended behaviour: the account-lock check runs first, then the IP limit. The remaining scenarios were re-run after that window reset.
+
+### 18.3 Login security test results
+
+| Suite | Result |
+|---|---|
+| `npm run test:login-security` | **21/21 pass** (counter, lock on 3rd, auto-unlock at exactly 15 min, racing failure after expiry restarts at 1, success reset, no extension during lock, `clearAttempts` never removes an active lock, 3 racing failures trip the lock exactly once, no raw email/IP/password in events, member and admin scopes never share a counter, exact message, fail-closed without DB on Vercel, route wiring, IP limiter kept, forgot-password untouched, member and admin route behaviour) |
+| `npm run test:commercial` | **86/86 pass** (includes the 21 lockout tests) |
+| Vercel build of the RC (`next build`) | success (`dpl_DixJ5...` READY) |
+
+### 18.4 Stripe validation (read-only; `tmp-iso/stripe-production-readonly.json`)
+
+**Limit that matters:** the Stripe MCP and the Stripe CLI are bound only to the **SaferU Commercial Testing sandbox** (`acct_1UfQv6R5oqndPapk`; the MCP session lists an older sandbox, `acct_1UfQvUJ8tbI1erre`). `stripe ... --live` is refused, and Production secrets are Encrypted in Vercel. **I could not read anything inside the live Stripe account.** Verdicts:
+
+| Item | Verdict |
+|---|---|
+| Production uses LIVE publishable key | **CONFIRMED**: saferu.com public JS (30 chunks, GET only) contains a `pk_live_` key, no `pk_test_`, no `sk_`, no `whsec_` |
+| Production secret key is `sk_live_` | **Not directly verifiable.** `STRIPE_SECRET_KEY`, `STRIPE_WEBHOOK_SECRET`, `NEXT_PUBLIC_STRIPE_PUBLISHABLE_KEY` exist in the Production scope (names only, 165 days old); `lib/stripe-mode.ts` makes checkout fail rather than mix modes. Owner confirms |
+| Live webhook endpoint list and destination | **Not readable.** `https://saferu.com/api/webhooks/stripe` (and `www`) answers GET with 405 (route exists, POST-only). Owner checks the Dashboard (live): URL, enabled, secret match |
+| Expected events | From code: **required** `checkout.session.completed` and `checkout.session.async_payment_succeeded` (they credit packs); logged or metadata only: `customer.subscription.created/updated/deleted`, `invoice.payment_succeeded`, `invoice.payment_failed`. `invoice.paid` is **not** handled (harmless). Paid access is read live from the Stripe API, not driven by webhooks |
+| Prices (from code `PRODUCTS`) | Monthly **9,900**, annual **99,900**, packs **1,000 / 2,000 / 5,000** for **25,000 / 50,000 / 125,000** tokens, all correct. Checkout uses inline `price_data`, so the live Price objects are not referenced by the app. Sandbox catalog (lookup keys `saferu_press_center_*`, `saferu_tokens_*`) matches the code exactly |
+| Preview uses TEST mode, separate from live | **CONFIRMED**: Preview `NEXT_PUBLIC_STRIPE_PUBLISHABLE_KEY` is `pk_test_`; checkout sessions were `cs_test_` on `SaferU Commercial Testing` (sandbox badge); sandbox webhook `we_1UgbxhR5oqndPapkXtSq9gTH` (enabled, test mode) points at the Preview alias; Preview and Production Stripe/DB variables are separate Vercel scopes; `SAFERU_COMMERCIAL_VALIDATION` exists in Preview only |
+| Billing portal | Sandbox: default configuration exists (`bpc_1UgbzKR5oqndPapkTospntff`). **Live: not readable**; owner confirms a saved default configuration (the "Manage billing" button fails without one) |
+
+### 18.5 Preview pack purchase (Stripe TEST mode, `$20` / `generations-12` / 50,000 tokens)
+
+Full record: `tmp-iso/press-audit/qa-pack-purchase.json` (the file keeps the failed automation attempts too). Screenshots: `tmp-iso/press-audit/browser-shots/pack/`.
+
+**Correction to commit `b4b9a0b`:** an earlier draft of this section (written while this purchase was in progress) said the Stripe sandbox had no paid pack Checkout. It was checked through the Stripe MCP, which is bound to a *different, older* sandbox (`acct_1UfQvUJ8tbI1erre`). Preview's Stripe keys belong to **`acct_1UfQv6R5oqndPapk`** (the one the Stripe CLI is logged into, and where the prior `a@` checkouts and this purchase live). The paid `$20` session below is in that account. Unpaid pack sessions created in the MCP sandbox by another check are irrelevant to this result.
+
+**ADMIN QA setup (clearly not a customer path):**
+1. Preview hostHash confirmed `884539a08487` before every step.
+2. `press-qa` had no Stripe customer, so `getIsPaidByEmail` was false (a trial alone does not pass pack eligibility). I created, in the **test** sandbox only, customer `cus_VijUkFUgnbjH5O` (metadata `saferu_admin_qa=1`) and a **trialing** subscription `sub_1UhI1vR5oqndPapkYm0Nxnoi` on the monthly price (30-day trial, no payment method, **no charge**). `GET /api/auth/session` then returned `paid: true`.
+3. Pack eligibility also requires a balance of 0, so I used the existing Preview-only admin helper (`debit_all`, labeled "ADMIN QA" in the ledger) to debit press-qa's 158,920 tokens (all in the packs bucket). The same amount was restored at the end with a labeled `ADMIN QA RESTORE`.
+
+**Purchase run (Playwright, Edge, signed in as `press-qa@saferu.com`):** hub showed "You've used all your AI tokens this month" with three packs; clicked "50,000 tokens $20"; Stripe hosted checkout opened in a new tab (`cs_test_...`, sandbox); paid with test card 4242 (Link opt-out unchecked); redirected to `/pio-tool/checkout-success?...&kind=pack&mode=tab`.
 
 | Check | Result |
 |---|---|
-| Failures 1–2 | `401` with `2` then `1` attempts remaining; identical message shape for unknown email |
-| Failure 3 | `429`, exact lockout copy, `Retry-After: 900` |
-| Attempt while locked | `429`, lock **not** extended |
-| Signup (press-qa*) | `201` |
-| Forgot-password while account key is locked | `200` / ok (reset path not gated by lockout) |
-| Server errors | none (`5xx` would mean fail-closed DB write failure) |
+| Stripe event | exactly **one** `checkout.session.completed` for `press-qa@saferu.com`, `payment_status=paid`, amount **2,000**, metadata `productId=generations-12`, payment intent `succeeded`, `livemode=false` |
+| Webhook credit | balance 0 -> **50,000** (monthly 0, packs 50,000): **+50,000 exactly** |
+| Ledger | one row: `kind=pack_purchase`, `feature=billing`, `action=token_pack_purchase`, +50,000, "Stripe token pack purchase" |
+| No duplicate | the same event was **replayed** to the webhook (`stripe events resend`, delivered, pending 1 -> 0): balance stayed 50,000, still one `pack_purchase` row (`claimStripeEvent` idempotency) |
+| Confirmation UI | **"50,000 AI tokens added. Thank you. Your purchase went through. Your balance is now 50,000 AI tokens. You can continue where you left off..."** (`checkout-confirmation`, mode=tab text) |
+| AI call using purchased tokens | `POST /api/pio/translate` (short English sentence): 200, non-empty Spanish, **3,000 tokens** settled, all from the purchased pack (50,000 -> 47,000), ledger `ai_settle` `translate_copy` `packsConsumed 3,000` |
+| Cleanup | ADMIN QA RESTORE +158,920 (packs). press-qa now **205,920** = 158,920 + 50,000 - 3,000. `a@saferu.com` still **31,668**. Five abandoned unpaid test checkout sessions from automation retries (no charge, they expire on their own) |
 
-Conclusion: durable Neon lockout is live on the commercial-validation Preview (in-memory fallback would not survive multi-instance Preview; fail-closed would have returned `500`).
+So section 14.7 item 1 is closed for Preview: a real test-mode paid pack purchase now works end to end on this build. It is **not** proof of live mode (18.4).
 
-### 18.3 Stripe test-mode (SaferU Commercial Testing sandbox `acct_1UfQvUJ8tbI1erre`)
+### 18.6 Production High-risk table, updated for RC `1a4a7d9`
 
-| Check | Result |
-|---|---|
-| Webhook endpoint | Enabled for Preview URL; events include `checkout.session.completed` and (updated this session) `checkout.session.async_payment_succeeded`, plus subscription/invoice events |
-| Customer portal configs | **Empty list** in this sandbox — "Manage billing" would fail here until a default portal configuration is saved |
-| Live / Production Stripe | **Not linked in MCP** — P-5 remains owner-only (Dashboard live mode) |
-| Pack Checkout Session | Created `cs_test_a0FoDwoicC098nZJ3T2a1ysskEitcVU1Zc6l6USuBrvl929ytSgIyebgA0` — `$20`, `productId=generations-12`, `memberEmail=press-qa-pack-…@saferu.com`, `payment_status=unpaid` |
-| Paid pack on this RC | **Not completed** — no `checkout.session.completed` for any `generations-*` pack in this sandbox; only a prior paid subscription session exists |
+| # | Issue (live in Production now) | Fixed in RC? | Status after this pass |
+|---|---|---|---|
+| 1, 2, 5 | Blank / unusable output returned and **charged** | Yes (`917e849`) | Verified on Preview (section 14). Needs the deploy |
+| B-1 | Refunds credit packs, so packs inflate; existing inflation not repaired | Fix yes; repair no | **Open: owner runs the read-only sizing SQL** (release plan 3A) and decides. Not run (no DB access) |
+| O-1 | Shared-computer localStorage history | Yes | Browser-verified earlier |
+| 6 | Graphic Studio billing leak, SSRF, overwrite | Yes | Verified live earlier (10,000 / 8,000) |
+| 7, 8 | PDF HTML injection, holiday 400 | Yes | Unit-tested / code-verified |
+| 9 | Preview-only admin routes | Guarded | Not live in Production (404) |
+| 10 | Stripe live key, webhook, portal | RC adds guards | **Still unverified** beyond `pk_live` (18.4). Owner manual checks |
+| H-1 | Dirty-tree deploy, tracked `data/*.json` | Partly | Open (P-9), hygiene |
+| **L-1 (new)** | **Production has no per-account sign-in lockout**: only a per-IP limiter (15/15 min member, 10/15 min admin). Slow or distributed password guessing is not slowed per account | **Yes** (this RC) | Verified live on Preview (18.2). Needs the deploy and the two new tables |
+| **L-2 (new)** | Lockout is a **lockout-DoS lever** (anyone who knows an email can block its password sign-in for 15 minutes) | Mitigated, not removed | **Accepted trade-off, owner decision** (plan P-15). Reset-by-email and existing sessions keep working |
+| **L-3 (new)** | New tables on Production DB; sign-in fails closed with a 500 if they cannot be created | n/a | Additive and idempotent; plan P-12 and 3 dry-run on a backup child branch; rollback trigger 5.1.3b |
+| **P-1 (new)** | **No Production database backup exists yet** | n/a | **Open, owner**: release plan 2A |
+| **S-1 (new)** | Live-mode pack purchase untested | n/a | Preview test-mode proven (18.5); first live purchase is check 5.2.10 |
 
-### 18.4 Neon backup / B-1 Production query
-
-Documented in `SAFERU_PRODUCTION_RELEASE_PLAN.md` sections 2A and 3A. **Not executed** (owner window; Production Neon credentials not used). No silent balance edits.
-
-### 18.5 Pack purchase — status
-
-**Preview ledger evidence (hostHash `884539a08487`, `press-qa@saferu.com`):** a `pack_purchase` row (`+50,000`, action `token_pack_purchase`) exists, followed by `ai_settle` translate (`-3,000`) drawn from packs. That proves the credit + consume path on the isolated DB for this Preview.
-
-**Stripe sandbox Checkout list:** no *paid* `generations-*` Checkout Session is present (only an unpaid `$20` session created this evening, plus an older paid *subscription*). So agent tools could not re-prove a full Dashboard-visible card payment end-to-end in this pass; treat a one-click pay of session `cs_test_a0FoDwoicC098nZJ3T2a1ysskEitcVU1Zc6l6USuBrvl929ytSgIyebgA0` (test card `4242`) as optional confirmation, or accept the ledger evidence above and watch the first live pack in Production hour one.
-
-### 18.6 High Production defects vs RC
-
-Unchanged from section 16: High billing/privacy defects (#1 blank PR, B-1 monthly→packs, O-1 unscoped history, GS underbill, etc.) remain **fixed in RC code** and were previously verified on Preview for `917e849`. Production (`dpl_5iEpoVmn…`) still runs the dirty pre-RC tree.
+**Net:** no new Critical Production issue found in this pass. The highest open items are owner-side: Production DB backup (P-1), live Stripe confirmation (P-5), and the B-1 sizing decision (P-3).
 
 ### 18.7 GO / NO-GO
 
-| Decision | Verdict |
-|---|---|
-| **Release candidate** | **CONDITIONAL GO** — lockout shipped and Preview-proven; Press Center High defects closed in RC |
-| **Production deploy** | **NO-GO** until owner completes 18.8 |
-| Commercial testing | Remains **paused** |
+**CONDITIONAL GO for the RC `1a4a7d9`; NO-GO for a Production deploy today.** The code is ready: committed, deployed to Preview from a clean branch clone with a matching SHA, 86/86 commercial and 21/21 login-security tests, lockout and a full test-mode pack purchase verified live on Preview, `a@saferu.com` untouched. A Production deploy becomes GO the moment the owner has: (1) taken and verified the Neon backup (plan 2A), (2) confirmed the live Stripe items in 18.4, (3) run the B-1 sizing SQL and decided on existing packs and goodwill, and (4) accepted the lockout-DoS trade-off or asked for a follow-up. Commercial testing stays paused.
 
-### 18.8 Manual actions before Production (owner)
+### 18.8 Manual actions for the owner
 
-1. Push `1a4a7d9` (+ this docs commit) to GitHub; redeploy Preview from the **named branch** (not detached HEAD) and confirm hostHash `884539a08487` (release plan step 5b).
-2. Neon Production backup + verification (release plan §2A); tick P-1/P-2.
-3. Read-only B-1 packs sizing on Production Neon vs Stripe live pack payments (P-3); decide goodwill vs labeled adjustments — **deploy does not rewrite balances**.
-4. Stripe **live** Dashboard: webhook URL/signing secret match Production env; `sk_live_` / `pk_live_`; default Customer portal configuration saved (P-5). MCP only sees the test sandbox.
-5. Complete one Stripe **test-mode** pack payment on Preview (18.5) or accept watching the first live pack in Production hour one.
-6. Explicit owner approval before any `vercel --prod`.
+1. **Neon backup (plan 2A):** identify Production by hostHash `d9e5e04eb3dd`; record the PITR anchor; create `pre-release-login-lockout-<date>`; run the verification checklist; dry-run the DDL on a child of the backup; `pg_dump` the six tables.
+2. **Stripe Dashboard (LIVE):** Developers > Webhooks: endpoint `https://saferu.com/api/webhooks/stripe`, Enabled, includes `checkout.session.completed` and `checkout.session.async_payment_succeeded` plus subscription and invoice events, recent deliveries 2xx, signing secret equals Production `STRIPE_WEBHOOK_SECRET` (compare last 4 characters). Settings > Billing > Customer portal: default configuration saved.
+3. **Vercel Production env:** `STRIPE_SECRET_KEY` starts with `sk_live`; `RESEND_FROM`, `NEXT_PUBLIC_APP_URL=https://saferu.com`, `SAFERU_COMMERCIAL_VALIDATION` absent.
+4. **B-1:** run the read-only SQL in plan 3A on Production Neon; compare with live one-time $10/$20/$50 payments; decide: leave as goodwill or labeled adjustments.
+5. **Neon console:** find and delete the orphan branch behind hostHash `cf09a2e471b5` after confirming it is not Production (18.1).
+6. **Decide** L-2 (accept lockout-DoS) and the goodwill-credit question (P-8).
+7. **Release window:** push `1a4a7d9` and the docs commits to GitHub (local `staging/ai-lean-v2` is several commits ahead of `origin`; nothing was pushed in this pass), clean clone **on the named branch**, `vercel --prod`, then the section 5 checks, including 3b on a throwaway member only (never a customer, `a@saferu.com`, or the admin).
+8. Optional: remove the test-only Stripe sandbox customer `cus_VijUkFUgnbjH5O` and subscription `sub_1UhI1vR5oqndPapkYm0Nxnoi` after you no longer need press-qa to be "paid" on Preview.
+
+

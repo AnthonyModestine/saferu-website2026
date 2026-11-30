@@ -5,7 +5,7 @@ Status: **PLAN ONLY. Nothing here has been run against Production.** Commercial 
 | | |
 |---|---|
 | Release candidate (code) | commit `1a4a7d957bacb087aa843cc58c5a426848df29bd` (`1a4a7d9`) on `staging/ai-lean-v2` = `917e849` (Press Center hardening) + `47f4456` (audit report/plan) + **login lockout and release prep**. Any later commit on the branch is documentation only (no code change); confirm with `git diff 1a4a7d9 HEAD --stat` before deploying |
-| Verified on Preview | `dpl_DixJ5Yks9AqaJtqpJRJ3yHqNTMQN`, alias `saferu-commercial-validation.vercel.app`, expected Neon hostHash `884539a08487`, Stripe **test** mode (SaferU Commercial Testing sandbox). Login lockout verified live (`PRESS_CENTER_AUDIT_REPORT.md` §18.2). Pack Checkout Session created unpaid (§18.5). After any Preview redeploy, confirm hostHash via release-plan step 5b before trusting results |
+| Verified on Preview | `dpl_DixJ5Yks9AqaJtqpJRJ3yHqNTMQN`, alias `saferu-commercial-validation.vercel.app`, Neon hostHash `884539a08487` (confirmed on this deployment), Stripe **test** mode (SaferU Commercial Testing sandbox `acct_1UfQv6R5oqndPapk`). Built from a clean clone of `1a4a7d9` on branch `staging/ai-lean-v2`. Login lockout (`PRESS_CENTER_AUDIT_REPORT.md` section 18.2), a paid test-mode `$20` pack purchase and an AI call on the purchased tokens (section 18.5) verified live. After any Preview redeploy, confirm hostHash via step 5b before trusting results |
 | Superseded RC | `917e849` / `dpl_5tLTiYtcGD2R1Bnw8oEWNo8pEMWL` (no login lockout). Do not ship it |
 | Currently in Production | `dpl_5iEpoVmnKBQyX4JZRx32dFN3XtWq` (saferu.com, www, saferu-backend.vercel.app), built by CLI from `c7fa0b6` + a dirty tree at 14:09 ET 2026-11-28. Not reproducible from git |
 | Production Neon hostHash | `d9e5e04eb3dd` (never use this value in a Preview deploy; the QA routes refuse it) |
@@ -216,7 +216,7 @@ How to compare (Dashboard, live mode): *Payments* filtered to one-time payments 
 
 ### 5.2 Should pass
 
-10. First real token-pack purchase (own card, smallest pack, refund after): the success page shows "N AI tokens added", balance rises by N, the ledger shows `pack_purchase`, a second webhook delivery is ignored (idempotent). *Preview (2026-11-29): hostHash `884539a08487` ledger for `press-qa@saferu.com` shows `pack_purchase` +50,000 then translate settle −3,000; Stripe test sandbox has no matching paid pack Checkout Session (only an unpaid `$20` session). Optional: pay that session with 4242 or run in-app pack checkout. Details in `PRESS_CENTER_AUDIT_REPORT.md` §18.5.*
+10. First real token-pack purchase (own card, smallest pack, refund after): the success page shows "N AI tokens added", balance rises by N, the ledger shows `pack_purchase`, a second webhook delivery is ignored (idempotent). *Preview rehearsal on 2026-11-29 (Stripe test mode, `$20` / 50,000-token pack, test card 4242, press-qa, hostHash `884539a08487`): checkout completed in the sandbox account `acct_1UfQv6R5oqndPapk`, "50,000 AI tokens added" shown, balance +50,000 exactly once, ledger `pack_purchase`, a replayed webhook was ignored, and a translate call settled 3,000 tokens from the purchased pack. Details in `PRESS_CENTER_AUDIT_REPORT.md` section 18.5. The Production run is the live-mode equivalent and is the only remaining unproven step.*
 11. Graphic Studio: one graphic settles at 10,000 tokens and one revise at 8,000.
 12. PDF export prints without placeholder text.
 13. History: sign in as two staff accounts in one browser; the second sees none of the first's drafts.
