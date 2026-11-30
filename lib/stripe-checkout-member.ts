@@ -7,6 +7,7 @@ import type Stripe from "stripe"
 import { stripe } from "@/lib/stripe"
 import { getMemberSession } from "@/lib/member-session"
 import { isMemberEmailVerified } from "@/lib/email-verification"
+import { isQualifyingPressCenterSubscription } from "@/lib/press-center-entitlement"
 
 export type CheckoutMember = {
   memberId: string
@@ -66,7 +67,7 @@ export async function getOrCreateStripeCustomerForMember(
   })
 }
 
-/** Block a second Press Center subscription for the same Stripe customer. */
+/** Block a second SaferU Press Center subscription for the same Stripe customer. */
 export async function assertNoActivePressCenterSubscription(
   customerId: string
 ): Promise<void> {
@@ -76,9 +77,9 @@ export async function assertNoActivePressCenterSubscription(
     const subs = await stripe.subscriptions.list({
       customer: customerId,
       status,
-      limit: 1,
+      limit: 20,
     })
-    if (subs.data.length > 0) {
+    if (subs.data.some((s) => isQualifyingPressCenterSubscription(s))) {
       throw new Error(
         "You already have an active Press Center subscription. Open Press Center or Manage Billing."
       )

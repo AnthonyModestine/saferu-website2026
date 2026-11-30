@@ -119,6 +119,7 @@ async function main() {
     customer: customer.id,
     default_payment_method: pm.id,
     items: [{ price: monthlyPrice.id }],
+    metadata: { productId: "pio-tool-monthly", saferu_commercial_validation: "1" },
   })
   results.subscriptionId = monthly.id
   results.subscriptionStatus = monthly.status
@@ -182,6 +183,7 @@ async function main() {
     customer: custA.id,
     default_payment_method: pmA.id,
     items: [{ price: annualPrice.id }],
+    metadata: { productId: "pio-tool-annual", saferu_commercial_validation: "1" },
   })
   assert.ok(annual.status === "active" || annual.status === "trialing")
   assert.equal(await getIsPaidByEmail(emailAnnual), true)
