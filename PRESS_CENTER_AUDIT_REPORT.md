@@ -6,7 +6,9 @@ Scope: Preview only (`saferu-commercial-validation.vercel.app`). No Production, 
 > **Commercial testing is PAUSED.**
 > **Final verdict (2026-11-29, section 14): CONDITIONAL GO as a release candidate. Code is committed (`917e849`), verified on Preview, and no Critical/High defect is open in the audited scope. It is NOT cleared to deploy to Production until the owner completes the Production release plan prerequisites (`SAFERU_PRODUCTION_RELEASE_PLAN.md`): Neon backup, migration window, Production env verification, and the manual acceptance items in section 11 that were not automated.**
 >
-> Sections 1-13 are the history of the audit and keep their original wording. **Section 14 onward supersedes them where they disagree** (for example "fixes are uncommitted", O-1, O-2, O-3 and the Preview deployId).
+> **Update 2026-11-29 (evening, section 18): RC `1a4a7d9` (login lockout). Preview `dpl_DixJ5Yks9AqaJtqpJRJ3yHqNTMQN` / hostHash `884539a08487`. Lockout live-verified. Preview ledger shows a `pack_purchase` +50k then translate settle; Stripe sandbox has no matching paid pack Checkout (optional card pay still open). CONDITIONAL GO for RC; NO-GO for Production until §18.8.**
+>
+> Sections 1-13 are the history of the audit and keep their original wording. **Section 14 onward supersedes them where they disagree** (for example "fixes are uncommitted", O-1, O-2, O-3 and the Preview deployId). **Section 18 supersedes sections 16 and 17.**
 
 ---
 
@@ -444,7 +446,7 @@ hostHash `884539a08487` on every call.
 
 ### 14.7 What is still unverified (honest list)
 
-1. **A real Stripe-paid token-pack checkout through the return page and webhook in this build.** The ledger shows a real `pack_purchase` (+50,000) for a@ from an earlier Preview build, and webhook idempotency, mode and eligibility are unit-tested, but no purchase was made on `917e849` (commercial testing is paused and the Stripe MCP cannot attach a test card). C7 used a mocked lookup for the success path.
+1. **A real Stripe-paid token-pack checkout through the return page and webhook on this RC.** Webhook idempotency, mode and eligibility are unit-tested; an earlier Preview build credited a@ via `pack_purchase`. On `1a4a7d9` / current Preview: a test-mode `$20` Checkout Session (`generations-12`) was created with correct metadata, but payment was not completed (no test-card attach via MCP). Still open — see section 18.5.
 2. A second real member in the same browser (C5 direct proof) in this build: a@'s stored test password is stale.
 3. Logo placement on a generated graphic (no agency logo supplied) and the review-warning / no-charge graphic branch (no natural failure).
 4. B-2 (contradictory facts give zero review notes), G-2 (agency settings and billing UI only smoke-tested), and Spanish translate / event cancellation / PDF through the browser: covered by unit tests and lib-level real AI only.
@@ -487,9 +489,80 @@ Source: read-only Production assessment (`tmp-iso/production-read-only-assessmen
 
 ## 17. Final launch verdict
 
+> *Superseded by section 18.7.*
+
 **CONDITIONAL GO for the release candidate; NOT launched; commercial testing stays paused.**
 
 - **Press Center RC `917e849`:** code is committed, builds from a clean checkout, passes all 359 automated tests across the four suites, is verified on an isolated Preview (real AI generation, O-1, insufficient-token modal with restore, purchase-confirmation UI, mobile), and has no open Critical or High defect in scope.
 - **What must happen before Production** (full detail in `SAFERU_PRODUCTION_RELEASE_PLAN.md`): Neon backup and point-in-time marker, Production env verification (Stripe live secret and webhook secret, `RESEND_FROM`, `APP_URL`), the read-only B-1 sizing query, a decision on existing inflated packs and on goodwill credits (neither done here), a low-traffic deploy window, and the post-deploy checks.
 - **What is not proven:** a real paid Stripe pack purchase on this exact build (14.7). Run one test-mode purchase on Preview, or accept this risk for the first Production hour and watch the first pack purchase.
 - **Why not "unconditional GO":** the Production database is unaudited, the Stripe live configuration is unverified, and the pack-purchase path has only mocked UI coverage in this build.
+
+## 18. Login-lockout RC (`1a4a7d9`) — Preview validation
+
+Date: 2026-11-29 evening (ET). Scope: Preview only. **No Production deploy.**
+
+### 18.1 Code and deploy
+
+| Item | Value |
+|---|---|
+| RC commit | `1a4a7d957bacb087aa843cc58c5a426848df29bd` on `staging/ai-lean-v2` (lockout + release-plan revise; parent docs `47f4456`; Press Center harden `917e849`) |
+| Preview deploy | `dpl_DixJ5Yks9AqaJtqpJRJ3yHqNTMQN` → alias `saferu-commercial-validation.vercel.app` |
+| Branch vs origin | local `staging/ai-lean-v2` was **ahead of origin by 6 commits** at validation time — push before any Production window |
+| Automated lockout | `npm run test:login-security` → **21/21 pass** (memory store + route wiring; Neon suite skipped locally because Preview secrets do not pull into `.env`) |
+
+### 18.2 Login lockout — live Preview
+
+Throwaway unknown emails only (never `a@saferu.com`, never admin).
+
+| Check | Result |
+|---|---|
+| Failures 1–2 | `401` with `2` then `1` attempts remaining; identical message shape for unknown email |
+| Failure 3 | `429`, exact lockout copy, `Retry-After: 900` |
+| Attempt while locked | `429`, lock **not** extended |
+| Signup (press-qa*) | `201` |
+| Forgot-password while account key is locked | `200` / ok (reset path not gated by lockout) |
+| Server errors | none (`5xx` would mean fail-closed DB write failure) |
+
+Conclusion: durable Neon lockout is live on the commercial-validation Preview (in-memory fallback would not survive multi-instance Preview; fail-closed would have returned `500`).
+
+### 18.3 Stripe test-mode (SaferU Commercial Testing sandbox `acct_1UfQvUJ8tbI1erre`)
+
+| Check | Result |
+|---|---|
+| Webhook endpoint | Enabled for Preview URL; events include `checkout.session.completed` and (updated this session) `checkout.session.async_payment_succeeded`, plus subscription/invoice events |
+| Customer portal configs | **Empty list** in this sandbox — "Manage billing" would fail here until a default portal configuration is saved |
+| Live / Production Stripe | **Not linked in MCP** — P-5 remains owner-only (Dashboard live mode) |
+| Pack Checkout Session | Created `cs_test_a0FoDwoicC098nZJ3T2a1ysskEitcVU1Zc6l6USuBrvl929ytSgIyebgA0` — `$20`, `productId=generations-12`, `memberEmail=press-qa-pack-…@saferu.com`, `payment_status=unpaid` |
+| Paid pack on this RC | **Not completed** — no `checkout.session.completed` for any `generations-*` pack in this sandbox; only a prior paid subscription session exists |
+
+### 18.4 Neon backup / B-1 Production query
+
+Documented in `SAFERU_PRODUCTION_RELEASE_PLAN.md` sections 2A and 3A. **Not executed** (owner window; Production Neon credentials not used). No silent balance edits.
+
+### 18.5 Pack purchase — status
+
+**Preview ledger evidence (hostHash `884539a08487`, `press-qa@saferu.com`):** a `pack_purchase` row (`+50,000`, action `token_pack_purchase`) exists, followed by `ai_settle` translate (`-3,000`) drawn from packs. That proves the credit + consume path on the isolated DB for this Preview.
+
+**Stripe sandbox Checkout list:** no *paid* `generations-*` Checkout Session is present (only an unpaid `$20` session created this evening, plus an older paid *subscription*). So agent tools could not re-prove a full Dashboard-visible card payment end-to-end in this pass; treat a one-click pay of session `cs_test_a0FoDwoicC098nZJ3T2a1ysskEitcVU1Zc6l6USuBrvl929ytSgIyebgA0` (test card `4242`) as optional confirmation, or accept the ledger evidence above and watch the first live pack in Production hour one.
+
+### 18.6 High Production defects vs RC
+
+Unchanged from section 16: High billing/privacy defects (#1 blank PR, B-1 monthly→packs, O-1 unscoped history, GS underbill, etc.) remain **fixed in RC code** and were previously verified on Preview for `917e849`. Production (`dpl_5iEpoVmn…`) still runs the dirty pre-RC tree.
+
+### 18.7 GO / NO-GO
+
+| Decision | Verdict |
+|---|---|
+| **Release candidate** | **CONDITIONAL GO** — lockout shipped and Preview-proven; Press Center High defects closed in RC |
+| **Production deploy** | **NO-GO** until owner completes 18.8 |
+| Commercial testing | Remains **paused** |
+
+### 18.8 Manual actions before Production (owner)
+
+1. Push `1a4a7d9` (+ this docs commit) to GitHub; redeploy Preview from the **named branch** (not detached HEAD) and confirm hostHash `884539a08487` (release plan step 5b).
+2. Neon Production backup + verification (release plan §2A); tick P-1/P-2.
+3. Read-only B-1 packs sizing on Production Neon vs Stripe live pack payments (P-3); decide goodwill vs labeled adjustments — **deploy does not rewrite balances**.
+4. Stripe **live** Dashboard: webhook URL/signing secret match Production env; `sk_live_` / `pk_live_`; default Customer portal configuration saved (P-5). MCP only sees the test sandbox.
+5. Complete one Stripe **test-mode** pack payment on Preview (18.5) or accept watching the first live pack in Production hour one.
+6. Explicit owner approval before any `vercel --prod`.

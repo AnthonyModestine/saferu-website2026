@@ -4,8 +4,8 @@ Status: **PLAN ONLY. Nothing here has been run against Production.** Commercial 
 
 | | |
 |---|---|
-| Release candidate (code) | commit `COMMIT_PLACEHOLDER` on `staging/ai-lean-v2` = `917e849` (Press Center hardening) + `47f4456` (audit report/plan) + **login lockout and release prep**. Fill in after the commit |
-| Verified on Preview | `DEPLOY_PLACEHOLDER`, alias `saferu-commercial-validation.vercel.app`, Neon hostHash `884539a08487`, Stripe **test** mode (SaferU Commercial Testing sandbox) |
+| Release candidate (code) | commit `1a4a7d957bacb087aa843cc58c5a426848df29bd` (`1a4a7d9`) on `staging/ai-lean-v2` = `917e849` (Press Center hardening) + `47f4456` (audit report/plan) + **login lockout and release prep**. Any later commit on the branch is documentation only (no code change); confirm with `git diff 1a4a7d9 HEAD --stat` before deploying |
+| Verified on Preview | `dpl_DixJ5Yks9AqaJtqpJRJ3yHqNTMQN`, alias `saferu-commercial-validation.vercel.app`, expected Neon hostHash `884539a08487`, Stripe **test** mode (SaferU Commercial Testing sandbox). Login lockout verified live (`PRESS_CENTER_AUDIT_REPORT.md` §18.2). Pack Checkout Session created unpaid (§18.5). After any Preview redeploy, confirm hostHash via release-plan step 5b before trusting results |
 | Superseded RC | `917e849` / `dpl_5tLTiYtcGD2R1Bnw8oEWNo8pEMWL` (no login lockout). Do not ship it |
 | Currently in Production | `dpl_5iEpoVmnKBQyX4JZRx32dFN3XtWq` (saferu.com, www, saferu-backend.vercel.app), built by CLI from `c7fa0b6` + a dirty tree at 14:09 ET 2026-11-28. Not reproducible from git |
 | Production Neon hostHash | `d9e5e04eb3dd` (never use this value in a Preview deploy; the QA routes refuse it) |
@@ -14,7 +14,7 @@ Status: **PLAN ONLY. Nothing here has been run against Production.** Commercial 
 ## 0. Rules for the release
 
 1. Deploy **a commit**, never a working tree. Push the RC commit (and any docs-only commit after it) to GitHub first so the deployment carries real git metadata.
-2. Deploy from a clean clone whose `origin` is the real GitHub URL (a git worktree or a local-path clone gets no git metadata from the Vercel CLI).
+2. Deploy from a clean clone whose `origin` is the real GitHub URL (a git worktree or a local-path clone gets no git metadata from the Vercel CLI). **Check the clone out on the named branch (`git checkout -B staging/ai-lean-v2 <sha>`), not a detached HEAD.** On 2026-11-29 a Preview deploy built from a detached HEAD (git ref `HEAD`) connected to a *different, empty* Neon database (hostHash `cf09a2e471b5`) than the validated Preview one (`884539a08487`); the same commit deployed from the branch used the right one. The Preview database appears to follow the git branch (the cause is not confirmed; likely Neon/Vercel preview branching or a branch-scoped override), so a wrong ref means a wrong database. After every Preview deploy, confirm the hostHash before testing (section 4, step 5b). Production-target deploys use Production-scoped variables and should not be affected, but the cause is unconfirmed: verify the build shows the expected branch and SHA before `vercel --prod`, and run the 5.1 checks.
 3. Low-traffic window, one person watching logs, rollback decision made in advance (section 7).
 4. No pricing, plan or Stripe catalog change in this release.
 5. The unstaged site/SEO/content-migration work (about, categories, sitemap, library graphics, Squarespace migration, `scripts/squarespace-graphics-migration/*`) is **not** part of this release. It needs its own plan; do not bundle it.
@@ -192,6 +192,7 @@ How to compare (Dashboard, live mode): *Payments* filtered to one-time payments 
 | 3 | Push the RC commit + any docs commit to GitHub. Do **not** merge the unstaged site work | owner |
 | 4 | Clone clean at the commit; confirm `git log -1` is the intended SHA and `git status` is clean | agent/owner |
 | 5 | `npm ci && npm run test:login-security && npm run test:commercial && npm run test:press-center && npx next build` | agent |
+| 5b | Preview only: after any Preview deploy, `GET /api/admin/preview-token-exhaust?email=press-qa@saferu.com` (header `x-saferu-preview-migrate` = deployed full SHA) must report `hostHash 884539a08487`. If it reports anything else, stop and redeploy from the named branch | agent |
 | 6 | **Preview rehearsal on the Production-shaped config is not possible** (Preview is isolated by design). Instead: deploy to Production with `vercel --prod` from the clean clone **only after** P-1 to P-6 and P-12 to P-16 are ticked | owner |
 | 7 | Watch the build, then the first 10 minutes of runtime logs (section 6) | owner |
 | 8 | Run post-deploy checks (section 5) with a **real test account and a throwaway member**, not a customer | owner |
@@ -215,7 +216,7 @@ How to compare (Dashboard, live mode): *Payments* filtered to one-time payments 
 
 ### 5.2 Should pass
 
-10. First real token-pack purchase (own card, smallest pack, refund after): the success page shows "N AI tokens added", balance rises by N, the ledger shows `pack_purchase`, a second webhook delivery is ignored (idempotent). *Preview result for the 50,000-token pack is in `PRESS_CENTER_AUDIT_REPORT.md` (login security RC section).*
+10. First real token-pack purchase (own card, smallest pack, refund after): the success page shows "N AI tokens added", balance rises by N, the ledger shows `pack_purchase`, a second webhook delivery is ignored (idempotent). *Preview (2026-11-29): hostHash `884539a08487` ledger for `press-qa@saferu.com` shows `pack_purchase` +50,000 then translate settle −3,000; Stripe test sandbox has no matching paid pack Checkout Session (only an unpaid `$20` session). Optional: pay that session with 4242 or run in-app pack checkout. Details in `PRESS_CENTER_AUDIT_REPORT.md` §18.5.*
 11. Graphic Studio: one graphic settles at 10,000 tokens and one revise at 8,000.
 12. PDF export prints without placeholder text.
 13. History: sign in as two staff accounts in one browser; the second sees none of the first's drafts.
