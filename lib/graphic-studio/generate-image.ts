@@ -90,6 +90,8 @@ export async function generateSafetyArtwork(opts: {
   topic?: string
   audience?: string
   creativeStrategy?: CreativeStrategy | null
+  /** Campaign-only: reserve corner when logo is null for post-composite branding. */
+  reserveBrandCorner?: "bottom-left" | "bottom-right" | null
 }): Promise<AiResult<GeneratedArtwork & { promptUsed: string }>> {
   const apiKey = process.env.OPENAI_API_KEY?.trim()
   if (!apiKey) return { ok: false, reason: "missing_api_key" }
@@ -110,6 +112,7 @@ export async function generateSafetyArtwork(opts: {
     topic: opts.topic,
     audience: opts.audience,
     creativeStrategy: opts.creativeStrategy,
+    reserveBrandCorner: opts.logo ? null : opts.reserveBrandCorner ?? null,
   })
 
   try {

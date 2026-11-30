@@ -1,0 +1,73 @@
+import assert from "node:assert/strict"
+import { describe, it } from "node:test"
+import {
+  buildCampaignVisualNotes,
+  defaultCreativeBrief,
+  normalizeCampaignCreativeBrief,
+  CONCISE_MESSAGING_TARGETS,
+} from "@/lib/weekly-campaigns/creative-brief"
+
+describe("weekly-campaigns creative brief", () => {
+  it("defaults holiday seasonal context from whyThisWeek for holiday themes", () => {
+    const brief = defaultCreativeBrief({
+      theme: "holiday",
+      title: "Christmas Fire Safety",
+      whyThisWeek: "Christmas week — tree lights and candles",
+    })
+    assert.match(brief.holidaySeasonalContext, /Christmas/i)
+    assert.ok(brief.motifs.some((m) => /seasonal/i.test(m)))
+    assert.match(brief.brandingRequirements, /logo/i)
+  })
+
+  it("normalizes partial saved briefs without dropping required fields", () => {
+    const normalized = normalizeCampaignCreativeBrief({
+      theme: "weather",
+      title: "Winter Storm Prep",
+      whyThisWeek: "Freeze warning this week",
+      summary: "Ice and power outages",
+      creativeBrief: {
+        theme: "weather",
+        holidaySeasonalContext: "",
+        visualIdentity: "Storm-ready community look",
+        palette: "",
+        setting: "Neighborhood streets in winter",
+        motifs: [],
+        photoIllustrationDirection: "",
+        typography: "",
+        tone: "",
+        include: [],
+        avoid: [],
+        brandingRequirements: "",
+      },
+    })
+    assert.equal(normalized.visualIdentity, "Storm-ready community look")
+    assert.ok(normalized.holidaySeasonalContext.length > 0)
+    assert.ok(normalized.palette.length > 0)
+    assert.ok(normalized.brandingRequirements.length > 0)
+  })
+
+  it("injects campaign creative brief and logo corner into visual notes", () => {
+    const brief = defaultCreativeBrief({
+      theme: "holiday",
+      title: "Holiday Travel Safety",
+      whyThisWeek: "Thanksgiving travel weekend",
+    })
+    const notes = buildCampaignVisualNotes({
+      brief,
+      campaignTitle: "Holiday Travel Safety",
+      whyThisWeek: "Thanksgiving travel weekend",
+      logoPlacement: "bottom-left",
+      revisionInstructions: "More festive roadside cues",
+    })
+    assert.match(notes, /CAMPAIGN CREATIVE BRIEF/)
+    assert.match(notes, /Thanksgiving/i)
+    assert.match(notes, /BOTTOM-LEFT/)
+    assert.match(notes, /do NOT draw any logo/i)
+    assert.match(notes, /More festive roadside cues/)
+  })
+
+  it("exposes concise messaging targets for planners", () => {
+    assert.equal(CONCISE_MESSAGING_TARGETS.headlineWords, "3–8 words")
+    assert.equal(CONCISE_MESSAGING_TARGETS.hardMaxMessageWords, 35)
+  })
+})

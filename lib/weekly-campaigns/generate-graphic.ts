@@ -1,0 +1,187 @@
+import "server-only"
+
+import { readFile } from "fs/promises"
+import path from "path"
+import { generateSafetyGraphic } from "@/lib/graphic-studio/generate"
+import { compositeAgencyLogo } from "@/lib/graphic-studio/logo-composite"
+import { bufferToDataUrl, dataUrlToBuffer } from "@/lib/graphic-studio/logo-assets"
+import { storeGraphicStudioImageFromDataUrl } from "@/lib/graphic-studio/store-image"
+import {
+  buildCampaignVisualNotes,
+  normalizeCampaignCreativeBrief,
+} from "@/lib/weekly-campaigns/creative-brief"
+import {
+  SAFERU_CAMPAIGN_LOGO_PATH,
+  type CampaignLogoPlacement,
+  type WeeklyCampaign,
+  type WeeklyCampaignPost,
+} from "@/lib/weekly-campaigns/types"
+
+export type CampaignGraphicResult = {
+  ok: true
+  brandedImageUrl: string
+  unbrandedImageUrl: string
+  logoPlacement: CampaignLogoPlacement
+  logoComposited: true
+  generationModel?: string
+  qaPassed?: boolean
+  reviewWarning?: string | null
+} | {
+  ok: false
+  reason: string
+  detail: string
+}
+
+async function loadSaferuLogoBuffer(): Promise<Buffer> {
+  const publicDir = path.resolve(process.cwd(), "public")
+  const filePath = path.resolve(publicDir, SAFERU_CAMPAIGN_LOGO_PATH.replace(/^\/+/, ""))
+  if (!filePath.startsWith(publicDir + path.sep) && filePath !== publicDir) {
+    throw new Error("Invalid SaferU logo path")
+  }
+  return readFile(filePath)
+}
+
+/**
+ * Campaign-specific graphic adapter.
+ * - Injects campaign creative brief into visualNotes
+ * - Generates WITHOUT AI-drawn logo (agencyLogoUrl null)
+ * - Programmatically composites SaferU logo bottom-left OR bottom-right
+ * - Stores both unbranded base and branded final when practical
+ */
+export async function generateCampaignSafetyGraphic(opts: {
+  campaign: WeeklyCampaign
+  post: WeeklyCampaignPost
+  logoPlacement?: CampaignLogoPlacement
+  revisionInstructions?: string
+}): Promise<CampaignGraphicResult> {
+  const placement: CampaignLogoPlacement =
+    opts.logoPlacement ||
+    opts.post.logoPlacement ||
+    opts.campaign.defaultLogoPlacement ||
+    "bottom-right"
+
+  const brief = normalizeCampaignCreativeBrief(opts.campaign)
+  const visualNotes = buildCampaignVisualNotes({
+    brief,
+    campaignTitle: opts.campaign.title,
+    whyThisWeek: opts.campaign.whyThisWeek,
+    logoPlacement: placement,
+    revisionInstructions:
+      opts.revisionInstructions?.trim() || opts.post.revisionInstructions?.trim(),
+  })
+
+  // Skip AI logo path entirely — programmatic composite is mandatory for campaigns.
+  const graphic = await generateSafetyGraphic({
+    approvedHeadline: opts.post.headline,
+    approvedMessage: opts.post.message,
+    messageFormat: opts.post.messageFormat,
+    visualConcept: opts.post.visualConcept,
+    importantVisualDetails: opts.post.importantVisualDetails,
+    visualNotes,
+    style: "Let SaferU Decide",
+    agencyLogoUrl: null,
+    topic: opts.post.topic,
+    audience: "General Community",
+    reserveBrandCorner: placement,
+  })
+
+  if (!graphic.ok) {
+    return {
+      ok: false,
+      reason: graphic.reason || "graphic_failed",
+      detail: graphic.detail || "Graphic generation failed",
+    }
+  }
+
+  const unbrandedBuffer = dataUrlToBuffer(graphic.data.imageDataUrl)
+  if (!unbrandedBuffer) {
+    return {
+      ok: false,
+      reason: "invalid_image",
+      detail: "Generated graphic could not be decoded",
+    }
+  }
+
+  let logoBuffer: Buffer
+  try {
+    logoBuffer = await loadSaferuLogoBuffer()
+  } catch {
+    return {
+      ok: false,
+      reason: "logo_missing",
+      detail: "SaferU logo asset could not be loaded for branding",
+    }
+  }
+
+  const brandedBuffer = await compositeAgencyLogo(unbrandedBuffer, logoBuffer, {
+    placement,
+  })
+
+  const idBase = `${opts.campaign.id}-${opts.post.id}-${Date.now().toString(36)}`
+  const [unbrandedStored, brandedStored] = await Promise.all([
+    storeGraphicStudioImageFromDataUrl(
+      `${idBase}-base`,
+      bufferToDataUrl(unbrandedBuffer)
+    ),
+    storeGraphicStudioImageFromDataUrl(
+      `${idBase}-branded`,
+      bufferToDataUrl(brandedBuffer)
+    ),
+  ])
+
+  return {
+    ok: true,
+    brandedImageUrl: brandedStored.url,
+    unbrandedImageUrl: unbrandedStored.url,
+    logoPlacement: placement,
+    logoComposited: true,
+    generationModel: graphic.data.generationModel,
+    qaPassed: graphic.data.qaPassed,
+    reviewWarning: graphic.data.reviewWarning,
+  }
+}
+
+/**
+ * Re-composite an existing unbranded base with a new logo placement (no AI regen).
+ */
+export async function rebrandCampaignGraphic(opts: {
+  unbrandedImageUrl: string
+  logoPlacement: CampaignLogoPlacement
+  storageId: string
+}): Promise<{ ok: true; brandedImageUrl: string } | { ok: false; detail: string }> {
+  try {
+    let unbranded: Buffer
+    if (opts.unbrandedImageUrl.startsWith("/")) {
+      const publicDir = path.resolve(process.cwd(), "public")
+      const filePath = path.resolve(publicDir, opts.unbrandedImageUrl.replace(/^\/+/, ""))
+      if (!filePath.startsWith(publicDir + path.sep)) {
+        return { ok: false, detail: "Invalid unbranded image path" }
+      }
+      unbranded = await readFile(filePath)
+    } else if (
+      opts.unbrandedImageUrl.startsWith("http://") ||
+      opts.unbrandedImageUrl.startsWith("https://")
+    ) {
+      const res = await fetch(opts.unbrandedImageUrl)
+      if (!res.ok) return { ok: false, detail: "Could not load unbranded graphic" }
+      unbranded = Buffer.from(await res.arrayBuffer())
+    } else {
+      return { ok: false, detail: "Unsupported unbranded image URL" }
+    }
+
+    const logo = await loadSaferuLogoBuffer()
+    const branded = await compositeAgencyLogo(unbranded, logo, {
+      placement: opts.logoPlacement,
+    })
+    const stored = await storeGraphicStudioImageFromDataUrl(
+      `${opts.storageId}-rebrand`,
+      bufferToDataUrl(branded)
+    )
+    return { ok: true, brandedImageUrl: stored.url }
+  } catch (err) {
+    return {
+      ok: false,
+      detail: err instanceof Error ? err.message : "Rebrand failed",
+    }
+  }
+}

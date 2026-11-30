@@ -30,12 +30,23 @@ export type LeanImagePromptInput = {
   importantVisualDetails?: string[]
   /** Pre-filtered constraints (used as-is when provided). */
   essentialSafetyConstraints?: string[]
+  /** Campaign-only: reserve corner for programmatic logo when no logo is attached. */
+  reserveBrandCorner?: "bottom-left" | "bottom-right" | null
 }
 
-function logoRequirement(hasLogo: boolean): string {
-  return hasLogo
-    ? "Preserve the supplied official agency logo without inventing or altering seals or badges. Do not add other commercial brand logos."
-    : "Do not invent a fake department badge, seal, or logo. Do not add commercial brand logos or fabricated agency branding."
+function logoRequirement(
+  hasLogo: boolean,
+  reserveBrandCorner?: "bottom-left" | "bottom-right" | null
+): string {
+  if (hasLogo) {
+    return "Preserve the supplied official agency logo without inventing or altering seals or badges. Do not add other commercial brand logos."
+  }
+  if (reserveBrandCorner === "bottom-left" || reserveBrandCorner === "bottom-right") {
+    const corner =
+      reserveBrandCorner === "bottom-left" ? "bottom-left" : "bottom-right"
+    return `Leave the ${corner} corner clear of text and critical subjects for a programmatic brand logo overlay. Do not draw any logo, badge, seal, or fabricated agency branding.`
+  }
+  return "Do not invent a fake department badge, seal, or logo. Do not add commercial brand logos or fabricated agency branding."
 }
 
 /**
@@ -105,7 +116,7 @@ export function compileLeanImagePrompt(input: LeanImagePromptInput): string {
   lines.push(
     "- Do not introduce unsupported information or unapproved text (including speech bubbles, phone-screen messages, slogans, URLs, or hashtags)."
   )
-  lines.push(`- ${logoRequirement(input.hasLogoReference)}`)
+  lines.push(`- ${logoRequirement(input.hasLogoReference, input.reserveBrandCorner)}`)
   for (const c of extras) {
     lines.push(`- ${c}`)
   }

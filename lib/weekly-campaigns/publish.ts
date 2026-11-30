@@ -6,6 +6,7 @@ import { baseArticleExists } from "@/lib/content-merged"
 import { setArticlePublished } from "@/lib/content-visibility"
 import { loadVisibility, persistVisibility } from "@/lib/content-visibility-persist"
 import { revalidateContentPages } from "@/lib/revalidate-content"
+import { campaignPublishGateError } from "@/lib/weekly-campaigns/publish-gate"
 import {
   getWeeklyCampaignBatch,
   saveWeeklyCampaignBatch,
@@ -39,10 +40,10 @@ export async function decideWeeklyCampaign(opts: {
   if (campaign.status !== "ready") {
     throw new Error("Finish building all graphics before approving this campaign")
   }
-  const missing = campaign.posts.filter((p) => p.status !== "ready" || !p.imageUrl)
-  if (missing.length > 0) {
-    throw new Error("Every post needs a ready graphic before publishing")
-  }
+
+  // See publish-gate.ts for NEW vs LEGACY branding rules.
+  const gateError = campaignPublishGateError(campaign)
+  if (gateError) throw new Error(gateError)
 
   await Promise.all([loadCmsAdditions(), loadVisibility()])
 

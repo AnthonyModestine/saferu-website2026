@@ -183,11 +183,22 @@ Return strict JSON with fields:
 headline, message, message_format, visual_concept, important_visual_details, source_records, creative_strategy, research_confidence`
 }
 
-function logoInstruction(hasLogoReference: boolean): string {
-  return hasLogoReference
-    ? `AGENCY BRANDING
+function logoInstruction(
+  hasLogoReference: boolean,
+  reserveBrandCorner?: "bottom-left" | "bottom-right" | null
+): string {
+  if (hasLogoReference) {
+    return `AGENCY BRANDING
 Second attached image = REAL official logo. Place that exact logo bottom-right (~14–18% canvas width). Do not redraw/recolor/invent a badge. No empty logo placeholder box. One logo only.`
-    : `Do not invent a fake department badge, seal, patch, crest, or logo.`
+  }
+  if (reserveBrandCorner === "bottom-left" || reserveBrandCorner === "bottom-right") {
+    const corner =
+      reserveBrandCorner === "bottom-left" ? "BOTTOM-LEFT" : "BOTTOM-RIGHT"
+    return `BRANDING SPACE (programmatic logo later)
+Leave the ${corner} corner clear of headline/message text and critical subjects (~14–18% canvas width zone).
+Do NOT draw any logo, badge, seal, patch, crest, wordmark, or empty logo box — branding is composited after generation.`
+  }
+  return `Do not invent a fake department badge, seal, patch, crest, or logo.`
 }
 
 function messageFormatBlock(messageFormat?: string): string {
@@ -239,6 +250,7 @@ export function buildOriginalSaferuImagePrompt(opts: {
   visualNotes: string
   style: string
   hasLogoReference: boolean
+  reserveBrandCorner?: "bottom-left" | "bottom-right" | null
 }): string {
   const details =
     opts.importantVisualDetails.length > 0
@@ -288,7 +300,7 @@ You have creative freedom for composition, lighting, and hierarchy. Keep the sce
 VISUAL ACCURACY
 Do not depict unsafe behavior as recommended. Avoid gore and fearmongering.
 
-${logoInstruction(opts.hasLogoReference)}
+${logoInstruction(opts.hasLogoReference, opts.reserveBrandCorner)}
 
 FINAL INTERNAL CHECK
 Verify exact approved text, phone readability, teaching relevance, and official credibility before finalizing.`
@@ -307,6 +319,7 @@ export function buildOptimizedImagePrompt(opts: {
   topic?: string
   audience?: string
   creativeStrategy?: CreativeStrategy | null
+  reserveBrandCorner?: "bottom-left" | "bottom-right" | null
 }): string {
   const details =
     opts.importantVisualDetails.length > 0
@@ -353,11 +366,11 @@ ${details ? `IMPORTANT VISUAL DETAILS:\n${details}` : ""}
 
 TECHNICAL
 - Phone-first readability: strong contrast; headline clearly larger than body; no clipped text; keep type off faces/busy detail.
-- Continuous scene — no empty reserved boxes.
+- ${opts.reserveBrandCorner ? "Keep critical text/subjects clear of the reserved brand corner; do not draw a logo box." : "Continuous scene — no empty reserved boxes."}
 - Visual must teach the lesson; never depict unsafe behavior as recommended.
 - No gore, fearmongering, or stereotypical "criminal" caricatures.
 
-${logoInstruction(opts.hasLogoReference)}
+${logoInstruction(opts.hasLogoReference, opts.reserveBrandCorner)}
 
 Execute the selected creative concept with professional restraint. Do not collapse into a generic centered stock template unless that concept was deliberately selected.`
 }
@@ -376,6 +389,11 @@ export function buildImagePrompt(opts: {
   topic?: string
   audience?: string
   creativeStrategy?: CreativeStrategy | null
+  /**
+   * When logo is NOT attached (hasLogoReference false), optionally reserve a corner
+   * for programmatic branding. Customer Graphic Studio leaves this unset.
+   */
+  reserveBrandCorner?: "bottom-left" | "bottom-right" | null
 }): string {
   const promptMode = process.env.SAFERU_AI_PROMPT_MODE?.trim().toLowerCase() || ""
 
@@ -425,6 +443,7 @@ export function buildImagePrompt(opts: {
       creativeStrategy: validated?.ok ? strategy : null,
       hasLogoReference: opts.hasLogoReference,
       importantVisualDetails: opts.importantVisualDetails,
+      reserveBrandCorner: opts.reserveBrandCorner,
     })
   }
 
@@ -460,21 +479,7 @@ export function buildImagePrompt(opts: {
 
   const formatBlock = messageFormatBlock(opts.messageFormat)
 
-  const logoBlock = opts.hasLogoReference
-    ? `AGENCY LOGO (attached image — REQUIRED)
-
-The second attached image is the REAL official agency logo.
-
-Place THAT exact logo on the finished graphic in the BOTTOM-RIGHT.
-
-CRITICAL LOGO RULES:
-- Use the attached logo AS-IS. Do not redraw, restyle, recolor, rewrite text, simplify, or invent a new badge/seal/patch/crest.
-- Do NOT leave an empty box, cutout, white rectangle, or "logo placeholder" area.
-- Do NOT crop or cut off the main scene to reserve empty space for a logo.
-- ONLY change allowed: scale the logo LARGER so it reads clearly on a 16:9 safety graphic (about 14–18% of canvas width). Keep original proportions and transparency.
-- One logo only. No duplicate logos.
-- Integrate it into the design so the full graphic stays continuous — text and scene should flow around it, not stop short for a blank zone.`
-    : `Do not invent a fake department badge, seal, patch, crest, or logo.`
+  const logoBlock = logoInstruction(opts.hasLogoReference, opts.reserveBrandCorner)
 
   const creativeBlock = shouldAttachCreativeBrief()
     ? creativeBriefToPromptBlock(
