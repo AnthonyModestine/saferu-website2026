@@ -11,6 +11,7 @@ import {
   updateCampaignPostMessage,
   flagStaleYearPosts,
 } from "@/lib/weekly-campaigns/edit"
+import { captionAdjustment } from "@/lib/weekly-campaigns/caption-adjustments"
 import type { CampaignEditOp } from "@/lib/weekly-campaigns/types"
 
 export const maxDuration = 120
@@ -56,6 +57,23 @@ export async function POST(request: Request) {
 
     if (action === "duplicate-as-draft") {
       const batch = await duplicateCampaignAsEditableDraft({ batchId, campaignId })
+      return NextResponse.json({ ok: true, batch })
+    }
+
+    if (action === "adjust-caption") {
+      const postId = String(body.postId || "").trim()
+      const adjustment = captionAdjustment(String(body.style || ""))
+      if (!postId || !adjustment) {
+        return NextResponse.json({ error: "postId and a caption style are required" }, { status: 400 })
+      }
+      const batch = await updateCampaignPostMessage({
+        batchId,
+        campaignId,
+        postId,
+        rewrite: true,
+        fields: ["caption"],
+        instructions: adjustment.instructions,
+      })
       return NextResponse.json({ ok: true, batch })
     }
 

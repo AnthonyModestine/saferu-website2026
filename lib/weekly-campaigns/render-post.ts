@@ -2,6 +2,7 @@ import "server-only"
 
 import { generateSafetySocialCaption } from "@/lib/graphic-studio/social-caption"
 import { generateCampaignSafetyGraphic } from "@/lib/weekly-campaigns/generate-graphic"
+import { markCampaignPostsForRedo } from "@/lib/weekly-campaigns/redo-images"
 import { sanitizeCampaignError } from "@/lib/weekly-campaigns/sanitize"
 import {
   getWeeklyCampaignBatch,
@@ -447,6 +448,24 @@ export async function renderNextPendingPostInBatch(
 
   await saveWeeklyCampaignBatch(batch)
   return { batch, rendered: false, remaining: 0 }
+}
+
+export async function queueCampaignImageRedo(opts: {
+  batchId: string
+  campaignId: string
+}): Promise<{ batch: WeeklyCampaignBatch; queued: number }> {
+  const batch = await getWeeklyCampaignBatch(opts.batchId)
+  if (!batch) throw new Error("Campaign batch not found")
+  const campaign = batch.campaigns.find((item) => item.id === opts.campaignId)
+  if (!campaign) throw new Error("Campaign not found")
+  if (campaign.status === "approved" || campaign.status === "rejected") {
+    throw new Error("This article can no longer be changed")
+  }
+  clearStaleGenerationLock(batch)
+  const liveId = batch.generationLock?.postId
+  const queued = markCampaignPostsForRedo(campaign, { skipPostId: liveId || undefined })
+  await saveWeeklyCampaignBatch(batch)
+  return { batch, queued }
 }
 
 export async function prepareBatchForManualRetry(batchId: string): Promise<{

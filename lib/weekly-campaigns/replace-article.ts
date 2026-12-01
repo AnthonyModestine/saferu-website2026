@@ -1,0 +1,242 @@
+import "server-only"
+
+import { z } from "zod"
+import {
+  campaignChatParams,
+  campaignWriterModels,
+  isRetryableModelError,
+} from "@/lib/weekly-campaigns/campaign-models"
+import { defaultCreativeBrief } from "@/lib/weekly-campaigns/creative-brief"
+import { buildCampaignDateContext } from "@/lib/weekly-campaigns/date-context"
+import { weekKeyFor } from "@/lib/weekly-campaigns/schedule"
+import {
+  getWeeklyCampaignBatch,
+  listWeeklyCampaignBatches,
+  saveWeeklyCampaignBatch,
+} from "@/lib/weekly-campaigns/store"
+import type {
+  CampaignAgencyAudience,
+  CampaignTheme,
+  WeeklyCampaign,
+  WeeklyCampaignBatch,
+  WeeklyCampaignPost,
+} from "@/lib/weekly-campaigns/types"
+
+const messageFormatSchema = z.preprocess((value) => {
+  const raw = String(value ?? "paragraph").trim().toLowerCase()
+  if (raw === "callout" || raw === "call-out") return "callout"
+  if (raw === "bullets" || raw === "bullet" || raw === "list") return "bullets"
+  return "paragraph"
+}, z.enum(["paragraph", "callout", "bullets"]))
+
+const detailsSchema = z.preprocess((value) => {
+  if (Array.isArray(value)) return value.map((item) => String(item).trim()).filter(Boolean)
+  if (typeof value === "string" && value.trim()) {
+    return value
+      .split(/\n|;|\|/)
+      .map((part) => part.replace(/^[-•*\d.)\s]+/, "").trim())
+      .filter(Boolean)
+  }
+  return []
+}, z.array(z.string()).default([]))
+
+const postSchema = z.object({
+  topic: z.string().min(1),
+  headline: z.string().min(1).max(80),
+  message: z.string().min(1).max(280),
+  messageFormat: messageFormatSchema.default("paragraph"),
+  visualConcept: z.string().min(1),
+  importantVisualDetails: detailsSchema,
+  caption: z.string().min(1).max(1800),
+})
+
+const campaignSchema = z.object({
+  title: z.string().min(1),
+  summary: z.string().min(1),
+  theme: z.enum(["seasonal", "weather", "crime_trend", "holiday", "community_safety"]),
+  whyThisWeek: z.string().min(1),
+  agencyAudience: z
+    .enum(["police", "fire", "emergency_management", "general"])
+    .default("general"),
+  posts: z.array(postSchema).min(1).max(6),
+})
+
+function id(prefix: string): string {
+  return `${prefix}_${Date.now().toString(36)}_${Math.random().toString(36).slice(2, 8)}`
+}
+
+function addDays(isoDate: string, days: number): string {
+  const [year, month, day] = isoDate.split("-").map(Number)
+  const date = new Date(Date.UTC(year, month - 1, day + days))
+  const y = date.getUTCFullYear()
+  const m = String(date.getUTCMonth() + 1).padStart(2, "0")
+  const d = String(date.getUTCDate()).padStart(2, "0")
+  return `${y}-${m}-${d}`
+}
+
+function extractJson(raw: string): unknown {
+  const trimmed = raw.trim().replace(/^```json\s*/i, "").replace(/```$/, "")
+  const start = trimmed.indexOf("{")
+  const end = trimmed.lastIndexOf("}")
+  if (start < 0 || end <= start) throw new Error("The new article did not come back as JSON")
+  return JSON.parse(trimmed.slice(start, end + 1))
+}
+
+async function writeReplacement(prompt: string): Promise<z.infer<typeof campaignSchema>> {
+  const apiKey = process.env.OPENAI_API_KEY?.trim()
+  if (!apiKey) throw new Error("OPENAI_API_KEY is not set")
+  const { default: OpenAI } = await import("openai")
+  const openai = new OpenAI({ apiKey })
+  let lastError = "Could not write a replacement article"
+  for (const model of campaignWriterModels()) {
+    try {
+      const completion = await openai.chat.completions.create({
+        ...campaignChatParams(model),
+        response_format: { type: "json_object" },
+        messages: [
+          {
+            role: "system",
+            content:
+              "You are SaferU's public information officer. Return only JSON. Do not invent statistics, laws, local incidents, or agency names.",
+          },
+          { role: "user", content: prompt },
+        ],
+      })
+      const text = completion.choices[0]?.message?.content?.trim()
+      if (!text) {
+        lastError = "The new article came back empty"
+        continue
+      }
+      const json = extractJson(text) as { campaign?: unknown }
+      const parsed = campaignSchema.safeParse(json.campaign ?? json)
+      if (!parsed.success) {
+        lastError = `The new article was not usable: ${parsed.error.message}`
+        continue
+      }
+      return parsed.data
+    } catch (err) {
+      lastError = err instanceof Error ? err.message : String(err)
+      if (!isRetryableModelError(err)) break
+    }
+  }
+  throw new Error(lastError)
+}
+
+export async function replaceCampaignWithNewArticle(opts: {
+  batchId: string
+  campaignId: string
+}): Promise<{ batch: WeeklyCampaignBatch; campaignId: string }> {
+  const batch = await getWeeklyCampaignBatch(opts.batchId)
+  if (!batch) throw new Error("Campaign batch not found")
+  const index = batch.campaigns.findIndex((campaign) => campaign.id === opts.campaignId)
+  const current = batch.campaigns[index]
+  if (!current) throw new Error("Campaign not found")
+  if (current.status === "approved") throw new Error("A published article cannot be replaced here")
+  if (current.status === "rejected") throw new Error("This article was already removed")
+
+  const avoid = batch.campaigns
+    .filter((campaign) => campaign.status !== "rejected")
+    .map((campaign) => `${campaign.title}: ${campaign.posts.map((post) => post.headline).join("; ")}`)
+    .join("\n")
+  const dateCtx = buildCampaignDateContext({
+    weekLabel: batch.weekLabel,
+    createdAt: batch.createdAt,
+  })
+  const draft = await writeReplacement(`Replace one deleted SaferU article with a different public-safety article for this same week.
+${dateCtx.promptBlock}
+
+Do not repeat these articles or lessons:
+${avoid || current.title}
+
+Write exactly 4 posts. Each post teaches a different action. Vary the sentence shape. Captions are what the agency posts under the graphic.
+No invented statistics, crime trends, laws, phone numbers, or local incidents.
+The image model will design each graphic later. visualConcept is only a picture suggestion.
+
+Return JSON:
+{
+  "campaign": {
+    "title": "",
+    "summary": "",
+    "theme": "seasonal|weather|crime_trend|holiday|community_safety",
+    "whyThisWeek": "",
+    "agencyAudience": "police|fire|emergency_management|general",
+    "posts": [
+      {
+        "topic": "",
+        "headline": "",
+        "message": "",
+        "messageFormat": "paragraph|callout|bullets",
+        "visualConcept": "",
+        "importantVisualDetails": [],
+        "caption": ""
+      }
+    ]
+  }
+}`)
+
+  const start = batch.weekKey || weekKeyFor()
+  const theme = draft.theme as CampaignTheme
+  const posts: WeeklyCampaignPost[] = draft.posts.slice(0, 4).map((post) => ({
+    id: id("post"),
+    topic: post.topic.trim(),
+    headline: post.headline.trim(),
+    message: post.message.trim(),
+    messageFormat: post.messageFormat,
+    visualConcept: post.visualConcept.trim(),
+    importantVisualDetails: post.importantVisualDetails,
+    caption: post.caption.trim(),
+    imageUrl: null,
+    status: "planned",
+    logoPlacement: "auto",
+    logoSize: "medium",
+    renderAttempts: 0,
+  }))
+  const replacement: WeeklyCampaign = {
+    id: id("camp"),
+    title: draft.title.trim(),
+    summary: draft.summary.trim(),
+    theme,
+    whyThisWeek: draft.whyThisWeek.trim(),
+    creativeBrief: defaultCreativeBrief({
+      theme,
+      title: draft.title.trim(),
+      whyThisWeek: draft.whyThisWeek.trim(),
+      summary: draft.summary.trim(),
+      weekLabel: batch.weekLabel,
+      createdAt: batch.createdAt,
+    }),
+    posts,
+    status: "pending_graphics",
+    defaultLogoPlacement: "auto",
+    defaultLogoSize: "medium",
+    agencyAudience: draft.agencyAudience as CampaignAgencyAudience,
+    publicationStart: start,
+    publicationEnd: addDays(start, 6),
+    timingReason: draft.whyThisWeek.trim(),
+    evergreen: false,
+    sources: [],
+  }
+
+  current.status = "rejected"
+  current.decidedAt = new Date().toISOString()
+  const latest = (await listWeeklyCampaignBatches())[0]
+  const visible = latest && latest.id !== batch.id ? latest : batch
+  if (visible === batch) {
+    batch.campaigns.splice(index, 0, replacement)
+  } else {
+    visible.campaigns.push(replacement)
+  }
+  visible.status = "open"
+  batch.status = batch.campaigns.some(
+    (campaign) =>
+      campaign.status === "planning" ||
+      campaign.status === "pending_graphics" ||
+      campaign.status === "ready" ||
+      campaign.status === "saved"
+  )
+    ? "open"
+    : "closed"
+  await saveWeeklyCampaignBatch(batch)
+  if (visible !== batch) await saveWeeklyCampaignBatch(visible)
+  return { batch: visible, campaignId: replacement.id }
+}

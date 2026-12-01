@@ -23,6 +23,10 @@ import {
   Maximize2,
   ImageIcon,
 } from "lucide-react"
+import {
+  CAPTION_ADJUSTMENTS,
+  type CaptionAdjustmentId,
+} from "@/lib/weekly-campaigns/caption-adjustments"
 import type {
   WeeklyCampaign,
   WeeklyCampaignBatch,
@@ -197,6 +201,7 @@ export function WeeklyCampaignsClient() {
   const [decidingId, setDecidingId] = useState<string | null>(null)
   const [busyPostId, setBusyPostId] = useState<string | null>(null)
   const [addingId, setAddingId] = useState<string | null>(null)
+  const [redoingId, setRedoingId] = useState<string | null>(null)
   const [error, setError] = useState<string | null>(null)
   const [notice, setNotice] = useState<string | null>(null)
   const [librarySection, setLibrarySection] = useState<LibrarySection>("current")
@@ -219,12 +224,6 @@ export function WeeklyCampaignsClient() {
     models?: { writer?: string; image?: string; vision?: string }
     budget?: { imageCap?: number; usd?: number }
   } | null>(null)
-  const [replaceTarget, setReplaceTarget] = useState<{
-    campaign: WeeklyCampaign
-    post: WeeklyCampaignPost
-    batchId: string
-  } | null>(null)
-  const [replacePrompt, setReplacePrompt] = useState("")
   const [addTarget, setAddTarget] = useState<{
     campaign: WeeklyCampaign
     sourceBatch: WeeklyCampaignBatch
@@ -732,16 +731,21 @@ export function WeeklyCampaignsClient() {
 
   const deletePost = async (
     campaign: WeeklyCampaign,
-    postId: string,
+    post: WeeklyCampaignPost,
     sourceBatch: WeeklyCampaignBatch
   ) => {
-    if (campaign.posts.length <= 1) {
-      setError("Keep at least one post, or delete the whole article.")
+    if (
+      typeof window !== "undefined" &&
+      !window.confirm(
+        `Delete “${post.headline}”? A new post will take its place and its image will start.`
+      )
+    ) {
       return
     }
-    setBusyPostId(postId)
+    setBusyPostId(post.id)
     setBatch(sourceBatch)
     setError(null)
+    setNotice("Writing a new post…")
     try {
       const res = await fetch("/api/admin/weekly-campaigns/delete-post", {
         method: "POST",
@@ -750,76 +754,54 @@ export function WeeklyCampaignsClient() {
         body: JSON.stringify({
           batchId: sourceBatch.id,
           campaignId: campaign.id,
-          postId,
+          postId: post.id,
         }),
       })
       const data = await res.json().catch(() => ({}))
-      if (!res.ok) throw new Error(data.error || "Could not delete post")
-      setBatch(data.batch as WeeklyCampaignBatch)
-      setNotice("Post deleted.")
+      if (!res.ok) throw new Error(data.error || "Could not replace the post")
+      if (data.batch) setBatch(data.batch as WeeklyCampaignBatch)
+      setNotice(data.message || "A new post is in its place and its image is starting.")
+      await loadAutomation()
     } catch (err) {
-      setError(err instanceof Error ? err.message : "Could not delete post")
+      setError(err instanceof Error ? err.message : "Could not replace the post")
     } finally {
       setBusyPostId(null)
     }
   }
 
-  const replacePost = async () => {
-    if (!replaceTarget) return
-    const { campaign, post, batchId } = replaceTarget
-    const prompt = replacePrompt.trim()
-    if (!prompt) {
-      setError("Say what you want this post replaced with.")
+  const replaceArticle = async (campaign: WeeklyCampaign, sourceBatch: WeeklyCampaignBatch) => {
+    if (
+      typeof window !== "undefined" &&
+      !window.confirm(
+        `Delete “${campaign.title}”? A new article will take its place and its images will start.`
+      )
+    ) {
       return
     }
-    setBusyPostId(post.id)
+    setDecidingId(campaign.id)
     setError(null)
-    setNotice(`Replacing “${post.headline}”…`)
+    setNotice("Writing a new article…")
     try {
-      const res = await fetch("/api/admin/weekly-campaigns/replace-post", {
+      const res = await fetch("/api/admin/weekly-campaigns/replace-article", {
         method: "POST",
         credentials: "same-origin",
         headers: { "Content-Type": "application/json" },
-        body: JSON.stringify({
-          action: "immediate",
-          batchId,
-          campaignId: campaign.id,
-          postId: post.id,
-          instructions: prompt,
-        }),
+        body: JSON.stringify({ batchId: sourceBatch.id, campaignId: campaign.id }),
       })
       const data = await res.json().catch(() => ({}))
-      if (!res.ok) throw new Error(data.error || "Could not replace post")
-      let next = data.batch as WeeklyCampaignBatch
-      setBatch(next)
-      setReplaceTarget(null)
-      setReplacePrompt("")
-      setNotice("Post text replaced — generating new graphic…")
-
-      const renderRes = await fetch("/api/admin/weekly-campaigns/render", {
-        method: "POST",
-        credentials: "same-origin",
-        headers: { "Content-Type": "application/json" },
-        body: JSON.stringify({
-          batchId: next.id,
-          campaignId: campaign.id,
-          postId: post.id,
-        }),
-      })
-      const renderData = await renderRes.json().catch(() => ({}))
-      if (!renderRes.ok) throw new Error(renderData.error || "Graphic generation failed")
-      next = renderData.batch as WeeklyCampaignBatch
-      setBatch(next)
-      setNotice("Post replaced with new topic, graphic, and caption.")
-    } catch (err) {
-      setError(err instanceof Error ? err.message : "Could not replace post")
+      if (!res.ok) throw new Error(data.error || "Could not replace the article")
+      setLibrarySection("current")
+      setNotice(data.message || "A new article is in its place. Its images are starting.")
       await load()
+      await loadAutomation()
+    } catch (err) {
+      setError(err instanceof Error ? err.message : "Could not replace the article")
     } finally {
-      setBusyPostId(null)
+      setDecidingId(null)
     }
   }
 
-  const retryPost = async (
+  const redoImage = async (
     campaign: WeeklyCampaign,
     post: WeeklyCampaignPost,
     sourceBatch: WeeklyCampaignBatch
@@ -827,7 +809,7 @@ export function WeeklyCampaignsClient() {
     setBusyPostId(post.id)
     setBatch(sourceBatch)
     setError(null)
-    setNotice(`Retrying graphic for “${post.headline}”…`)
+    setNotice(`Making a new image for “${post.headline}”…`)
     try {
       const res = await fetch("/api/admin/weekly-campaigns/retry", {
         method: "POST",
@@ -837,22 +819,83 @@ export function WeeklyCampaignsClient() {
           batchId: sourceBatch.id,
           campaignId: campaign.id,
           postId: post.id,
-          revisionInstructions:
-            "Stronger SaferU branding: incorporate the official SaferU logo clearly in the bottom-left or bottom-right corner. Logo must be large enough to read, high contrast, correct proportions, with clear space around it.",
+          redo: true,
         }),
       })
       const data = await res.json().catch(() => ({}))
-      if (!res.ok) throw new Error(data.error || "Retry failed")
+      if (!res.ok) throw new Error(data.error || "Could not redo the image")
       if (data.batch) setBatch(data.batch as WeeklyCampaignBatch)
       setNotice(
-        data.queued || data.already
-          ? data.message || `“${post.headline}” is queued and will generate next.`
-          : `Graphic ready for “${post.headline}”.`
+        data.queued
+          ? data.message || "This image is queued and will start next."
+          : `New image ready for “${post.headline}”.`
       )
-      await load()
+      await loadAutomation()
     } catch (err) {
-      setError(err instanceof Error ? err.message : "Retry failed")
+      setError(err instanceof Error ? err.message : "Could not redo the image")
       await load()
+    } finally {
+      setBusyPostId(null)
+    }
+  }
+
+  const redoArticleImages = async (campaign: WeeklyCampaign, sourceBatch: WeeklyCampaignBatch) => {
+    setRedoingId(campaign.id)
+    setBatch(sourceBatch)
+    setError(null)
+    setNotice("Starting new images for this article…")
+    try {
+      const res = await fetch("/api/admin/weekly-campaigns/retry", {
+        method: "POST",
+        credentials: "same-origin",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({
+          batchId: sourceBatch.id,
+          campaignId: campaign.id,
+          scope: "campaign",
+        }),
+      })
+      const data = await res.json().catch(() => ({}))
+      if (!res.ok) throw new Error(data.error || "Could not redo the images")
+      if (data.batch) setBatch(data.batch as WeeklyCampaignBatch)
+      setNotice(data.message || "New images for this article are starting.")
+      await loadAutomation()
+    } catch (err) {
+      setError(err instanceof Error ? err.message : "Could not redo the images")
+    } finally {
+      setRedoingId(null)
+    }
+  }
+
+  const adjustCaption = async (
+    campaign: WeeklyCampaign,
+    post: WeeklyCampaignPost,
+    sourceBatch: WeeklyCampaignBatch,
+    style: CaptionAdjustmentId
+  ) => {
+    setBusyPostId(post.id)
+    setBatch(sourceBatch)
+    setError(null)
+    setNotice("Updating the social message…")
+    try {
+      const res = await fetch("/api/admin/weekly-campaigns/edit", {
+        method: "POST",
+        credentials: "same-origin",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({
+          action: "adjust-caption",
+          batchId: sourceBatch.id,
+          campaignId: campaign.id,
+          postId: post.id,
+          style,
+        }),
+      })
+      const data = await res.json().catch(() => ({}))
+      if (!res.ok) throw new Error(data.error || "Could not update the social message")
+      if (data.batch) setBatch(data.batch as WeeklyCampaignBatch)
+      setNotice("Social message updated.")
+    } catch (err) {
+      setError(err instanceof Error ? err.message : "Could not update the social message")
     } finally {
       setBusyPostId(null)
     }
@@ -896,6 +939,11 @@ export function WeeklyCampaignsClient() {
             Campaigns are prepared automatically on Mondays at 9:00 AM Eastern. Review them
             here, then publish one to What’s New when you are ready. Publishing one does not
             discard the others.
+          </p>
+          <p className="mt-2 text-sm text-slate-600">
+            Redo image makes a new picture for one post. Redo all images does the whole article.
+            Delete asks the AI for a replacement, and that image starts on its own. Longer, Shorter,
+            and More personal change the social message under the picture.
           </p>
         </div>
         <div className="flex gap-2">
@@ -1159,7 +1207,7 @@ export function WeeklyCampaignsClient() {
               ready === total &&
               total > 0
             const campaignActionBusy =
-              decidingId === campaign.id || addingId === campaign.id
+              decidingId === campaign.id || addingId === campaign.id || redoingId === campaign.id
             const generatingThisCampaign = renderingId === campaign.id
             const logoFallbackCount = campaign.posts.filter(
               (p) => p.logoSource === "programmatic_composite_last_resort"
@@ -1193,8 +1241,7 @@ export function WeeklyCampaignsClient() {
                       </p>
                       {logoFallbackCount > 0 && (
                         <p className="text-xs font-medium text-amber-800">
-                          {logoFallbackCount} graphic(s) used last-resort website logo overlay —
-                          prefer Retry to regenerate with AI-embedded logo.
+                          {logoFallbackCount} graphic(s) used a backup logo. Use Redo image for a new picture.
                         </p>
                       )}
                     </div>
@@ -1266,6 +1313,19 @@ export function WeeklyCampaignsClient() {
                       </Button>
                       <Button
                         size="sm"
+                        variant="outline"
+                        disabled={campaignActionBusy}
+                        onClick={() => void redoArticleImages(campaign, sourceBatch)}
+                      >
+                        {redoingId === campaign.id ? (
+                          <Loader2 className="mr-1.5 h-4 w-4 animate-spin" />
+                        ) : (
+                          <RefreshCw className="mr-1.5 h-4 w-4" />
+                        )}
+                        Redo all images
+                      </Button>
+                      <Button
+                        size="sm"
                         className="bg-emerald-600 hover:bg-emerald-700"
                         disabled={!canPublish || campaignActionBusy}
                         onClick={() => void decide(campaign, "approve", sourceBatch.id)}
@@ -1279,17 +1339,7 @@ export function WeeklyCampaignsClient() {
                         size="sm"
                         variant="destructive"
                         disabled={campaignActionBusy}
-                        onClick={() => {
-                          if (
-                            typeof window !== "undefined" &&
-                            !window.confirm(
-                              `Delete this entire article (“${campaign.title}”)? Other articles stay.`
-                            )
-                          ) {
-                            return
-                          }
-                          void decide(campaign, "reject", sourceBatch.id)
-                        }}
+                        onClick={() => void replaceArticle(campaign, sourceBatch)}
                       >
                         <Trash2 className="mr-1.5 h-4 w-4" />
                         Delete article
@@ -1344,10 +1394,12 @@ export function WeeklyCampaignsClient() {
                           ) : (
                             <div className="flex min-h-[160px] items-center justify-center px-4 text-center text-xs text-muted-foreground">
                               {post.status === "rendering"
-                                ? "Rendering…"
-                                : post.status === "failed"
-                                  ? "Graphic failed — Retry below"
-                                  : "No graphic yet — use Generate graphics on this article"}
+                                ? "Making the image…"
+                                : post.status === "planned"
+                                  ? "A new image is starting."
+                                  : post.status === "failed"
+                                    ? "The image failed. Use Redo image."
+                                    : "No image yet."}
                             </div>
                           )}
                         </div>
@@ -1367,10 +1419,31 @@ export function WeeklyCampaignsClient() {
                           </h3>
                           <p className="text-xs text-muted-foreground">{post.topic}</p>
                           <p className="text-sm text-slate-700">{post.message}</p>
-                          <p className="border-t border-slate-200 pt-2 text-xs text-slate-500">
-                            <span className="font-semibold text-slate-700">Social:</span>{" "}
-                            {post.caption || "—"}
-                          </p>
+                          <div className="space-y-2 border-t border-slate-200 pt-2">
+                            <p className="text-xs text-slate-500">
+                              <span className="font-semibold text-slate-700">Social message:</span>{" "}
+                              {post.caption || "—"}
+                            </p>
+                            {editable ? (
+                              <div className="flex flex-wrap gap-1">
+                                {CAPTION_ADJUSTMENTS.map((item) => (
+                                  <Button
+                                    key={item.id}
+                                    type="button"
+                                    size="sm"
+                                    variant="secondary"
+                                    className="h-7 px-2 text-xs"
+                                    disabled={busyPostId === post.id}
+                                    onClick={() =>
+                                      void adjustCaption(campaign, post, sourceBatch, item.id)
+                                    }
+                                  >
+                                    {item.label}
+                                  </Button>
+                                ))}
+                              </div>
+                            ) : null}
+                          </div>
                           {(post.failureReason || post.error) && (
                             <p className="text-xs text-red-600">
                               {post.failureReason || post.error}
@@ -1380,6 +1453,12 @@ export function WeeklyCampaignsClient() {
                           {post.graphicStale ? (
                             <p className="text-xs font-medium text-amber-800">
                               The wording changed. Update the graphic so the picture matches.
+                            </p>
+                          ) : null}
+
+                          {post.status === "planned" && post.imageUrl ? (
+                            <p className="text-xs font-medium text-sky-800">
+                              A new image is being made. This picture stays until it is ready.
                             </p>
                           ) : null}
 
@@ -1404,48 +1483,31 @@ export function WeeklyCampaignsClient() {
                                 size="sm"
                                 variant="outline"
                                 disabled={busyPostId === post.id}
+                                onClick={() => void redoImage(campaign, post, sourceBatch)}
+                              >
+                                {postBusy ? (
+                                  <Loader2 className="mr-1.5 h-4 w-4 animate-spin" />
+                                ) : (
+                                  <RefreshCw className="mr-1.5 h-4 w-4" />
+                                )}
+                                Redo image
+                              </Button>
+                              <Button
+                                size="sm"
+                                variant="outline"
+                                disabled={busyPostId === post.id}
                                 onClick={() => openEditGraphic(campaign, post, sourceBatch.id)}
                               >
                                 Edit graphic
                               </Button>
                               <Button
                                 size="sm"
-                                variant="outline"
-                                disabled={busyPostId === post.id}
-                                onClick={() => {
-                                  setReplaceTarget({
-                                    campaign,
-                                    post,
-                                    batchId: sourceBatch.id,
-                                  })
-                                  setReplacePrompt("")
-                                }}
-                              >
-                                Replace post
-                              </Button>
-                              {(post.status === "failed" || !post.imageUrl) && (
-                                <Button
-                                  size="sm"
-                                  variant="outline"
-                                  disabled={busyPostId === post.id}
-                                  onClick={() => void retryPost(campaign, post, sourceBatch)}
-                                >
-                                  {postBusy ? (
-                                    <Loader2 className="mr-1.5 h-4 w-4 animate-spin" />
-                                  ) : null}
-                                  Retry
-                                </Button>
-                              )}
-                              <Button
-                                size="sm"
                                 variant="destructive"
-                                disabled={busyPostId === post.id || campaign.posts.length <= 1}
-                                onClick={() =>
-                                  void deletePost(campaign, post.id, sourceBatch)
-                                }
+                                disabled={busyPostId === post.id}
+                                onClick={() => void deletePost(campaign, post, sourceBatch)}
                               >
                                 <Trash2 className="mr-1.5 h-4 w-4" />
-                                Delete post
+                                Delete
                               </Button>
                             </div>
                           )}
@@ -1579,50 +1641,6 @@ export function WeeklyCampaignsClient() {
             <Button disabled={busyPostId !== null} onClick={() => void saveGraphicEdits(true)}>
               {busyPostId ? <Loader2 className="mr-2 h-4 w-4 animate-spin" /> : null}
               Update graphic
-            </Button>
-          </DialogFooter>
-        </DialogContent>
-      </Dialog>
-
-      <Dialog
-        open={Boolean(replaceTarget)}
-        onOpenChange={(open) => {
-          if (!open) {
-            setReplaceTarget(null)
-            setReplacePrompt("")
-          }
-        }}
-      >
-        <DialogContent>
-          <DialogHeader>
-            <DialogTitle>Replace post</DialogTitle>
-            <DialogDescription>
-              What do you want it replaced with? AI will create a new topic, graphic, caption,
-              and seasonal context.
-            </DialogDescription>
-          </DialogHeader>
-          <Textarea
-            value={replacePrompt}
-            onChange={(e) => setReplacePrompt(e.target.value)}
-            placeholder='e.g. "Winter driveway safety for seniors" or "something more holiday travel focused"'
-            rows={4}
-          />
-          <DialogFooter>
-            <Button
-              variant="outline"
-              onClick={() => {
-                setReplaceTarget(null)
-                setReplacePrompt("")
-              }}
-            >
-              Cancel
-            </Button>
-            <Button
-              disabled={!replacePrompt.trim() || busyPostId !== null}
-              onClick={() => void replacePost()}
-            >
-              {busyPostId ? <Loader2 className="mr-2 h-4 w-4 animate-spin" /> : null}
-              Replace
             </Button>
           </DialogFooter>
         </DialogContent>
