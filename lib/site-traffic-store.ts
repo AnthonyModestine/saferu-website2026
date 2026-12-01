@@ -11,6 +11,12 @@ import {
   type TrafficGrain,
 } from "@/lib/site-traffic"
 
+export type StoredTrafficReport = SiteTrafficReport & {
+  olderContentViews: number
+  trackingStartedAt: number | null
+  comparisonReady: boolean
+}
+
 const STORE_PATH = path.join(process.cwd(), "data", "site-page-views.json")
 const FILE_CAP = 20000
 const QUERY_CAP = 200000
@@ -56,42 +62,59 @@ export async function getSiteTrafficReport(opts: {
   startMs: number
   endMs: number
   grain: TrafficGrain
-}): Promise<SiteTrafficReport> {
+}): Promise<StoredTrafficReport> {
   const priorStart = new Date(opts.startMs)
   priorStart.setFullYear(priorStart.getFullYear() - 1)
   const from = priorStart.getTime()
-  const events = await loadViews(from, opts.endMs)
-  const historical = await loadContentViewsBeforeSiteTracking(from, opts.endMs)
-  return buildSiteTrafficReport({
-    events: historical.concat(events),
+  const trackingStartedAt = await firstTrackedVisit()
+  const [events, olderContentViews] = await Promise.all([
+    loadViews(from, opts.endMs),
+    countOlderContentViews(opts.startMs, opts.endMs, trackingStartedAt ?? opts.endMs + 1),
+  ])
+  const report = buildSiteTrafficReport({
+    events,
     startMs: opts.startMs,
     endMs: opts.endMs,
     grain: opts.grain,
   })
+  const comparisonReady = trackingStartedAt != null && trackingStartedAt <= from
+  return {
+    ...report,
+    priorYearViews: comparisonReady ? report.priorYearViews : 0,
+    yoyPercent: comparisonReady ? report.yoyPercent : null,
+    series: comparisonReady
+      ? report.series
+      : report.series.map((point) => ({ ...point, priorYearViews: 0, yoyPercent: null })),
+    olderContentViews,
+    trackingStartedAt,
+    comparisonReady,
+  }
 }
 
-async function loadContentViewsBeforeSiteTracking(startMs: number, endMs: number): Promise<SitePageView[]> {
-  if (!isDatabaseConfigured()) return []
+async function firstTrackedVisit(): Promise<number | null> {
+  if (!isDatabaseConfigured()) {
+    const views = await readFileViews()
+    if (!views.length) return null
+    return views.reduce((earliest, view) => Math.min(earliest, view.createdAt), views[0]!.createdAt)
+  }
   await ensureSchema()
-  const db = getSql()
-  const first = await db`SELECT MIN(created_at) AS first_at FROM site_page_views`
-  const firstAt = first[0]?.first_at == null ? endMs + 1 : Number(first[0].first_at)
-  const rows = await db`
-    SELECT path, ip, created_at
+  const rows = await getSql()`SELECT MIN(created_at) AS first_at FROM site_page_views`
+  return rows[0]?.first_at == null ? null : Number(rows[0].first_at)
+}
+
+async function countOlderContentViews(startMs: number, endMs: number, beforeMs: number): Promise<number> {
+  if (!isDatabaseConfigured()) return 0
+  await ensureSchema()
+  const rows = await getSql()`
+    SELECT COUNT(*)::int AS total
     FROM content_events
     WHERE event_type = 'page_view'
       AND path IS NOT NULL
       AND created_at >= ${startMs}
       AND created_at <= ${endMs}
-      AND created_at < ${firstAt}
-    ORDER BY created_at ASC
-    LIMIT ${QUERY_CAP}
+      AND created_at < ${beforeMs}
   `
-  return rows.map((row) => ({
-    path: String(row.path || "/"),
-    ip: String(row.ip || "unknown"),
-    createdAt: Number(row.created_at),
-  }))
+  return Number(rows[0]?.total || 0)
 }
 
 async function loadViews(startMs: number, endMs: number): Promise<SitePageView[]> {

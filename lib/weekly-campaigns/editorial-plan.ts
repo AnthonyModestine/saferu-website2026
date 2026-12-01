@@ -139,10 +139,16 @@ Do not imply a national issue is happening in one town unless a source says so.
 Save source name and URL. Content must stay usable by agencies across the United States.
 Do not invent agency names, phone numbers, or addresses.
 
+ARTICLE GOAL
+Each campaign has one goal, stated in its summary and whyThisWeek.
+Every headline, on-graphic message, and social caption in that campaign must serve that goal.
+Do not add a side lesson the article is not about.
+
 VOICE
-Write like an experienced police PIO, fire prevention educator, or emergency-management communicator.
-Not a marketing agency, influencer, chatbot, or commercial brand.
-No SaferU promotion in captions. Agencies will publish the caption as their own.
+Write so the agency who posts it feels like they wrote it.
+Match agencyAudience: police sounds like a local officer, fire like a fire educator, emergency management like the office that handles storms, general like a community safety office.
+Not a marketing agency, influencer, chatbot, or SaferU advertisement.
+No SaferU promotion in captions. The department publishes the caption as their own.
 
 ON-GRAPHIC EDUCATION
 Headline: ${CONCISE_MESSAGING_TARGETS.headlineWords}.
@@ -150,12 +156,12 @@ Supporting message: ${CONCISE_MESSAGING_TARGETS.supportingWords}.
 Combined: ${CONCISE_MESSAGING_TARGETS.totalWords}.
 ${CONCISE_MESSAGING_TARGETS.guidance}
 The graphic must teach a specific action even if nobody reads the caption.
-Each post in a campaign must teach a different recommendation, with natural seasonal context. Do not make six generic versions of one tip.
+Each post in a campaign must teach a different recommendation that still serves the article goal. Do not make six generic versions of one tip.
 
 MESSAGE VARIETY — REQUIRED
 Do not write the posts in one template.
 Do not start more than one headline or message with the same words.
-Use a different shape for each post: a direct instruction, a short question then the action, two or three short lines, a specific scene then one step, or one plain sentence when that teaches it better.
+Change the writing style and the layout of the words: a direct instruction, a short question then the action, two or three short lines, a specific scene then one step, or one plain sentence when that teaches it better.
 messageFormat must match that shape. Do not mark every post "paragraph".
 Captions must not share an opening. Do not reuse "We encourage everyone" or "This holiday season" on every post.
 visualConcept is a suggestion for the picture, not a layout order. The image model chooses the final design.

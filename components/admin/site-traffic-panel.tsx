@@ -1,14 +1,14 @@
 "use client"
 
 import { useCallback, useEffect, useState } from "react"
-import { CartesianGrid, Legend, Line, LineChart, ResponsiveContainer, Tooltip, XAxis, YAxis } from "recharts"
-import { Card, CardContent, CardHeader, CardTitle } from "@/components/ui/card"
+import { Card, CardContent } from "@/components/ui/card"
 import { Tabs, TabsList, TabsTrigger } from "@/components/ui/tabs"
-import type { TrafficGrain, TrafficPoint } from "@/lib/site-traffic"
+import { pageLabel, type TrafficGrain, type TrafficPoint } from "@/lib/site-traffic"
 
 type Report = {
   views: number
   uniqueIps: number
+  viewsWithoutIp: number
   priorYearViews: number
   yoyPercent: number | null
   series: TrafficPoint[]
@@ -19,6 +19,9 @@ type Report = {
     lastSeen: number
     pages: { path: string; views: number }[]
   }[]
+  olderContentViews?: number
+  trackingStartedAt?: number | null
+  comparisonReady?: boolean
 }
 
 const GRAINS: { id: TrafficGrain; label: string }[] = [
@@ -30,10 +33,36 @@ const GRAINS: { id: TrafficGrain; label: string }[] = [
   { id: "year", label: "Year" },
 ]
 
-function yoyLabel(value: number | null): string {
-  if (value === null) return "New"
-  if (value > 0) return `+${value}% vs last year`
-  return `${value}% vs last year`
+const RANGE_LABEL: Record<string, string> = {
+  "7d": "the last 7 days",
+  "30d": "the last 30 days",
+  "90d": "the last 90 days",
+  year: "this year",
+  custom: "the dates you picked",
+}
+
+function easternStamp(ms: number): string {
+  return new Intl.DateTimeFormat("en-US", {
+    timeZone: "America/New_York",
+    month: "short",
+    day: "numeric",
+    year: "numeric",
+    hour: "numeric",
+    minute: "2-digit",
+  }).format(new Date(ms))
+}
+
+function easternDay(ms: number): string {
+  return new Intl.DateTimeFormat("en-US", {
+    timeZone: "America/New_York",
+    month: "long",
+    day: "numeric",
+    year: "numeric",
+  }).format(new Date(ms))
+}
+
+function pageList(pages: { path: string; views: number }[]): string {
+  return pages.map((page) => `${pageLabel(page.path)} (${page.views})`).join(", ")
 }
 
 export function SiteTrafficPanel({
@@ -75,21 +104,25 @@ export function SiteTrafficPanel({
     void load()
   }, [load])
 
+  const visited = (report?.series || []).filter((point) => point.views > 0).slice(-20).reverse()
+  const rangeLabel = RANGE_LABEL[preset] || "the selected dates"
+  const grainLabel = GRAINS.find((item) => item.id === grain)?.label.toLowerCase() || "day"
+
   return (
     <div className="space-y-6">
-      <div className="flex flex-wrap items-end justify-between gap-3">
-        <div>
-          <h2 className="text-lg font-semibold text-slate-900">Website traffic</h2>
-          <p className="mt-1 max-w-3xl text-sm text-slate-600">
-            Public page views on SaferU, with the IP address and the pages that address opened.
-            Admin pages are not counted. Hourly view shows the latest 14 days of the selected range.
-            Counts begin with this update.
+      <div className="flex flex-wrap items-end justify-between gap-4">
+        <div className="max-w-3xl">
+          <h2 className="text-xl font-semibold text-slate-900">Website visits</h2>
+          <p className="mt-2 text-sm leading-6 text-slate-600">
+            Showing {rangeLabel}. A visit is one public page opened in a browser. Refreshing the
+            same page counts again. One IP address is one network, not always one person. Admin
+            pages are left out.
           </p>
         </div>
         <Tabs value={grain} onValueChange={(value) => setGrain(value as TrafficGrain)}>
-          <TabsList className="inline-flex h-auto w-max flex-nowrap">
+          <TabsList className="inline-flex h-auto flex-nowrap">
             {GRAINS.map((item) => (
-              <TabsTrigger key={item.id} value={item.id} className="px-2.5 text-xs sm:text-sm">
+              <TabsTrigger key={item.id} value={item.id} className="px-3 text-sm">
                 {item.label}
               </TabsTrigger>
             ))}
@@ -98,129 +131,158 @@ export function SiteTrafficPanel({
       </div>
 
       {error ? <p className="text-sm text-red-700">{error}</p> : null}
-      {loading && !report ? <p className="text-sm text-slate-500">Loading traffic…</p> : null}
+      {loading && !report ? <p className="text-sm text-slate-500">Loading visits…</p> : null}
 
       {report ? (
         <>
-          <div className="grid gap-3 sm:grid-cols-3">
+          <div className="grid gap-3 md:grid-cols-3">
             <Card>
-              <CardHeader className="pb-2">
-                <CardTitle className="text-sm font-medium text-slate-500">Views</CardTitle>
-              </CardHeader>
-              <CardContent className="text-3xl font-semibold">{report.views.toLocaleString()}</CardContent>
+              <CardContent className="pt-6">
+                <p className="text-sm text-slate-500">Page opens</p>
+                <p className="mt-1 text-4xl font-semibold tracking-tight">{report.views.toLocaleString()}</p>
+              </CardContent>
             </Card>
             <Card>
-              <CardHeader className="pb-2">
-                <CardTitle className="text-sm font-medium text-slate-500">IP addresses</CardTitle>
-              </CardHeader>
-              <CardContent className="text-3xl font-semibold">{report.uniqueIps.toLocaleString()}</CardContent>
+              <CardContent className="pt-6">
+                <p className="text-sm text-slate-500">Different IP addresses</p>
+                <p className="mt-1 text-4xl font-semibold tracking-tight">{report.uniqueIps.toLocaleString()}</p>
+              </CardContent>
             </Card>
             <Card>
-              <CardHeader className="pb-2">
-                <CardTitle className="text-sm font-medium text-slate-500">Year over year</CardTitle>
-              </CardHeader>
-              <CardContent>
-                <p className="text-3xl font-semibold">{yoyLabel(report.yoyPercent)}</p>
-                <p className="mt-1 text-xs text-slate-500">
-                  {report.priorYearViews.toLocaleString()} views in the same periods last year
+              <CardContent className="pt-6">
+                <p className="text-sm text-slate-500">Compared with last year</p>
+                <p className="mt-1 text-2xl font-semibold leading-snug tracking-tight">
+                  {report.comparisonReady
+                    ? report.yoyPercent === null
+                      ? "No visits last year"
+                      : `${report.yoyPercent > 0 ? "+" : ""}${report.yoyPercent}%`
+                    : "Not ready yet"}
+                </p>
+                <p className="mt-2 text-sm text-slate-500">
+                  {report.comparisonReady
+                    ? `${report.priorYearViews.toLocaleString()} page opens in the same stretch last year.`
+                    : "A fair comparison needs a full year of this same tracker."}
                 </p>
               </CardContent>
             </Card>
           </div>
 
-          <Card>
-            <CardHeader>
-              <CardTitle className="text-base">Views compared with last year</CardTitle>
-            </CardHeader>
-            <CardContent className="h-[280px]">
-              {report.series.every((point) => point.views === 0 && point.priorYearViews === 0) ? (
-                <p className="text-sm text-slate-500">No page views in this range yet.</p>
-              ) : (
-                <ResponsiveContainer width="100%" height="100%">
-                  <LineChart data={report.series}>
-                    <CartesianGrid strokeDasharray="3 3" />
-                    <XAxis dataKey="label" tick={{ fontSize: 11 }} interval="preserveStartEnd" />
-                    <YAxis allowDecimals={false} tick={{ fontSize: 11 }} width={36} />
-                    <Tooltip />
-                    <Legend />
-                    <Line type="monotone" dataKey="views" name="This year" stroke="#1470AF" strokeWidth={2} dot={false} />
-                    <Line
-                      type="monotone"
-                      dataKey="priorYearViews"
-                      name="Last year"
-                      stroke="#94a3b8"
-                      strokeWidth={2}
-                      dot={false}
-                    />
-                  </LineChart>
-                </ResponsiveContainer>
-              )}
-            </CardContent>
-          </Card>
+          <p className="text-sm leading-6 text-slate-600">
+            {report.trackingStartedAt
+              ? `These numbers start ${easternDay(report.trackingStartedAt)}. Days before that show zero because this tracker was not on yet.`
+              : "No full-site visits have been recorded yet."}
+            {report.viewsWithoutIp > 0
+              ? ` ${report.viewsWithoutIp.toLocaleString()} page opens did not include an IP address, so they are not in the IP list.`
+              : ""}
+            {(report.olderContentViews || 0) > 0
+              ? ` Separately, content pages had ${report.olderContentViews?.toLocaleString()} recorded opens before this tracker. Those are not added to the numbers above.`
+              : ""}
+          </p>
 
-          <div className="grid gap-6 lg:grid-cols-2">
-            <Card>
-              <CardHeader>
-                <CardTitle className="text-base">Pages</CardTitle>
-              </CardHeader>
-              <CardContent className="overflow-x-auto">
-                <table className="w-full text-sm">
-                  <thead>
-                    <tr className="border-b text-left text-slate-500">
-                      <th className="py-2 pr-3 font-medium">Page</th>
-                      <th className="py-2 font-medium">Views</th>
+          <section className="overflow-hidden rounded-xl border border-slate-200 bg-white">
+            <div className="border-b border-slate-100 px-4 py-3">
+              <h3 className="font-semibold text-slate-900">Visits by {grainLabel}</h3>
+            </div>
+            <div className="overflow-x-auto">
+              <table className="w-full text-left text-sm">
+                <thead className="bg-slate-50 text-slate-500">
+                  <tr>
+                    <th className="px-4 py-2 font-medium">When</th>
+                    <th className="px-4 py-2 font-medium">Page opens</th>
+                    <th className="px-4 py-2 font-medium">IP addresses</th>
+                  </tr>
+                </thead>
+                <tbody>
+                  {visited.length === 0 ? (
+                    <tr>
+                      <td className="px-4 py-4 text-slate-500" colSpan={3}>
+                        No visits in {rangeLabel}.
+                      </td>
                     </tr>
-                  </thead>
-                  <tbody>
-                    {report.pages.length === 0 ? (
-                      <tr>
-                        <td className="py-3 text-slate-500" colSpan={2}>
-                          No pages yet.
-                        </td>
+                  ) : (
+                    visited.map((point) => (
+                      <tr key={point.period} className="border-t border-slate-100">
+                        <td className="px-4 py-2.5">{point.label}</td>
+                        <td className="px-4 py-2.5">{point.views.toLocaleString()}</td>
+                        <td className="px-4 py-2.5">{point.uniqueIps.toLocaleString()}</td>
                       </tr>
-                    ) : (
-                      report.pages.map((page) => (
-                        <tr key={page.path} className="border-b border-slate-100">
-                          <td className="py-2 pr-3">{page.path}</td>
-                          <td className="py-2">{page.views.toLocaleString()}</td>
-                        </tr>
-                      ))
-                    )}
-                  </tbody>
-                </table>
-              </CardContent>
-            </Card>
+                    ))
+                  )}
+                </tbody>
+              </table>
+            </div>
+          </section>
 
-            <Card>
-              <CardHeader>
-                <CardTitle className="text-base">IP addresses</CardTitle>
-              </CardHeader>
-              <CardContent className="max-h-[520px] space-y-4 overflow-y-auto">
-                {report.visitors.length === 0 ? (
-                  <p className="text-sm text-slate-500">No visitors yet.</p>
-                ) : (
-                  report.visitors.map((visitor) => (
-                    <div key={visitor.ip} className="border-b border-slate-100 pb-3">
-                      <div className="flex items-baseline justify-between gap-3">
-                        <p className="font-medium text-slate-900">{visitor.ip}</p>
-                        <p className="text-xs text-slate-500">
-                          {visitor.views.toLocaleString()} views ·{" "}
-                          {new Date(visitor.lastSeen).toLocaleString()}
-                        </p>
-                      </div>
-                      <ul className="mt-1 space-y-0.5 text-sm text-slate-600">
-                        {visitor.pages.map((page) => (
-                          <li key={page.path}>
-                            {page.path} · {page.views}
-                          </li>
-                        ))}
-                      </ul>
-                    </div>
-                  ))
-                )}
-              </CardContent>
-            </Card>
-          </div>
+          <section className="overflow-hidden rounded-xl border border-slate-200 bg-white">
+            <div className="border-b border-slate-100 px-4 py-3">
+              <h3 className="font-semibold text-slate-900">Pages</h3>
+            </div>
+            <div className="overflow-x-auto">
+              <table className="w-full text-left text-sm">
+                <thead className="bg-slate-50 text-slate-500">
+                  <tr>
+                    <th className="px-4 py-2 font-medium">Page</th>
+                    <th className="px-4 py-2 font-medium">Page opens</th>
+                  </tr>
+                </thead>
+                <tbody>
+                  {report.pages.length === 0 ? (
+                    <tr>
+                      <td className="px-4 py-4 text-slate-500" colSpan={2}>
+                        No pages yet.
+                      </td>
+                    </tr>
+                  ) : (
+                    report.pages.map((page) => (
+                      <tr key={page.path} className="border-t border-slate-100">
+                        <td className="px-4 py-2.5">
+                          <span className="font-medium text-slate-900">{pageLabel(page.path)}</span>
+                          <span className="mt-0.5 block text-xs text-slate-500">{page.path}</span>
+                        </td>
+                        <td className="px-4 py-2.5">{page.views.toLocaleString()}</td>
+                      </tr>
+                    ))
+                  )}
+                </tbody>
+              </table>
+            </div>
+          </section>
+
+          <section className="overflow-hidden rounded-xl border border-slate-200 bg-white">
+            <div className="border-b border-slate-100 px-4 py-3">
+              <h3 className="font-semibold text-slate-900">IP addresses</h3>
+            </div>
+            <div className="overflow-x-auto">
+              <table className="w-full text-left text-sm">
+                <thead className="bg-slate-50 text-slate-500">
+                  <tr>
+                    <th className="px-4 py-2 font-medium">IP address</th>
+                    <th className="px-4 py-2 font-medium">Page opens</th>
+                    <th className="px-4 py-2 font-medium">Last visit</th>
+                    <th className="px-4 py-2 font-medium">Pages opened</th>
+                  </tr>
+                </thead>
+                <tbody>
+                  {report.visitors.length === 0 ? (
+                    <tr>
+                      <td className="px-4 py-4 text-slate-500" colSpan={4}>
+                        No IP addresses yet.
+                      </td>
+                    </tr>
+                  ) : (
+                    report.visitors.map((visitor) => (
+                      <tr key={visitor.ip} className="border-t border-slate-100 align-top">
+                        <td className="px-4 py-2.5 font-medium text-slate-900">{visitor.ip}</td>
+                        <td className="px-4 py-2.5">{visitor.views.toLocaleString()}</td>
+                        <td className="whitespace-nowrap px-4 py-2.5">{easternStamp(visitor.lastSeen)}</td>
+                        <td className="px-4 py-2.5 text-slate-600">{pageList(visitor.pages)}</td>
+                      </tr>
+                    ))
+                  )}
+                </tbody>
+              </table>
+            </div>
+          </section>
         </>
       ) : null}
     </div>

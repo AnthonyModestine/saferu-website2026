@@ -202,5 +202,5 @@ export const CONCISE_MESSAGING_TARGETS = {
   captionWords:
     "about 50–120 words for the agency's Facebook/Instagram caption; shorter when the topic is simple",
   guidance:
-    "Vary the sentence shape and the layout from post to post. One direct instruction, one question then the action, one set of short lines, one specific scene. Do not open every post the same way. Give residents a specific action they can use. Do not pad copy to hit a word count, and do not use generic slogans.",
+    "Vary the writing style and the layout from post to post so the agency posting it feels like they wrote it. One direct instruction, one question then the action, one set of short lines, one specific scene. Do not open every post the same way. The headline and the on-graphic message must serve the goal of that article. Give residents a specific action they can use. Do not pad copy to hit a word count, and do not use generic slogans.",
 } as const

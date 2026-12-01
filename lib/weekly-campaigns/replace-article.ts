@@ -8,9 +8,14 @@ import {
 } from "@/lib/weekly-campaigns/campaign-models"
 import { defaultCreativeBrief } from "@/lib/weekly-campaigns/creative-brief"
 import { buildCampaignDateContext } from "@/lib/weekly-campaigns/date-context"
+import { agencyCopyRules } from "@/lib/weekly-campaigns/agency-voice"
 import { choosableShortfall, isChoosableCampaign } from "@/lib/weekly-campaigns/campaign-choices"
 import { weekKeyFor } from "@/lib/weekly-campaigns/schedule"
-import { getWeeklyCampaignBatch, saveWeeklyCampaignBatch } from "@/lib/weekly-campaigns/store"
+import {
+  getLatestOpenBatch,
+  getWeeklyCampaignBatch,
+  saveWeeklyCampaignBatch,
+} from "@/lib/weekly-campaigns/store"
 import type {
   CampaignAgencyAudience,
   CampaignTheme,
@@ -182,15 +187,55 @@ async function writeDifferentArticle(batch: WeeklyCampaignBatch): Promise<Weekly
   const draft = await writeReplacement(`Write one new SaferU public-safety article for this same week.
 ${dateCtx.promptBlock}
 
+${agencyCopyRules("general")}
+Give the article one clear goal in the summary. Set agencyAudience and write every post in that department's voice. Every headline, on-graphic message, and social caption must serve that goal.
+
 Do not repeat these articles or lessons:
 ${avoidList(batch) || "(none)"}
 
-Write exactly 4 posts. Each post teaches a different action. Vary the sentence shape. Captions are what the agency posts under the graphic.
+Write exactly 4 posts. Each post teaches a different action toward the same goal. Vary the writing style and how the words are laid out.
 No invented statistics, crime trends, laws, phone numbers, or local incidents.
 The image model will design each graphic later. visualConcept is only a picture suggestion.
 
 Return JSON: { "campaign": { "title": "", "summary": "", "theme": "seasonal|weather|crime_trend|holiday|community_safety", "whyThisWeek": "", "agencyAudience": "police|fire|emergency_management|general", "posts": [ { "topic": "", "headline": "", "message": "", "messageFormat": "paragraph|callout|bullets", "visualConcept": "", "importantVisualDetails": [], "caption": "" } ] } }`)
   return campaignFromDraft(batch, draft)
+}
+
+function choiceCount(batch: WeeklyCampaignBatch): number {
+  return batch.campaigns.filter((campaign) => isChoosableCampaign(campaign.status)).length
+}
+
+/** Add articles until This week has three the editor can still choose. */
+export async function ensureThreeCampaignChoices(batchId?: string): Promise<{
+  batch: WeeklyCampaignBatch
+  choices: number
+  added: number
+}> {
+  let batch = batchId ? await getWeeklyCampaignBatch(batchId) : await getLatestOpenBatch()
+  if (!batch) throw new Error("Campaign batch not found")
+  let added = 0
+  let guard = 0
+  while (choosableShortfall(batch.campaigns.map((campaign) => campaign.status)) > 0 && guard < 3) {
+    guard += 1
+    try {
+      const extra = await writeDifferentArticle(batch)
+      const fresh = await getWeeklyCampaignBatch(batch.id)
+      if (!fresh) break
+      if (choosableShortfall(fresh.campaigns.map((campaign) => campaign.status)) === 0) {
+        batch = fresh
+        break
+      }
+      fresh.campaigns.push(extra)
+      fresh.status = "open"
+      await saveWeeklyCampaignBatch(fresh)
+      batch = fresh
+      added += 1
+    } catch (err) {
+      console.error("[weekly-campaigns] could not fill the third article", err)
+      break
+    }
+  }
+  return { batch, choices: choiceCount(batch), added }
 }
 
 export async function replaceCampaignWithNewArticle(opts: {
@@ -206,26 +251,27 @@ export async function replaceCampaignWithNewArticle(opts: {
   if (current.status === "rejected") throw new Error("This article was already removed")
 
   current.status = "rejected"
-  current.decidedAt = new Date().toISOString()
   const replacement = await writeDifferentArticle(batch)
-  batch.campaigns.splice(index, 0, replacement)
-  batch.status = "open"
-  await saveWeeklyCampaignBatch(batch)
-
-  let guard = 0
-  while (choosableShortfall(batch.campaigns.map((campaign) => campaign.status)) > 0 && guard < 3) {
-    guard += 1
-    try {
-      batch.campaigns.push(await writeDifferentArticle(batch))
-      await saveWeeklyCampaignBatch(batch)
-    } catch (err) {
-      console.error("[weekly-campaigns] could not fill the third article", err)
-      break
-    }
+  const latest = await getWeeklyCampaignBatch(opts.batchId)
+  if (!latest) throw new Error("Campaign batch not found")
+  const liveIndex = latest.campaigns.findIndex((campaign) => campaign.id === opts.campaignId)
+  const live = latest.campaigns[liveIndex]
+  if (!live) throw new Error("Campaign not found")
+  if (live.status === "approved") throw new Error("A published article cannot be replaced here")
+  if (live.status !== "rejected") {
+    live.status = "rejected"
+    live.decidedAt = new Date().toISOString()
+    latest.campaigns.splice(liveIndex, 0, replacement)
+  } else if (!latest.campaigns.some((campaign) => campaign.id === replacement.id)) {
+    latest.campaigns.splice(liveIndex, 0, replacement)
   }
+  latest.status = "open"
+  await saveWeeklyCampaignBatch(latest)
+
+  const filled = await ensureThreeCampaignChoices(latest.id)
   return {
-    batch,
+    batch: filled.batch,
     campaignId: replacement.id,
-    choices: batch.campaigns.filter((campaign) => isChoosableCampaign(campaign.status)).length,
+    choices: filled.choices,
   }
 }

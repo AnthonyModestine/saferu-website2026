@@ -25,7 +25,7 @@ export async function POST(request: Request) {
       campaignId,
       postId,
       instructions:
-        "The editor deleted this post. Replace it with a different safety lesson for the same article. Do not reuse this topic or headline, and do not repeat the other posts.",
+        "The editor deleted this post. Replace it with a different safety lesson that still serves the goal of this article. Write it in that department's voice, with a different sentence shape from the other posts. Do not reuse this topic or headline.",
     })
     await enqueueBatchGraphics(batchId)
     continueAutomation(request)

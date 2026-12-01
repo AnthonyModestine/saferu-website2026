@@ -1,6 +1,6 @@
 "use client"
 
-import { useCallback, useEffect, useState } from "react"
+import { useCallback, useEffect, useRef, useState } from "react"
 import Link from "next/link"
 import { Button } from "@/components/ui/button"
 import { Badge } from "@/components/ui/badge"
@@ -23,6 +23,7 @@ import {
   Maximize2,
   ImageIcon,
 } from "lucide-react"
+import { isChoosableCampaign } from "@/lib/weekly-campaigns/campaign-choices"
 import {
   CAPTION_ADJUSTMENTS,
   type CaptionAdjustmentId,
@@ -279,6 +280,39 @@ export function WeeklyCampaignsClient() {
     void load()
     void loadAutomation()
   }, [load, loadAutomation])
+
+  const fillAttempt = useRef<string | null>(null)
+  const choiceCount = batch
+    ? batch.campaigns.filter((campaign) => isChoosableCampaign(campaign.status)).length
+    : 0
+
+  useEffect(() => {
+    if (loading || !batch || decidingId || planning) return
+    if (choiceCount === 0 || choiceCount >= 3) return
+    const key = `${batch.id}:${choiceCount}`
+    if (fillAttempt.current === key) return
+    fillAttempt.current = key
+    const batchId = batch.id
+    void (async () => {
+      setNotice("Writing the missing article so you still have three to choose from…")
+      setError(null)
+      try {
+        const res = await fetch("/api/admin/weekly-campaigns/ensure-choices", {
+          method: "POST",
+          credentials: "same-origin",
+          headers: { "Content-Type": "application/json" },
+          body: JSON.stringify({ batchId }),
+        })
+        const data = await res.json().catch(() => ({}))
+        if (!res.ok) throw new Error(data.error || "Could not add the missing article")
+        setNotice(data.message || "You have three articles to choose from.")
+        await load()
+        await loadAutomation()
+      } catch (err) {
+        setError(err instanceof Error ? err.message : "Could not add the missing article")
+      }
+    })()
+  }, [batch, choiceCount, decidingId, planning, loading, load, loadAutomation])
 
   const serverBusy =
     automation?.state?.phase === "planning" ||
@@ -942,8 +976,9 @@ export function WeeklyCampaignsClient() {
           </p>
           <p className="mt-2 text-sm text-slate-600">
             Redo image makes a new picture for one post. Redo all images does the whole article.
-            Delete article replaces it and keeps three articles to choose from. Longer, Shorter,
-            and More personal change the social message under the picture.
+            Delete article replaces it and keeps three articles to choose from. Say more, Say less,
+            and More like us rewrite the social message in that department’s voice, still aimed at
+            the goal of the article.
           </p>
         </div>
         <div className="flex gap-2">

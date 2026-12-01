@@ -2,6 +2,7 @@ import "server-only"
 
 import { z } from "zod"
 import { researchModel } from "@/lib/graphic-studio/constants"
+import { articleGoalLines } from "@/lib/weekly-campaigns/agency-voice"
 import { defaultCreativeBrief } from "@/lib/weekly-campaigns/creative-brief"
 import { CONCISE_MESSAGING_TARGETS } from "@/lib/weekly-campaigns/creative-brief"
 import { buildCampaignDateContext } from "@/lib/weekly-campaigns/date-context"
@@ -123,7 +124,7 @@ function plannedPostFromDraft(
   }
 }
 
-const CONCISE_RULES = `On-graphic messages (flexible): headline ${CONCISE_MESSAGING_TARGETS.headlineWords}; supporting ${CONCISE_MESSAGING_TARGETS.supportingWords}; combined ${CONCISE_MESSAGING_TARGETS.totalWords}. Soft cap ~${CONCISE_MESSAGING_TARGETS.hardMaxMessageWords} words. ${CONCISE_MESSAGING_TARGETS.guidance} Do not copy the opening or the sentence shape of the posts already in the campaign.`
+const CONCISE_RULES = `On-graphic messages (flexible): headline ${CONCISE_MESSAGING_TARGETS.headlineWords}; supporting ${CONCISE_MESSAGING_TARGETS.supportingWords}; combined ${CONCISE_MESSAGING_TARGETS.totalWords}. Soft cap ~${CONCISE_MESSAGING_TARGETS.hardMaxMessageWords} words. ${CONCISE_MESSAGING_TARGETS.guidance} Do not copy the opening or the sentence shape of the posts already in the campaign. Write it the way that department would post it.`
 
 export async function updateCampaignEditorNotes(opts: {
   batchId: string
@@ -227,7 +228,7 @@ export async function expandCampaignFromNotes(opts: {
 
   const system = `You are SaferU's weekly public-safety content strategist.
 An admin already has a campaign with posts. They want ADDITIONAL posts only — do not rewrite or replace existing ones.
-Write like a local police or fire department: clear, calm, helpful.
+Write as that department, and every new headline and on-graphic message must serve the goal of this article.
 ${CONCISE_RULES}
 Captions: Facebook/Instagram ready for a PD/FD.
 Visual concepts must teach the lesson and follow the campaign creative brief (holiday/seasonal cues when relevant).
@@ -236,7 +237,7 @@ No third-party commercial logos/brand marks (Amazon/UPS/FedEx/etc.); SaferU logo
 ${dateCtx.promptBlock}
 Return JSON only.`
 
-  const user = `Campaign title: ${campaign.title}
+  const user = `${articleGoalLines(campaign)}
 Theme: ${campaign.theme}
 Summary: ${campaign.summary}
 Why this week: ${campaign.whyThisWeek}
@@ -315,12 +316,14 @@ export async function replaceCampaignPost(opts: {
 
   const system = `You are SaferU's weekly public-safety content strategist.
 Replace ONE campaign post with a better version. Follow the campaign creative brief (holiday/seasonal visuals when relevant).
+The new headline and on-graphic message must serve the goal of this article, in that department's voice.
 ${CONCISE_RULES}
 No third-party commercial logos/brand marks; SaferU logo is AI-embedded from the official logo reference.
 ${dateCtx.promptBlock}
 Return JSON only: { "post": { ...fields } }.`
 
-  const user = `Campaign: ${campaign.title} (${campaign.theme})
+  const user = `${articleGoalLines(campaign)}
+Theme: ${campaign.theme}
 Why this week: ${campaign.whyThisWeek}
 Creative brief: ${JSON.stringify(campaign.creativeBrief || {})}
 Date context: ${dateCtx.promptBlock}
@@ -907,7 +910,7 @@ Rules:
 ${dateCtx.promptBlock}
 Return JSON: { "ops": [...], "summary": "short admin-facing summary" }`
 
-  const user = `Campaign: ${campaign.title}
+  const user = `${articleGoalLines(campaign)}
 Posts: ${JSON.stringify(postDigest)}
 Creative brief: ${JSON.stringify(campaign.creativeBrief || {})}
 Date context: ${dateCtx.promptBlock}
@@ -998,12 +1001,13 @@ export async function updateCampaignPostMessage(opts: {
   const fields = opts.fields?.length
     ? opts.fields
     : (["headline", "message", "caption"] as const)
-  const system = `You rewrite SaferU campaign post copy for police/fire community education.
+  const system = `You rewrite SaferU campaign post copy so it sounds like the department wrote it.
 ${CONCISE_RULES}
-Only return the requested fields. Preserve educational intent unless instructed otherwise.
+The headline and the words on the graphic must serve the goal of this article.
+Only return the requested fields. Preserve that goal unless instructed otherwise.
 ${dateCtx.promptBlock}
 Return JSON only.`
-  const user = `Campaign: ${campaign.title}
+  const user = `${articleGoalLines(campaign)}
 Current headline: ${post.headline}
 Current message: ${post.message}
 Current caption: ${post.caption}
@@ -1013,7 +1017,7 @@ Return JSON with only those fields.`
 
   const completion = await openai.chat.completions.create({
     model: researchModel(),
-    temperature: 0.35,
+    temperature: fields.length === 1 && fields[0] === "caption" ? 0.75 : 0.4,
     response_format: { type: "json_object" },
     messages: [
       { role: "system", content: system },
@@ -1104,7 +1108,8 @@ Vary visual concepts / layout styles across proposals.
 No third-party commercial logos/brand marks; SaferU logo is AI-embedded from the official logo reference.
 ${dateCtx.promptBlock}
 Return JSON only.`
-  const user = `Campaign: ${campaign.title} (${campaign.theme})
+  const user = `${articleGoalLines(campaign)}
+Theme: ${campaign.theme}
 Summary: ${campaign.summary}
 Why this week: ${campaign.whyThisWeek}
 Creative brief: ${JSON.stringify(campaign.creativeBrief || {})}
@@ -1221,12 +1226,14 @@ export async function proposeReplaceCampaignPost(opts: {
 
   const system = `You are SaferU's weekly public-safety content strategist.
 Propose ONE complete replacement post. Do not modify other posts.
+The headline and the words on the graphic must serve the goal of this article, in that department's voice.
 ${CONCISE_RULES}
 Follow campaign creative brief (holiday/seasonal when relevant).
 No third-party commercial branding.
 ${dateCtx.promptBlock}
 Return JSON only: { "post": { ...fields } }.`
-  const user = `Campaign: ${campaign.title} (${campaign.theme})
+  const user = `${articleGoalLines(campaign)}
+Theme: ${campaign.theme}
 Why this week: ${campaign.whyThisWeek}
 Creative brief: ${JSON.stringify(campaign.creativeBrief || {})}
 Current post to replace:

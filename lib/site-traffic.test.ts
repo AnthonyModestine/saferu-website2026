@@ -3,6 +3,7 @@ import { describe, it } from "node:test"
 import {
   buildSiteTrafficReport,
   isPublicSitePath,
+  pageLabel,
   priorYearPeriod,
 } from "@/lib/site-traffic"
 
@@ -12,6 +13,22 @@ describe("site traffic", () => {
     assert.equal(isPublicSitePath("/crime-prevention"), true)
     assert.equal(isPublicSitePath("/admin/metrics"), false)
     assert.equal(isPublicSitePath("/api/track"), false)
+  })
+
+  it("names pages in plain language and ignores a missing IP", () => {
+    assert.equal(pageLabel("/"), "Home")
+    assert.equal(pageLabel("/crime-prevention"), "Crime Prevention")
+    const start = Date.parse("2026-12-01T15:00:00.000Z")
+    const report = buildSiteTrafficReport({
+      startMs: start,
+      endMs: start + 1000,
+      grain: "day",
+      events: [{ path: "/", ip: "unknown", createdAt: start }],
+    })
+    assert.equal(report.views, 1)
+    assert.equal(report.uniqueIps, 0)
+    assert.equal(report.viewsWithoutIp, 1)
+    assert.equal(report.visitors.length, 0)
   })
 
   it("compares a period with the same period last year", () => {
@@ -37,8 +54,9 @@ describe("site traffic", () => {
     assert.equal(report.uniqueIps, 2)
     assert.equal(report.priorYearViews, 1)
     assert.equal(report.yoyPercent, 200)
-    assert.equal(report.pages[0]?.path, "/")
     assert.equal(report.pages[0]?.views, 2)
+    assert.equal(report.pages[0]?.path, "/")
+    assert.match(report.series.find((point) => point.views > 0)?.label || "", /AM|PM/)
     assert.equal(report.visitors[0]?.ip, "1.1.1.1")
     assert.deepEqual(
       report.visitors[0]?.pages.map((page) => page.path),

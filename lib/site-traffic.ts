@@ -18,6 +18,7 @@ export type TrafficPoint = {
 export type SiteTrafficReport = {
   views: number
   uniqueIps: number
+  viewsWithoutIp: number
   priorYearViews: number
   yoyPercent: number | null
   series: TrafficPoint[]
@@ -109,10 +110,52 @@ function yoyPercent(current: number, prior: number): number | null {
   return Math.round(((current - prior) / prior) * 100)
 }
 
+function clockHour(hour: string): string {
+  const value = Number(hour)
+  const suffix = value >= 12 ? "PM" : "AM"
+  const hour12 = value % 12 || 12
+  return `${hour12} ${suffix}`
+}
+
+function shortDate(date: string): string {
+  const [year, month, day] = date.split("-").map(Number)
+  return new Intl.DateTimeFormat("en-US", {
+    month: "short",
+    day: "numeric",
+    timeZone: EASTERN,
+  }).format(new Date(Date.UTC(year, month - 1, day, 16)))
+}
+
 function periodLabel(period: string, grain: TrafficGrain): string {
-  if (grain === "hour") return period.slice(5)
-  if (grain === "quarter" || grain === "year" || grain === "month") return period
-  return period.slice(5)
+  if (grain === "hour") {
+    const [date, hour] = period.split(" ")
+    return `${shortDate(date)}, ${clockHour(hour)}`
+  }
+  if (grain === "day") return shortDate(period)
+  if (grain === "week") return `Week of ${shortDate(period)}`
+  if (grain === "month") {
+    const [year, month] = period.split("-").map(Number)
+    return new Intl.DateTimeFormat("en-US", { month: "long", year: "numeric", timeZone: EASTERN }).format(
+      new Date(Date.UTC(year, month - 1, 15, 16))
+    )
+  }
+  if (grain === "quarter") {
+    const [year, quarter] = period.split("-Q")
+    return `Q${quarter} ${year}`
+  }
+  return period
+}
+
+export function pageLabel(path: string): string {
+  if (!path || path === "/") return "Home"
+  const parts = path.split("/").filter(Boolean)
+  const last = decodeURIComponent(parts[parts.length - 1] || "Page")
+  return last.replace(/[-_]+/g, " ").replace(/\b\w/g, (letter) => letter.toUpperCase())
+}
+
+export function isRecordedIp(ip: string | undefined | null): boolean {
+  const value = ip?.trim()
+  return Boolean(value && value !== "unknown")
 }
 
 function periodKeysInRange(startMs: number, endMs: number, grain: TrafficGrain): string[] {
@@ -143,19 +186,22 @@ export function buildSiteTrafficReport(opts: {
   const pageCounts = new Map<string, number>()
   const visitors = new Map<string, { views: number; lastSeen: number; pages: Map<string, number> }>()
   let views = 0
+  let viewsWithoutIp = 0
   const currentIps = new Set<string>()
 
   for (const event of opts.events) {
     const key = trafficPeriodKey(event.createdAt, opts.grain)
     viewsByPeriod.set(key, (viewsByPeriod.get(key) || 0) + 1)
     const ips = ipsByPeriod.get(key) || new Set<string>()
-    if (event.ip) ips.add(event.ip)
+    if (isRecordedIp(event.ip)) ips.add(event.ip)
     ipsByPeriod.set(key, ips)
 
     if (event.createdAt < opts.startMs || event.createdAt > opts.endMs) continue
     views += 1
-    if (event.ip) currentIps.add(event.ip)
+    if (isRecordedIp(event.ip)) currentIps.add(event.ip)
+    else viewsWithoutIp += 1
     pageCounts.set(event.path, (pageCounts.get(event.path) || 0) + 1)
+    if (!isRecordedIp(event.ip)) continue
     const visitor = visitors.get(event.ip) || {
       views: 0,
       lastSeen: 0,
@@ -191,6 +237,7 @@ export function buildSiteTrafficReport(opts: {
   return {
     views,
     uniqueIps: currentIps.size,
+    viewsWithoutIp,
     priorYearViews,
     yoyPercent: yoyPercent(views, priorYearViews),
     series,

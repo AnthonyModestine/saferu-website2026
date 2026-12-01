@@ -1,21 +1,21 @@
 export const CAPTION_ADJUSTMENTS = [
   {
     id: "longer",
-    label: "Longer",
+    label: "Say more",
     instructions:
-      "Rewrite only the social caption so it is longer. Add why the action matters and one extra practical step. Keep the same safety lesson. Do not change the headline or the words printed on the graphic. No hashtags, no SaferU promotion, and no invented facts.",
+      "Rewrite only the social message so the department says a little more, in their own words. Add why this action matters for the goal of this article, and one practical step. Keep the same safety lesson. Do not change the headline or the words printed on the graphic. Sound like a person at the department, not a template. No hashtags, no SaferU promotion, and no invented facts.",
   },
   {
     id: "shorter",
-    label: "Shorter",
+    label: "Say less",
     instructions:
-      "Rewrite only the social caption so it is shorter and still complete. Keep the same safety lesson and one clear action. Do not change the headline or the words printed on the graphic. No hashtags and no invented facts.",
+      "Rewrite only the social message so it is shorter and still sounds like the department wrote it. Keep the goal of this article and one clear action. Do not change the headline or the words on the graphic. No hashtags and no invented facts.",
   },
   {
     id: "personal",
-    label: "More personal",
+    label: "More like us",
     instructions:
-      "Rewrite only the social caption so it sounds like a local police or fire department talking to neighbors. Warm, plain, and specific. Keep the same safety lesson. Do not change the headline or the words printed on the graphic. No hashtags, no slang, and no invented facts.",
+      "Rewrite only the social message so it sounds like someone at this department talking to people in their town. Plain, specific, and aimed at the goal of this article. Do not change the headline or the words on the graphic. No hashtags, no slogans, and no invented facts.",
   },
 ] as const
 
