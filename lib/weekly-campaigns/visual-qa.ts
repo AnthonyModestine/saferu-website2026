@@ -6,6 +6,7 @@ import {
   campaignVisionModels,
   isRetryableModelError,
 } from "@/lib/weekly-campaigns/campaign-models"
+import { isMisidentifiedExpectedLogo } from "@/lib/graphic-studio/qa-normalize"
 import { assessCampaignLogoVisibility } from "@/lib/weekly-campaigns/logo-visibility"
 
 export type CampaignVisualQa = {
@@ -59,8 +60,9 @@ export async function inspectCampaignGraphic(opts: {
   const prompt = `Inspect this public-safety social graphic.
 Headline that must be readable: ${opts.headline}
 Educational message that must be readable: ${opts.message}
-The official SaferU logo must appear once in the ${opts.placement} corner, clearly visible at social-media size, correct proportions, and without a colored square or plate behind it.
-Fail the graphic if the logo is missing, duplicated, unreadable, or covered, or if the headline/message is cropped or badly misspelled.
+The only correct logo is the official SaferU logo. It must appear once in the ${opts.placement} corner, clearly visible at social-media size, with correct proportions, and without a colored square or plate behind it.
+A visible SaferU wordmark is correct. Do not expect a police, fire, or city seal, and do not report SaferU as the wrong agency logo.
+Fail the graphic if the SaferU logo is missing, duplicated, unreadable, or covered, or if the headline/message is cropped or badly misspelled.
 Return JSON only: {"passed":true|false,"issues":["short reasons"]}`
 
   for (const model of campaignVisionModels()) {
@@ -81,8 +83,10 @@ Return JSON only: {"passed":true|false,"issues":["short reasons"]}`
       const raw = completion.choices[0]?.message?.content?.trim()
       if (!raw) continue
       const data = extractJson(raw)
-      const issues = Array.isArray(data.issues) ? data.issues.map(String).filter(Boolean) : []
-      const passed = data.passed === true && heuristic.visible
+      const reported = Array.isArray(data.issues) ? data.issues.map(String).filter(Boolean) : []
+      const issues = reported.filter((issue) => !isMisidentifiedExpectedLogo(issue, "SaferU"))
+      const logoComplaintWasOnlyIssue = reported.length > 0 && issues.length === 0
+      const passed = heuristic.visible && issues.length === 0 && (data.passed === true || logoComplaintWasOnlyIssue)
       return {
         passed,
         model,

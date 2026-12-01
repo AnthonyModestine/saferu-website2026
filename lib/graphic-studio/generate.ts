@@ -88,6 +88,8 @@ export async function generateSafetyGraphic(opts: {
   logoCorner?: "bottom-left" | "bottom-right" | null
   /** Weekly Campaigns only. Omitted by customer Graphic Studio. */
   imageModel?: string | null
+  /** Weekly Campaigns only. Names the logo the vision check must accept. */
+  expectedLogoName?: string | null
 }): Promise<AiResult<GeneratedSafetyGraphic>> {
   const logo = await loadLogoAsset(opts.agencyLogoUrl)
   let lastIssues: string[] = []
@@ -132,6 +134,7 @@ export async function generateSafetyGraphic(opts: {
       approvedHeadline: opts.approvedHeadline,
       approvedMessage: opts.approvedMessage,
       hasLogo: Boolean(logo),
+      expectedLogoName: opts.expectedLogoName,
     })
     if (!inspectionResult.ok) {
       return {
@@ -179,6 +182,7 @@ export async function generateSafetyGraphic(opts: {
         approvedHeadline: opts.approvedHeadline,
         approvedMessage: opts.approvedMessage,
         hasLogo: Boolean(logo),
+        expectedLogoName: opts.expectedLogoName,
       })
       if (!inspectionResult.ok) break
       inspection = inspectionResult.data

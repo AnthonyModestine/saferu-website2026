@@ -8,7 +8,11 @@ import {
 } from "@/lib/ai-config/phase3"
 import { qaModel } from "@/lib/graphic-studio/constants"
 import { buildCorrectionInstruction } from "@/lib/graphic-studio/qa-correction"
-import { applyLogoExpectationGuards, toInspection } from "@/lib/graphic-studio/qa-normalize"
+import {
+  applyLogoExpectationGuards,
+  dismissExpectedLogoIdentityComplaints,
+  toInspection,
+} from "@/lib/graphic-studio/qa-normalize"
 import {
   makeUnavailableInspection,
   type GraphicInspection,
@@ -104,6 +108,8 @@ export async function qaSafetyGraphicInspection(opts: {
   approvedHeadline: string
   approvedMessage: string
   hasLogo: boolean
+  /** Weekly Campaigns only. Customer Graphic Studio omits this. */
+  expectedLogoName?: string | null
 }): Promise<AiResult<GraphicInspection>> {
   const model = resolveQaModel()
   const apiKey = process.env.OPENAI_API_KEY?.trim()
@@ -132,7 +138,11 @@ export async function qaSafetyGraphicInspection(opts: {
 
 Approved headline: ${opts.approvedHeadline}
 Approved on-graphic message: ${opts.approvedMessage}
-Agency logo expected on graphic: ${opts.hasLogo ? "yes — bottom-right, reasonably large" : "no"}
+Agency logo expected on graphic: ${opts.hasLogo ? "yes — bottom-right, reasonably large" : "no"}${
+              opts.expectedLogoName
+                ? `\nThe required logo is the official ${opts.expectedLogoName} logo. A visible "${opts.expectedLogoName}" wordmark is correct. Do not call it the wrong agency logo, and do not expect a police, fire, or city seal.`
+                : ""
+            }
 
 First extract the headline and message you see into extracted_headline / extracted_message, then set *_text_status.
 Then return outcome + defects[] (critical only with defects[].evidence citing what is visible).
@@ -186,12 +196,15 @@ Put subjective design commentary only in creative_notes[].`,
 
     return {
       ok: true,
-      data: applyLogoExpectationGuards(
-        toInspection(parsed.data, model, {
-          headline: opts.approvedHeadline,
-          message: opts.approvedMessage,
-        }),
-        opts.hasLogo
+      data: dismissExpectedLogoIdentityComplaints(
+        applyLogoExpectationGuards(
+          toInspection(parsed.data, model, {
+            headline: opts.approvedHeadline,
+            message: opts.approvedMessage,
+          }),
+          opts.hasLogo
+        ),
+        opts.expectedLogoName
       ),
     }
   } catch (err) {

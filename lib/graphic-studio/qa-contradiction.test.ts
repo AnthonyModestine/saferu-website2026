@@ -5,7 +5,11 @@
 
 import assert from "node:assert/strict"
 import { describe, it } from "node:test"
-import { applyLogoExpectationGuards, toInspection } from "./qa-normalize"
+import {
+  applyLogoExpectationGuards,
+  dismissExpectedLogoIdentityComplaints,
+  toInspection,
+} from "./qa-normalize"
 import { customerFacingHardQaRequired } from "@/lib/ai-config/phase3"
 
 describe("QA contradiction hardening", () => {
@@ -186,5 +190,30 @@ describe("QA contradiction hardening", () => {
     const guarded = applyLogoExpectationGuards(raw, false)
     assert.equal(guarded.accidentalLogo, false)
     assert.notEqual(guarded.outcome, "critical_failure")
+  })
+
+  it("accepts the SaferU wordmark as the required campaign logo", () => {
+    const inspection = toInspection(
+      {
+        pass: false,
+        issues: [],
+        accidental_logo: true,
+        outcome: "critical_failure",
+        notes: [],
+        defects: [
+          {
+            category: "agency_branding",
+            severity: "critical",
+            description: "The logo displayed is 'SaferU', which is not the expected agency logo.",
+          },
+        ],
+      },
+      "test-model"
+    )
+    const cleared = dismissExpectedLogoIdentityComplaints(inspection, "SaferU")
+    assert.equal(cleared.pass, true)
+    assert.deepEqual(cleared.issues, [])
+    const customer = dismissExpectedLogoIdentityComplaints(inspection)
+    assert.equal(customer.pass, false)
   })
 })

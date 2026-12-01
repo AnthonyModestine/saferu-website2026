@@ -172,6 +172,7 @@ export async function generateCampaignSafetyGraphic(opts: {
     deadlineMs: CAMPAIGN_GRAPHIC_DEADLINE_MS,
     logoCorner: reserveCorner,
     imageModel: campaignImageModel(),
+    expectedLogoName: "SaferU",
   })
 
   if (!graphic.ok) {

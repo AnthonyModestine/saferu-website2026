@@ -589,3 +589,52 @@ export function applyLogoExpectationGuards(
     issues: defects.map((d) => d.description),
   }
 }
+
+/**
+ * Weekly Campaigns brand the graphic with SaferU, not a police or fire seal.
+ * A vision model that calls that wordmark the "wrong agency logo" is a false failure.
+ */
+export function isMisidentifiedExpectedLogo(text: string, expectedLogoName: string): boolean {
+  const name = expectedLogoName.trim()
+  if (!name) return false
+  const escaped = name.replace(/[.*+?^${}()|[\]\\]/g, "\\$&")
+  if (!new RegExp(escaped, "i").test(text)) return false
+  return /not the expected agency logo|wrong agency logo|not (?:an |the )?(?:official |expected )?(?:agency|department) logo/i.test(
+    text
+  )
+}
+
+export function dismissExpectedLogoIdentityComplaints(
+  inspection: GraphicInspection,
+  expectedLogoName?: string | null
+): GraphicInspection {
+  const name = expectedLogoName?.trim()
+  if (!name) return inspection
+  const defects = inspection.defects.filter(
+    (defect) =>
+      !isMisidentifiedExpectedLogo(
+        `${defect.description} ${defect.observation || ""}`,
+        name
+      )
+  )
+  if (defects.length === inspection.defects.length) return inspection
+  const accidentalLogo = defects.some(
+    (defect) => defect.category === "agency_branding" && defect.severity === "critical"
+  )
+  const hasCritical = accidentalLogo || defects.some((defect) => defect.severity === "critical")
+  let outcome = inspection.outcome
+  if (hasCritical) outcome = "critical_failure"
+  else if (defects.length === 0) outcome = "passed"
+  else if (outcome === "critical_failure" || outcome === "passed" || outcome === "passed_with_notes") {
+    outcome = "correction_required"
+  }
+  const pass = outcome === "passed" || outcome === "passed_with_notes"
+  return {
+    ...inspection,
+    defects,
+    accidentalLogo,
+    outcome,
+    pass,
+    issues: defects.map((defect) => defect.description),
+  }
+}
