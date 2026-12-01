@@ -16,7 +16,7 @@ const DEFAULT_AVOID = [
 
 /**
  * Campaign-only third-party brand avoid list (prompt helpers).
- * SaferU logo is composited programmatically later — never invent competitor marks.
+ * SaferU logo is handed to the image model as a visual reference (AI-embedded) — never invent competitor marks.
  */
 export const CAMPAIGN_THIRD_PARTY_BRAND_AVOID = [
   "recognizable commercial logos or wordmarks (Amazon, UPS, FedEx, USPS, Walmart, Target, etc.)",
@@ -89,7 +89,7 @@ export function defaultCreativeBrief(opts: {
     ],
     avoid: mergeCampaignAvoidList(),
     brandingRequirements:
-      "SaferU logo is the ONLY intentional branding. When the official SaferU logo is attached as a visual reference, place that exact logo in the chosen bottom corner (visible, high contrast, preserve proportions, reserve clear space). Do not invent badges/seals or third-party marks. If the logo cannot be placed cleanly, leave the corner clear for a programmatic SaferU composite (never draw a duplicate logo).",
+      "SaferU logo is the ONLY intentional branding. When the official SaferU logo is attached as a visual reference, you MUST incorporate that exact logo into the design at the chosen bottom corner (bottom-left OR bottom-right only): clearly visible/readable, high contrast, preserve proportions (scale only), reserve clear space so text does not cover it. Do not invent badges/seals, fake SaferU marks, or third-party logos. Professional brand placement for brand awareness.",
     layoutVarietyNotes:
       "Vary layouts across posts in this campaign while keeping cohesive palette/motifs: mix realistic photography, professional illustration, minimalist awareness, educational checklists, bold typography, editorial, infographic-style, do/don't comparisons, single-action reminders, and split-image compositions. Never sacrifice educational clarity for style.",
   }
@@ -179,7 +179,7 @@ export function buildCampaignVisualNotes(opts: {
     `Tone: ${opts.brief.tone}`,
     include ? `Include: ${include}` : "",
     avoid ? `Avoid: ${avoid}` : "",
-    `BRANDING: Preferred SaferU logo corner = ${corner}. When the official SaferU logo image is attached, place THAT exact logo in the ${corner} corner (~14–18% width): clearly visible, strong contrast, preserve proportions (scale only), reserve clear space so text does not cover it. One SaferU logo only — never invent badges/seals or third-party commercial marks. If you cannot place the attached logo cleanly, leave the ${corner} corner empty for programmatic composite (do not draw a fake or duplicate logo).`,
+    `BRANDING (REQUIRED): Preferred SaferU logo corner = ${corner}. The official SaferU logo image is attached as a visual reference — incorporate THAT exact logo into the design in the ${corner} corner (~14–18% width): clearly visible and readable, strong contrast, preserve proportions (scale only — do not stretch/warp), reserve clear empty space so text/subjects do not cover it. One SaferU logo only — never invent badges/seals, fake SaferU marks, or third-party commercial marks. Bottom-left or bottom-right only.`,
     `YEAR ACCURACY: incidental decorations, banners, clocks, signs must not show a stale year. Upcoming New Year for this window is ${dateCtx.upcomingNewYearsYear}. Prefer omitting year numerals unless clearly useful.`,
     opts.revisionInstructions?.trim()
       ? `REVISION INSTRUCTIONS: ${opts.revisionInstructions.trim()}`

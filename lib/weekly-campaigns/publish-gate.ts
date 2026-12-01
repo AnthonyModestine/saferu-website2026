@@ -3,11 +3,12 @@ import type { WeeklyCampaign, WeeklyCampaignPost } from "@/lib/weekly-campaigns/
 /**
  * Publish branding / readiness rules for Weekly Campaigns → What's New.
  *
- * NEW PATH (campaign adapter after the programmatic-logo upgrade):
+ * NEW PATH (campaign adapter after AI-embedded / branding flags):
  * A post is on the new path when it has `unbrandedImageUrl` set OR
  * `logoComposited` is explicitly true/false. If ANY post in the campaign is
  * on the new path, EVERY post must have `logoComposited === true` and a ready
- * `imageUrl` before publish.
+ * `imageUrl` before publish. Prefer logoSource === "ai_reference"; last-resort
+ * programmatic overlay is allowed but flagged in admin UI.
  *
  * LEGACY PATH (pre-upgrade batches):
  * Posts that only have `imageUrl` (AI-drawn logo era) with no `unbrandedImageUrl`

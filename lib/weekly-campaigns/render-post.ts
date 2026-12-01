@@ -176,7 +176,14 @@ export async function renderWeeklyCampaignPost(opts: {
     latestPost.logoPlacementResolved = graphic.logoPlacementResolved
     latestPost.logoSize = graphic.logoSize
     latestPost.logoComposited = true
+    latestPost.logoSource = graphic.logoSource
     latestPost.graphicStale = false
+    if (graphic.logoSource === "programmatic_composite_last_resort") {
+      console.warn(
+        `[weekly-campaigns] Post ${latestPost.id} used last-resort programmatic logo overlay` +
+          (graphic.reviewWarning ? `: ${graphic.reviewWarning}` : "")
+      )
+    }
     latestPost.revisionInstructions = undefined
     latestPost.pendingGraphicPreview = null
     latestPost.renderCompletedAt = new Date().toISOString()
@@ -233,6 +240,8 @@ export async function renderNextPendingPost(
   rendered: boolean
   remaining: number
   busy?: boolean
+  renderedPostId?: string
+  renderDurationMs?: number
 }> {
   const batch = await getWeeklyCampaignBatch(batchId)
   if (!batch) throw new Error("Campaign batch not found")
@@ -267,16 +276,27 @@ export async function renderNextPendingPost(
     }
   }
 
+  const renderedPostId = next.id
   const updated = await renderWeeklyCampaignPost({
     batchId,
     campaignId,
     postId: next.id,
   })
+  const livePost = updated.campaigns
+    .find((c) => c.id === campaignId)
+    ?.posts.find((p) => p.id === renderedPostId)
+  let renderDurationMs: number | undefined
+  if (livePost?.renderStartedAt && livePost.renderCompletedAt) {
+    const ms =
+      new Date(livePost.renderCompletedAt).getTime() -
+      new Date(livePost.renderStartedAt).getTime()
+    if (Number.isFinite(ms) && ms > 0) renderDurationMs = ms
+  }
   const remaining =
     updated.campaigns
       .find((c) => c.id === campaignId)
       ?.posts.filter((p) => p.status === "planned" || p.status === "failed").length ?? 0
-  return { batch: updated, rendered: true, remaining }
+  return { batch: updated, rendered: true, remaining, renderedPostId, renderDurationMs }
 }
 
 /** Next unfinished post across ALL campaigns in a batch (auto-generate-all). */

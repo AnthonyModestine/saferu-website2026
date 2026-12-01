@@ -197,8 +197,8 @@ Other rules:
 - Visual concepts must teach the lesson (hazard or safer action), not generic sirens/tape.
 - Do not invent fake statistics, laws, or named local agencies.
 - Campaigns should feel different from each other (not three versions of the same tip).
-- Branding note: SaferU logo is composited programmatically later — do not invent department names or logos in the copy.
-- Third-party branding: NEVER include recognizable commercial logos, Amazon/UPS/FedEx/USPS marks, brand names on packages/vehicles/clothing, or AI-invented brand badges. SaferU logo (programmatic) is the ONLY intentional branding.
+- Branding note: SaferU logo will be AI-embedded into graphics from the official logo reference — do not invent department names or logos in the copy.
+- Third-party branding: NEVER include recognizable commercial logos, Amazon/UPS/FedEx/USPS marks, brand names on packages/vehicles/clothing, or AI-invented brand badges. SaferU logo (AI-embedded from official reference) is the ONLY intentional branding.
 - Holiday year: use the upcoming holiday year implied by THIS week's publication window (see DATE CONTEXT). Do not use stale years (e.g. do not invent 2025 New Year's when the window is late 2026 → New Year's 2027). Prefer omitting year numerals on graphics unless the year clearly helps.
 - Every campaign MUST include a creativeBrief with holiday/seasonal context, visual identity, palette, setting, motifs, photo/illustration direction, typography, tone, include[], avoid[], brandingRequirements.
 - creativeBrief.avoid MUST include third-party commercial branding prohibitions.

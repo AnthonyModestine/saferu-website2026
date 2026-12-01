@@ -22,6 +22,7 @@ import {
   SAFERU_CAMPAIGN_LOGO_PATH,
   type CampaignLogoPlacement,
   type CampaignLogoSize,
+  type CampaignLogoSource,
   type WeeklyCampaign,
   type WeeklyCampaignPost,
 } from "@/lib/weekly-campaigns/types"
@@ -38,10 +39,10 @@ export type CampaignGraphicResult = {
   logoPlacement: CampaignLogoPlacement
   logoPlacementResolved: "bottom-left" | "bottom-right"
   logoSize: CampaignLogoSize
-  /** True when SaferU branding is present on the final (AI-verified or composited). */
+  /** True when SaferU branding is present on the final image. */
   logoComposited: true
-  /** How branding was finalized. */
-  logoSource: "ai_reference" | "programmatic_composite"
+  /** How branding was finalized — prefer ai_reference. */
+  logoSource: CampaignLogoSource
   generationModel?: string
   qaPassed?: boolean
   reviewWarning?: string | null
@@ -68,12 +69,21 @@ type SharedGenOpts = {
   reserveCorner: "bottom-left" | "bottom-right"
 }
 
+const STRONGER_LOGO_REVISION =
+  "CRITICAL BRANDING REVISION: The previous attempt omitted or distorted the SaferU logo. " +
+  "You MUST incorporate the attached official SaferU logo image into the design at the " +
+  "preferred bottom corner. Logo must be clearly visible and readable (~14–18% of width), " +
+  "high contrast against the background, correct proportions (scale only — do not stretch/warp), " +
+  "with reserved clear space so text and subjects do not cover it. Professional brand placement only — " +
+  "bottom-left OR bottom-right. Do not invent a fake logo; use the attached SaferU mark exactly."
+
 /**
- * Campaign graphic adapter — reuses Graphic Studio generation pipeline:
+ * Campaign graphic adapter — Graphic Studio methodology (AI-embedded logo):
  * 1) Attach official SaferU logo as visual reference (same images.edit path as GS)
  * 2) Instruct placement (bottom L/R, visible, contrast, proportions, reserve space)
- * 3) Visually inspect logo visibility (not just presence)
- * 4) If AI omitted/distorted → programmatic composite guarantee (no duplicate logo)
+ * 3) Visually inspect logo visibility
+ * 4) If AI omitted/distorted → regenerate once with stronger branding instructions
+ * 5) Last resort only: programmatic composite WITH clear flag (prefer AI regen; never silent)
  *
  * Customer Graphic Studio is unchanged: it never sets campaign flags / this adapter.
  */
@@ -91,6 +101,11 @@ export async function generateCampaignSafetyGraphic(opts: {
    * Kept as a no-op parameter so callers compile; only NODE_ENV=test hooks work.
    */
   forceProviderFailure?: boolean
+  /**
+   * Allow last-resort sharp composite when AI branding fails twice.
+   * Default true so generation does not brick; result is flagged clearly.
+   */
+  allowProgrammaticLastResort?: boolean
 }): Promise<CampaignGraphicResult> {
   if (consumeCampaignGraphicTestForceFail()) {
     return {
@@ -99,7 +114,6 @@ export async function generateCampaignSafetyGraphic(opts: {
       detail: "Simulated provider failure for campaign recovery tests",
     }
   }
-  // Preview force-fail header removed before Production — ignore leftover callers.
   void opts.forceProviderFailure
 
   const placement: CampaignLogoPlacement =
@@ -123,13 +137,14 @@ export async function generateCampaignSafetyGraphic(opts: {
     0,
     opts.campaign.posts.findIndex((p) => p.id === opts.post.id)
   )
+  const baseRevision =
+    opts.revisionInstructions?.trim() || opts.post.revisionInstructions?.trim() || ""
   const visualNotes = buildCampaignVisualNotes({
     brief,
     campaignTitle: opts.campaign.title,
     whyThisWeek: opts.campaign.whyThisWeek,
     logoPlacement: reserveCorner,
-    revisionInstructions:
-      opts.revisionInstructions?.trim() || opts.post.revisionInstructions?.trim(),
+    revisionInstructions: baseRevision || undefined,
     weekLabel: opts.weekLabel,
     createdAt: opts.createdAt,
     layoutStyleHint: layoutStyleForPostIndex(postIndex),
@@ -153,21 +168,59 @@ export async function generateCampaignSafetyGraphic(opts: {
     reserveCorner,
   }
 
-  // --- Path A: Graphic Studio methodology (logo reference attached) ---
-  const aiBranded = await tryAiLogoReferencePath({
+  // --- Attempt 1: AI + official SaferU logo reference (Graphic Studio path) ---
+  const first = await tryAiLogoReferencePath({
     ...shared,
     logoBuffer,
     logoSize,
     placement,
   })
-  if (aiBranded) return aiBranded
+  if (first) return first
 
-  // --- Path B: Programmatic composite guarantee (no AI-drawn logo) ---
-  return programmaticCompositePath({
+  // --- Attempt 2: AI regen with stronger branding instructions (no sharp overlay) ---
+  console.warn(
+    "[weekly-campaigns] AI logo not clearly visible; regenerating with stronger branding instructions"
+  )
+  const strongerNotes = buildCampaignVisualNotes({
+    brief,
+    campaignTitle: opts.campaign.title,
+    whyThisWeek: opts.campaign.whyThisWeek,
+    logoPlacement: reserveCorner,
+    revisionInstructions: [baseRevision, STRONGER_LOGO_REVISION].filter(Boolean).join("\n"),
+    weekLabel: opts.weekLabel,
+    createdAt: opts.createdAt,
+    layoutStyleHint: layoutStyleForPostIndex(postIndex),
+  })
+  const second = await tryAiLogoReferencePath({
     ...shared,
+    visualNotes: strongerNotes,
     logoBuffer,
     logoSize,
     placement,
+  })
+  if (second) return second
+
+  // --- Last resort: programmatic composite (explicit flag — prefer AI regen) ---
+  const allowFallback = opts.allowProgrammaticLastResort !== false
+  if (!allowFallback) {
+    return {
+      ok: false,
+      reason: "logo_visibility_failed",
+      detail:
+        "AI did not embed a clearly visible SaferU logo after regenerate. Retry generation — programmatic website overlay is disabled for this request.",
+    }
+  }
+
+  console.warn(
+    "[weekly-campaigns] AI logo regenerate still weak; applying LAST-RESORT programmatic composite (flagged)"
+  )
+  return programmaticCompositePath({
+    ...shared,
+    visualNotes: strongerNotes,
+    logoBuffer,
+    logoSize,
+    placement,
+    lastResort: true,
   })
 }
 
@@ -204,19 +257,18 @@ async function tryAiLogoReferencePath(opts: SharedGenOpts & {
     size: opts.logoSize,
   })
 
-  // Also respect Graphic Studio QA when it explicitly flagged logo problems.
   const qaLogoOk =
     graphic.data.qaPassed !== false ||
     !(graphic.data.qaIssues || []).some((i) => /logo/i.test(i))
 
   if (!visibility.visible || !qaLogoOk) {
     console.warn(
-      `[weekly-campaigns] AI logo reference not clearly visible (${visibility.reason}); falling back to programmatic composite`
+      `[weekly-campaigns] AI logo reference not clearly visible (${visibility.reason}); will regenerate or last-resort`
     )
     return null
   }
 
-  // AI placed a clearly visible SaferU logo — do NOT also paste (avoid duplicates).
+  // AI placed a clearly visible SaferU logo — do NOT also paste.
   const idBase = `${opts.campaign.id}-${opts.post.id}-${Date.now().toString(36)}`
   const brandedStored = await storeGraphicStudioImageFromDataUrl(
     `${idBase}-branded`,
@@ -243,6 +295,7 @@ async function programmaticCompositePath(opts: SharedGenOpts & {
   logoBuffer: Buffer
   logoSize: CampaignLogoSize
   placement: CampaignLogoPlacement
+  lastResort?: boolean
 }): Promise<CampaignGraphicResult> {
   const graphic = await generateSafetyGraphic({
     approvedHeadline: opts.post.headline,
@@ -252,7 +305,7 @@ async function programmaticCompositePath(opts: SharedGenOpts & {
     importantVisualDetails: opts.post.importantVisualDetails,
     visualNotes: opts.visualNotes,
     style: "Let SaferU Decide",
-    // No AI logo — reserve corner and composite after (guarantee path).
+    // No AI logo — reserve corner and composite after (last-resort path only).
     agencyLogoUrl: null,
     topic: opts.post.topic,
     audience: "General Community",
@@ -295,7 +348,6 @@ async function programmaticCompositePath(opts: SharedGenOpts & {
     contrastTreatment: true,
   })
 
-  // Verify composited logo is actually visible (not just pasted).
   const visibility = await assessCampaignLogoVisibility({
     artwork: brandedBuffer,
     officialLogo: opts.logoBuffer,
@@ -304,7 +356,7 @@ async function programmaticCompositePath(opts: SharedGenOpts & {
   })
   if (!visibility.visible) {
     console.warn(
-      `[weekly-campaigns] Programmatic logo visibility weak (${visibility.reason}); shipping composite anyway as guarantee`
+      `[weekly-campaigns] Last-resort programmatic logo visibility weak (${visibility.reason}); shipping flagged composite`
     )
   }
 
@@ -328,16 +380,21 @@ async function programmaticCompositePath(opts: SharedGenOpts & {
     logoPlacementResolved: resolved,
     logoSize: opts.logoSize,
     logoComposited: true,
-    logoSource: "programmatic_composite",
+    logoSource: opts.lastResort
+      ? "programmatic_composite_last_resort"
+      : "programmatic_composite_last_resort",
     generationModel: graphic.data.generationModel,
     qaPassed: graphic.data.qaPassed,
-    reviewWarning: graphic.data.reviewWarning,
+    reviewWarning:
+      graphic.data.reviewWarning ||
+      "LAST_RESORT_PROGRAMMATIC_LOGO: website composited SaferU logo because AI embedding failed twice. Prefer Retry for AI-embedded branding.",
     logoVisibilityReason: visibility.reason,
   }
 }
 
 /**
- * Re-composite an existing unbranded base with a new logo placement/size (no AI regen).
+ * @deprecated Prefer AI regenerate. Re-composite only for emergency recovery of
+ * an existing unbranded base — callers must surface the last-resort flag.
  */
 export async function rebrandCampaignGraphic(opts: {
   unbrandedImageUrl: string
@@ -350,6 +407,7 @@ export async function rebrandCampaignGraphic(opts: {
       brandedImageUrl: string
       logoPlacementResolved: "bottom-left" | "bottom-right"
       logoSize: CampaignLogoSize
+      logoSource: "programmatic_composite_last_resort"
     }
   | { ok: false; detail: string }
 > {
@@ -400,6 +458,7 @@ export async function rebrandCampaignGraphic(opts: {
       brandedImageUrl: stored.url,
       logoPlacementResolved: resolved,
       logoSize,
+      logoSource: "programmatic_composite_last_resort",
     }
   } catch (err) {
     return {

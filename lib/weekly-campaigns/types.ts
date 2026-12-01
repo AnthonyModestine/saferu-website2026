@@ -34,8 +34,13 @@ export type CampaignIntendedPublishPreset =
 
 export type CampaignLogoPlacement = "bottom-left" | "bottom-right" | "auto"
 
-/** Programmatic SaferU logo scale. Medium (~16% visible width) is the default. */
+/** SaferU logo scale hint for AI placement / last-resort composite. Medium (~16% visible width) is the default. */
 export type CampaignLogoSize = "small" | "medium" | "large"
+
+/** How SaferU branding landed on the final graphic. Prefer ai_reference. */
+export type CampaignLogoSource =
+  | "ai_reference"
+  | "programmatic_composite_last_resort"
 
 /**
  * Campaign-level creative direction passed into EVERY graphic generation path.
@@ -91,13 +96,13 @@ export type WeeklyCampaignPost = {
   renderCompletedAt?: string
   /** Token used to ignore stale in-flight renders. */
   renderToken?: string
-  /** Preferred SaferU logo corner after programmatic composite. */
+  /** Preferred SaferU logo corner (AI-embedded; bottom L/R). */
   logoPlacement?: CampaignLogoPlacement
   /** Preferred logo scale (visible-bounds fraction). Default medium. */
   logoSize?: CampaignLogoSize
   /** Resolved corner after auto placement (never "auto"). */
   logoPlacementResolved?: "bottom-left" | "bottom-right"
-  /** Base artwork before SaferU logo composite (when available). */
+  /** Base artwork before any last-resort composite (when available). */
   unbrandedImageUrl?: string | null
   /** Bounded prior versions for recovery / compare. */
   imageVersions?: CampaignImageVersion[]
@@ -105,8 +110,10 @@ export type WeeklyCampaignPost = {
   revisionInstructions?: string
   /** True when copy/visual edits are pending and graphic may be stale. */
   graphicStale?: boolean
-  /** Programmatic branding applied on the current imageUrl. */
+  /** SaferU branding present on the current imageUrl (AI or last-resort). */
   logoComposited?: boolean
+  /** How branding was applied — prefer ai_reference; last-resort is flagged. */
+  logoSource?: CampaignLogoSource
   /**
    * Pending replacement proposal (entire post). Original stays until accept.
    */
@@ -180,7 +187,7 @@ export type WeeklyCampaignBatch = {
   campaigns: WeeklyCampaign[]
   /**
    * Campaign last focused for editing / generation progress.
-   * Auto-generate-all no longer requires selecting one first.
+   * Select-to-generate: graphics run per campaign when the admin chooses.
    */
   selectedCampaignId?: string | null
   /**

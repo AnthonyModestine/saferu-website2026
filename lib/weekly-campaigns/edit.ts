@@ -231,7 +231,7 @@ ${CONCISE_RULES}
 Captions: Facebook/Instagram ready for a PD/FD.
 Visual concepts must teach the lesson and follow the campaign creative brief (holiday/seasonal cues when relevant).
 No fake statistics or invented agency names.
-No third-party commercial logos/brand marks (Amazon/UPS/FedEx/etc.); SaferU logo is composited later.
+No third-party commercial logos/brand marks (Amazon/UPS/FedEx/etc.); SaferU logo is AI-embedded from the official logo reference.
 ${dateCtx.promptBlock}
 Return JSON only.`
 
@@ -314,7 +314,7 @@ export async function replaceCampaignPost(opts: {
   const system = `You are SaferU's weekly public-safety content strategist.
 Replace ONE campaign post with a better version. Follow the campaign creative brief (holiday/seasonal visuals when relevant).
 ${CONCISE_RULES}
-No third-party commercial logos/brand marks; SaferU logo is composited later.
+No third-party commercial logos/brand marks; SaferU logo is AI-embedded from the official logo reference.
 ${dateCtx.promptBlock}
 Return JSON only: { "post": { ...fields } }.`
 
@@ -509,6 +509,7 @@ export async function setCampaignLogoPlacement(opts: {
     post.logoPlacementResolved = rebranded.logoPlacementResolved
     post.logoSize = rebranded.logoSize
     post.logoComposited = true
+    post.logoSource = rebranded.logoSource
     return { recomposed: true, skipped: false as const }
   }
 
@@ -604,6 +605,7 @@ export async function batchUpdateCampaignLogoSizes(opts: {
     post.logoPlacementResolved = rebranded.logoPlacementResolved
     post.logoSize = rebranded.logoSize
     post.logoComposited = true
+    post.logoSource = rebranded.logoSource
     updated += 1
   }
 
@@ -1090,7 +1092,7 @@ export async function proposeCampaignPosts(opts: {
 Propose ADDITIONAL posts only — do not rewrite existing ones.
 ${CONCISE_RULES}
 Vary visual concepts / layout styles across proposals.
-No third-party commercial logos/brand marks; SaferU logo is composited later.
+No third-party commercial logos/brand marks; SaferU logo is AI-embedded from the official logo reference.
 ${dateCtx.promptBlock}
 Return JSON only.`
   const user = `Campaign: ${campaign.title} (${campaign.theme})
