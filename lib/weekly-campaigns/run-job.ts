@@ -312,19 +312,21 @@ export async function setAutomationEnabled(enabled: boolean): Promise<CampaignAu
   return locked.state
 }
 
-export async function enqueueBatchGraphics(batchId: string): Promise<void> {
+export async function enqueueBatchGraphics(batchId: string): Promise<{ started: boolean }> {
   const locked = await acquireAutomationLock()
-  if (!locked) return
+  if (!locked) return { started: false }
   const active =
     locked.state.phase === "planning" ||
     locked.state.phase === "rendering" ||
     locked.state.phase === "editorial"
   if (active && locked.state.batchId && locked.state.batchId !== batchId) {
     await commitAutomation(locked.token, locked.state)
-    return
+    return { started: false }
   }
   locked.state.phase = "rendering"
   locked.state.batchId = batchId
   locked.state.stopReason = null
+  locked.state.lastError = null
   await commitAutomation(locked.token, locked.state)
+  return { started: true }
 }

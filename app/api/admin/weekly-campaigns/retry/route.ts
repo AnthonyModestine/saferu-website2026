@@ -1,6 +1,8 @@
 import { NextResponse } from "next/server"
 import { unauthorizedIfNotAdmin } from "@/lib/require-admin-api"
+import { continueAutomation } from "@/lib/weekly-campaigns/kick"
 import { retryCampaignPost } from "@/lib/weekly-campaigns/render-post"
+import { enqueueBatchGraphics } from "@/lib/weekly-campaigns/run-job"
 
 export const maxDuration = 300
 
@@ -23,13 +25,26 @@ export async function POST(request: Request) {
       )
     }
     // Preview force-fail header (x-saferu-campaign-test-force-fail) removed before Production.
-    const batch = await retryCampaignPost({
+    const result = await retryCampaignPost({
       batchId,
       campaignId,
       postId,
       revisionInstructions,
     })
-    return NextResponse.json({ ok: true, batch })
+    if (result.queued) {
+      await enqueueBatchGraphics(batchId)
+      continueAutomation(request)
+    }
+    return NextResponse.json({
+      ok: true,
+      batch: result.batch,
+      queued: result.queued,
+      message: result.already
+        ? "This graphic is already generating. The page will update when it finishes."
+        : result.queued
+          ? "This graphic is queued behind one that is already generating."
+          : "Graphic ready.",
+    })
   } catch (err) {
     console.error("[admin/weekly-campaigns/retry]", err)
     return NextResponse.json(

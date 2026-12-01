@@ -9,6 +9,7 @@ import {
   campaignWriterModels,
 } from "@/lib/weekly-campaigns/campaign-models"
 import { continueAutomation } from "@/lib/weekly-campaigns/kick"
+import { prepareBatchForManualRetry } from "@/lib/weekly-campaigns/render-post"
 import {
   enqueueBatchGraphics,
   runCampaignAutomationStep,
@@ -53,15 +54,24 @@ export async function POST(request: Request) {
       if (!body.batchId) {
         return NextResponse.json({ error: "batchId required" }, { status: 400 })
       }
-      await enqueueBatchGraphics(String(body.batchId))
-      const chained = continueAutomation(request)
+      const prepared = await prepareBatchForManualRetry(String(body.batchId))
+      const enqueued = prepared.queued > 0 ? await enqueueBatchGraphics(String(body.batchId)) : { started: false }
+      const chained = prepared.queued > 0 ? continueAutomation(request) : false
       const state = await loadAutomation()
+      const message =
+        prepared.queued > 0
+          ? chained || enqueued.started
+            ? `Retrying ${prepared.queued} unfinished graphic${prepared.queued === 1 ? "" : "s"}. This page will update as each one finishes.`
+            : `Queued ${prepared.queued} graphic${prepared.queued === 1 ? "" : "s"}, but the server could not start a new worker because one is already running.`
+          : prepared.busy
+            ? "A graphic is already generating. This page will update when it finishes."
+            : "There are no failed graphics to retry."
       return NextResponse.json({
         ok: true,
         state,
-        message: chained
-          ? "Retrying unfinished graphics on the server."
-          : "Retry is queued, but CRON_SECRET is missing so the server cannot continue on its own.",
+        batch: prepared.batch,
+        queued: prepared.queued,
+        message,
       })
     }
     const result = await runCampaignAutomationStep({ manual: true })

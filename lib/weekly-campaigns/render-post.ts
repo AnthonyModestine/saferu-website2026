@@ -43,13 +43,27 @@ function releaseOwnLock(batch: WeeklyCampaignBatch, postId: string): void {
   }
 }
 
+function lockedPost(batch: WeeklyCampaignBatch): WeeklyCampaignBatch["campaigns"][number]["posts"][number] | null {
+  const lock = batch.generationLock
+  if (!lock) return null
+  for (const campaign of batch.campaigns) {
+    if (campaign.id !== lock.campaignId) continue
+    return campaign.posts.find((post) => post.id === lock.postId) || null
+  }
+  return null
+}
+
 function clearStaleGenerationLock(batch: WeeklyCampaignBatch): void {
   const lock = batch.generationLock
   if (!lock) return
   const started = Date.parse(lock.startedAt)
   if (!Number.isFinite(started) || Date.now() - started > GENERATION_LOCK_STALE_MS) {
     batch.generationLock = null
+    return
   }
+  const post = lockedPost(batch)
+  // A lock whose post is not actually rendering was left behind by a finished request.
+  if (!post || post.status !== "rendering") batch.generationLock = null
 }
 
 /**
@@ -435,18 +449,85 @@ export async function renderNextPendingPostInBatch(
   return { batch, rendered: false, remaining: 0 }
 }
 
+export async function prepareBatchForManualRetry(batchId: string): Promise<{
+  batch: WeeklyCampaignBatch
+  queued: number
+  busy: boolean
+}> {
+  const batch = await getWeeklyCampaignBatch(batchId)
+  if (!batch) throw new Error("Campaign batch not found")
+  clearStaleGenerationLock(batch)
+  const liveLockId = batch.generationLock?.postId || null
+  let queued = 0
+  for (const campaign of batch.campaigns) {
+    if (campaign.status === "approved" || campaign.status === "rejected") continue
+    for (const post of campaign.posts) {
+      if (post.status === "ready" && post.imageUrl) continue
+      if (liveLockId && post.id === liveLockId && post.status === "rendering") continue
+      post.status = "planned"
+      post.renderAttempts = 0
+      post.error = undefined
+      post.failureReason = undefined
+      queued += 1
+    }
+  }
+  await saveWeeklyCampaignBatch(batch)
+  return { batch, queued, busy: Boolean(batch.generationLock) }
+}
+
 export async function retryCampaignPost(opts: {
   batchId: string
   campaignId: string
   postId: string
   revisionInstructions?: string
   forceProviderFailure?: boolean
-}): Promise<WeeklyCampaignBatch> {
-  return renderWeeklyCampaignPost({
+}): Promise<{ batch: WeeklyCampaignBatch; queued: boolean; already?: boolean }> {
+  const batch = await getWeeklyCampaignBatch(opts.batchId)
+  if (!batch) throw new Error("Campaign batch not found")
+  const campaign = batch.campaigns.find((item) => item.id === opts.campaignId)
+  const post = campaign?.posts.find((item) => item.id === opts.postId)
+  if (!campaign || !post) throw new Error("Post not found")
+  if (campaign.status === "approved" || campaign.status === "rejected") {
+    throw new Error("This campaign was already decided")
+  }
+
+  clearStaleGenerationLock(batch)
+  const lock = batch.generationLock
+  const lockIsOther = Boolean(
+    lock && !(lock.campaignId === opts.campaignId && lock.postId === opts.postId)
+  )
+  if (lockIsOther) {
+    post.status = "planned"
+    post.renderAttempts = 0
+    post.error = undefined
+    post.failureReason = undefined
+    if (opts.revisionInstructions?.trim()) {
+      post.revisionInstructions = opts.revisionInstructions.trim()
+    }
+    await saveWeeklyCampaignBatch(batch)
+    return { batch, queued: true }
+  }
+
+  if (lock && lock.postId === opts.postId) {
+    const age = Date.now() - Date.parse(lock.startedAt)
+    if (post.status === "rendering" && Number.isFinite(age) && age < 90_000) {
+      return { batch, queued: false, already: true }
+    }
+    batch.generationLock = null
+  }
+  post.status = post.imageUrl ? post.status : "planned"
+  if (post.status === "failed" || post.status === "rendering") post.status = "planned"
+  post.renderAttempts = 0
+  post.error = undefined
+  post.failureReason = undefined
+  await saveWeeklyCampaignBatch(batch)
+
+  const updated = await renderWeeklyCampaignPost({
     batchId: opts.batchId,
     campaignId: opts.campaignId,
     postId: opts.postId,
     revisionInstructions: opts.revisionInstructions,
     forceProviderFailure: opts.forceProviderFailure,
   })
+  return { batch: updated, queued: false }
 }

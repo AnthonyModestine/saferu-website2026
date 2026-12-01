@@ -1,6 +1,6 @@
 "use client"
 
-import { useCallback, useEffect, useRef, useState } from "react"
+import { useCallback, useEffect, useState } from "react"
 import Link from "next/link"
 import { Button } from "@/components/ui/button"
 import { Badge } from "@/components/ui/badge"
@@ -192,6 +192,7 @@ export function WeeklyCampaignsClient() {
   const [batches, setBatches] = useState<WeeklyCampaignBatch[]>([])
   const [loading, setLoading] = useState(true)
   const [planning, setPlanning] = useState(false)
+  const [retryingFailed, setRetryingFailed] = useState(false)
   const [renderingId, setRenderingId] = useState<string | null>(null)
   const [decidingId, setDecidingId] = useState<string | null>(null)
   const [busyPostId, setBusyPostId] = useState<string | null>(null)
@@ -218,8 +219,6 @@ export function WeeklyCampaignsClient() {
     models?: { writer?: string; image?: string; vision?: string }
     budget?: { imageCap?: number; usd?: number }
   } | null>(null)
-  const autoResumeDoneRef = useRef(false)
-
   const [replaceTarget, setReplaceTarget] = useState<{
     campaign: WeeklyCampaign
     post: WeeklyCampaignPost
@@ -267,15 +266,21 @@ export function WeeklyCampaignsClient() {
     void loadAutomation()
   }, [load, loadAutomation])
 
+  const serverBusy =
+    automation?.state?.phase === "planning" ||
+    automation?.state?.phase === "rendering" ||
+    automation?.state?.phase === "editorial" ||
+    Boolean(batch?.generationLock) ||
+    Boolean(batch?.campaigns.some((campaign) => campaign.posts.some((post) => post.status === "rendering")))
+
   useEffect(() => {
-    const phase = automation?.state?.phase
-    if (phase !== "planning" && phase !== "rendering" && phase !== "editorial") return
+    if (!serverBusy) return
     const id = window.setInterval(() => {
       void load()
       void loadAutomation()
-    }, 8000)
+    }, 4000)
     return () => window.clearInterval(id)
-  }, [automation?.state?.phase, load, loadAutomation])
+  }, [serverBusy, load, loadAutomation])
 
   const campaignProgress = (campaign: WeeklyCampaign) => {
     const ready = campaign.posts.filter((p) => p.status === "ready" && p.imageUrl).length
@@ -371,8 +376,11 @@ export function WeeklyCampaignsClient() {
               }
 
               if (data.busy === true) {
-                await new Promise((r) => setTimeout(r, 4000))
-                continue
+                setNotice(
+                  "The server is already generating a graphic. This page will update as each one finishes."
+                )
+                finished = true
+                return
               }
 
               const live = current.campaigns.find((c) => c.id === campaign.id)
@@ -472,26 +480,6 @@ export function WeeklyCampaignsClient() {
     [load]
   )
 
-  // Resume only the article that had an in-progress generation lock — never all campaigns.
-  useEffect(() => {
-    if (loading || renderingId || !batch || autoResumeDoneRef.current) return
-    const lockId = batch.generationLock?.campaignId
-    if (!lockId || batch.status !== "open") {
-      autoResumeDoneRef.current = true
-      return
-    }
-    const campaign = batch.campaigns.find((c) => c.id === lockId)
-    if (!campaign || pendingForCampaign(campaign) === 0) {
-      autoResumeDoneRef.current = true
-      return
-    }
-    autoResumeDoneRef.current = true
-    setNotice(
-      `Unfinished graphics for “${campaign.title}” — resuming this article only (not the others).`
-    )
-    void generateGraphicsForCampaign(campaign, batch)
-  }, [loading, batch, renderingId, generateGraphicsForCampaign])
-
   const planWeek = async () => {
     setPlanning(true)
     setError(null)
@@ -522,21 +510,31 @@ export function WeeklyCampaignsClient() {
   }
 
   const retryFailedGraphics = async () => {
-    if (!batch) return
-    setError(null)
-    const res = await fetch("/api/admin/weekly-campaigns/automation", {
-      method: "POST",
-      credentials: "same-origin",
-      headers: { "Content-Type": "application/json" },
-      body: JSON.stringify({ action: "retry", batchId: batch.id }),
-    })
-    const data = await res.json().catch(() => ({}))
-    if (!res.ok) {
-      setError(data.error || "Could not retry graphics")
+    if (!batch) {
+      setError("There is no campaign batch to retry.")
       return
     }
-    setNotice(data.message || "Retrying unfinished graphics.")
-    await loadAutomation()
+    setRetryingFailed(true)
+    setError(null)
+    setNotice(null)
+    try {
+      const res = await fetch("/api/admin/weekly-campaigns/automation", {
+        method: "POST",
+        credentials: "same-origin",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({ action: "retry", batchId: batch.id }),
+      })
+      const data = await res.json().catch(() => ({}))
+      if (!res.ok) throw new Error(data.error || "Could not retry graphics")
+      if (data.batch) setBatch(data.batch as WeeklyCampaignBatch)
+      setNotice(data.message || "Retrying unfinished graphics.")
+      await loadAutomation()
+      await load()
+    } catch (err) {
+      setError(err instanceof Error ? err.message : "Could not retry graphics")
+    } finally {
+      setRetryingFailed(false)
+    }
   }
 
   const setAutomationEnabled = async (enabled: boolean) => {
@@ -735,8 +733,13 @@ export function WeeklyCampaignsClient() {
       })
       const data = await res.json().catch(() => ({}))
       if (!res.ok) throw new Error(data.error || "Retry failed")
-      setBatch(data.batch as WeeklyCampaignBatch)
-      setNotice(`Graphic ready for “${post.headline}”.`)
+      if (data.batch) setBatch(data.batch as WeeklyCampaignBatch)
+      setNotice(
+        data.queued || data.already
+          ? data.message || `“${post.headline}” is queued and will generate next.`
+          : `Graphic ready for “${post.headline}”.`
+      )
+      await load()
     } catch (err) {
       setError(err instanceof Error ? err.message : "Retry failed")
       await load()
@@ -771,8 +774,9 @@ export function WeeklyCampaignsClient() {
           )
 
   return (
-    <div className="space-y-6">
-      <div className="flex flex-wrap items-center justify-between gap-3">
+    <div className="w-full px-6 py-8 sm:px-8 lg:px-10">
+      <div className="mx-auto w-full max-w-[1440px] space-y-8">
+      <div className="flex flex-wrap items-start justify-between gap-4">
         <div>
           <h1 className="text-3xl font-bold text-gray-900">Weekly Safety Campaigns</h1>
           <p className="mt-1 text-sm text-muted-foreground">
@@ -801,6 +805,13 @@ export function WeeklyCampaignsClient() {
         </div>
       </div>
 
+      {serverBusy ? (
+        <div className="flex items-center gap-2 rounded-lg border border-sky-200 bg-sky-50 px-4 py-3 text-sm text-sky-950">
+          <Loader2 className="h-4 w-4 animate-spin" />
+          Graphics are generating on the server. You can leave this page. It updates as each one finishes.
+        </div>
+      ) : null}
+
       {automation && (
         <div className="rounded-xl border border-slate-200 bg-white px-4 py-4 text-sm text-slate-800">
           <div className="flex flex-wrap items-start justify-between gap-3">
@@ -819,9 +830,14 @@ export function WeeklyCampaignsClient() {
                   : ""}
               </p>
             </div>
-            <div className="flex gap-2">
+            <div className="flex flex-wrap gap-2">
               {batch ? (
-                <Button variant="outline" onClick={() => void retryFailedGraphics()}>
+                <Button
+                  variant="outline"
+                  disabled={retryingFailed}
+                  onClick={() => void retryFailedGraphics()}
+                >
+                  {retryingFailed ? <Loader2 className="mr-2 h-4 w-4 animate-spin" /> : null}
                   Retry failed graphics
                 </Button>
               ) : null}
@@ -997,7 +1013,7 @@ export function WeeklyCampaignsClient() {
         <div className="rounded-xl border border-dashed border-slate-300 bg-white px-6 py-12 text-center">
           <p className="text-base font-semibold text-slate-900">No campaigns yet</p>
           <p className="mt-1 text-sm text-muted-foreground">
-            Click “Plan this week” to create three article outlines (no graphics until you ask).
+            Use Generate now to prepare this week’s campaigns. Graphics are created on the server.
           </p>
         </div>
       ) : (
@@ -1012,11 +1028,9 @@ export function WeeklyCampaignsClient() {
               (campaign.status === "ready" || campaign.status === "saved") &&
               ready === total &&
               total > 0
-            const busy =
-              renderingId === campaign.id ||
-              decidingId === campaign.id ||
-              addingId === campaign.id ||
-              busyPostId !== null
+            const campaignActionBusy =
+              decidingId === campaign.id || addingId === campaign.id
+            const generatingThisCampaign = renderingId === campaign.id
             const logoFallbackCount = campaign.posts.filter(
               (p) => p.logoSource === "programmatic_composite_last_resort"
             ).length
@@ -1026,7 +1040,7 @@ export function WeeklyCampaignsClient() {
                 key={`${sourceBatch.id}-${campaign.id}`}
                 className="rounded-2xl border border-slate-200 bg-white shadow-sm"
               >
-                <header className="space-y-3 border-b border-slate-100 px-5 py-4">
+                <header className="space-y-4 border-b border-slate-100 px-6 py-5">
                   <div className="flex flex-wrap items-start justify-between gap-3">
                     <div className="min-w-0 space-y-1">
                       <div className="flex flex-wrap items-center gap-2">
@@ -1078,7 +1092,7 @@ export function WeeklyCampaignsClient() {
                       <Button
                         size="sm"
                         variant="secondary"
-                        disabled={busy}
+                        disabled={campaignActionBusy}
                         onClick={() => void decide(campaign, "save", sourceBatch.id)}
                       >
                         Save for later
@@ -1086,7 +1100,7 @@ export function WeeklyCampaignsClient() {
                       <Button
                         size="sm"
                         variant="outline"
-                        disabled={busy || campaign.posts.length >= MAX_CAMPAIGN_POSTS}
+                        disabled={campaignActionBusy || campaign.posts.length >= MAX_CAMPAIGN_POSTS}
                         onClick={() => void addPost(campaign, sourceBatch)}
                       >
                         {addingId === campaign.id ? (
@@ -1099,7 +1113,7 @@ export function WeeklyCampaignsClient() {
                       <Button
                         size="sm"
                         variant="outline"
-                        disabled={busy || pending === 0}
+                        disabled={generatingThisCampaign || pending === 0}
                         onClick={() => void generateGraphicsForCampaign(campaign, sourceBatch)}
                       >
                         {renderingId === campaign.id ? (
@@ -1112,7 +1126,7 @@ export function WeeklyCampaignsClient() {
                       <Button
                         size="sm"
                         className="bg-emerald-600 hover:bg-emerald-700"
-                        disabled={!canPublish || busy}
+                        disabled={!canPublish || campaignActionBusy}
                         onClick={() => void decide(campaign, "approve", sourceBatch.id)}
                       >
                         {decidingId === campaign.id ? (
@@ -1123,7 +1137,7 @@ export function WeeklyCampaignsClient() {
                       <Button
                         size="sm"
                         variant="destructive"
-                        disabled={busy}
+                        disabled={campaignActionBusy}
                         onClick={() => {
                           if (
                             typeof window !== "undefined" &&
@@ -1161,7 +1175,7 @@ export function WeeklyCampaignsClient() {
                   )}
                 </header>
 
-                <div className="grid grid-cols-1 gap-4 p-4 md:grid-cols-2 xl:grid-cols-3">
+                <div className="grid grid-cols-1 gap-6 p-6 md:grid-cols-2 xl:grid-cols-3">
                   {campaign.posts.map((post, postIndex) => {
                     const postBusy = busyPostId === post.id
                     return (
@@ -1242,7 +1256,7 @@ export function WeeklyCampaignsClient() {
                               <Button
                                 size="sm"
                                 variant="outline"
-                                disabled={busy}
+                                disabled={busyPostId === post.id}
                                 onClick={() => {
                                   setReplaceTarget({
                                     campaign,
@@ -1258,7 +1272,7 @@ export function WeeklyCampaignsClient() {
                                 <Button
                                   size="sm"
                                   variant="outline"
-                                  disabled={busy}
+                                  disabled={busyPostId === post.id}
                                   onClick={() => void retryPost(campaign, post, sourceBatch)}
                                 >
                                   {postBusy ? (
@@ -1270,7 +1284,7 @@ export function WeeklyCampaignsClient() {
                               <Button
                                 size="sm"
                                 variant="destructive"
-                                disabled={busy || campaign.posts.length <= 1}
+                                disabled={busyPostId === post.id || campaign.posts.length <= 1}
                                 onClick={() =>
                                   void deletePost(campaign, post.id, sourceBatch)
                                 }
@@ -1350,6 +1364,7 @@ export function WeeklyCampaignsClient() {
           )}
         </DialogContent>
       </Dialog>
+      </div>
     </div>
   )
 }
