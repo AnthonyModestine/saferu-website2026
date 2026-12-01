@@ -36,12 +36,13 @@ export async function POST(request: Request) {
     const decision =
       body.decision === "approve" ||
       body.decision === "reject" ||
-      body.decision === "save"
+      body.decision === "save" ||
+      body.decision === "unsave"
         ? body.decision
         : null
     if (!decision) {
       return NextResponse.json(
-        { error: "decision (approve|reject|save) required" },
+        { error: "decision (approve|reject|save|unsave) required" },
         { status: 400 }
       )
     }

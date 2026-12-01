@@ -75,6 +75,7 @@ export async function POST(request: Request) {
         : undefined,
       customPosts: Array.isArray(body.customPosts) ? body.customPosts : undefined,
       count: body.count !== undefined ? Number(body.count) : undefined,
+      instructions: body.instructions ? String(body.instructions) : undefined,
     })
     await enqueueBatchGraphics(batchId)
     continueAutomation(request)

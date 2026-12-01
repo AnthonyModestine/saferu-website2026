@@ -166,8 +166,8 @@ export async function renderWeeklyCampaignPost(opts: {
     postId: opts.postId,
     startedAt: new Date().toISOString(),
   }
-  // Saved campaigns stay editable; bump back to pending while regenerating.
-  if (campaign.status === "saved" || campaign.status === "ready") {
+  // Regenerating a graphic must not remove an article the editor chose to save.
+  if (campaign.status === "ready") {
     campaign.status = "pending_graphics"
   }
   await saveWeeklyCampaignBatch(batch)

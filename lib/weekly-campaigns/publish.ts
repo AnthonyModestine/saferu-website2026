@@ -52,7 +52,7 @@ function refreshBatchOpenClosed(batch: WeeklyCampaignBatch): void {
 export async function decideWeeklyCampaign(opts: {
   batchId: string
   campaignId: string
-  decision: "approve" | "reject" | "save"
+  decision: "approve" | "reject" | "save" | "unsave"
   intendedPublishPreset?: CampaignIntendedPublishPreset
   intendedPublishAt?: string | null
 }): Promise<{ batch: WeeklyCampaignBatch; articleId?: string; articlePath?: string }> {
@@ -74,6 +74,18 @@ export async function decideWeeklyCampaign(opts: {
       campaign.intendedPublishPreset,
       opts.intendedPublishAt
     )
+    refreshBatchOpenClosed(batch)
+    await saveWeeklyCampaignBatch(batch)
+    return { batch }
+  }
+
+  if (opts.decision === "unsave") {
+    if (campaign.status !== "saved") {
+      throw new Error("This article is not in Saved")
+    }
+    const allReady = campaign.posts.every((p) => p.status === "ready" && p.imageUrl)
+    campaign.status = allReady ? "ready" : "pending_graphics"
+    campaign.savedAt = undefined
     refreshBatchOpenClosed(batch)
     await saveWeeklyCampaignBatch(batch)
     return { batch }

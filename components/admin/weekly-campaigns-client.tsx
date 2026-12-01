@@ -225,6 +225,21 @@ export function WeeklyCampaignsClient() {
     batchId: string
   } | null>(null)
   const [replacePrompt, setReplacePrompt] = useState("")
+  const [addTarget, setAddTarget] = useState<{
+    campaign: WeeklyCampaign
+    sourceBatch: WeeklyCampaignBatch
+  } | null>(null)
+  const [addCount, setAddCount] = useState(1)
+  const [addDirection, setAddDirection] = useState("")
+  const [editTarget, setEditTarget] = useState<{
+    campaign: WeeklyCampaign
+    post: WeeklyCampaignPost
+    batchId: string
+  } | null>(null)
+  const [editHeadline, setEditHeadline] = useState("")
+  const [editMessage, setEditMessage] = useState("")
+  const [editCaption, setEditCaption] = useState("")
+  const [editVisual, setEditVisual] = useState("")
 
   const [lightbox, setLightbox] = useState<{
     src: string
@@ -555,7 +570,7 @@ export function WeeklyCampaignsClient() {
 
   const decide = async (
     campaign: WeeklyCampaign,
-    decision: "approve" | "reject" | "save",
+    decision: "approve" | "reject" | "save" | "unsave",
     batchId: string
   ) => {
     setDecidingId(campaign.id)
@@ -578,8 +593,11 @@ export function WeeklyCampaignsClient() {
           "Published to What’s New. Sibling campaigns were kept — Save for Later or edit them anytime."
         )
       } else if (decision === "save") {
-        setNotice("Saved for later. Find it under Saved.")
+        setNotice("Saved. Only articles you choose appear under Saved.")
         setLibrarySection("saved")
+      } else if (decision === "unsave") {
+        setNotice("Removed from Saved.")
+        setLibrarySection("current")
       } else {
         setNotice("Article discarded. Other campaigns were not touched.")
       }
@@ -590,33 +608,125 @@ export function WeeklyCampaignsClient() {
     }
   }
 
-  const addPost = async (campaign: WeeklyCampaign, sourceBatch: WeeklyCampaignBatch) => {
+  const openAddPosts = (campaign: WeeklyCampaign, sourceBatch: WeeklyCampaignBatch) => {
     if (campaign.posts.length >= MAX_CAMPAIGN_POSTS) {
       setError(`This article already has the maximum of ${MAX_CAMPAIGN_POSTS} posts.`)
       return
     }
+    setAddTarget({ campaign, sourceBatch })
+    setAddCount(1)
+    setAddDirection("")
+    setError(null)
+  }
+
+  const submitAddPosts = async () => {
+    if (!addTarget) return
+    const { campaign, sourceBatch } = addTarget
+    const room = MAX_CAMPAIGN_POSTS - campaign.posts.length
+    const count = Math.min(Math.max(1, addCount), room, 8)
     setAddingId(campaign.id)
     setBatch(sourceBatch)
     setError(null)
     try {
-      const res = await fetch("/api/admin/weekly-campaigns/expand", {
+      const res = await fetch("/api/admin/weekly-campaigns/add-post", {
         method: "POST",
         credentials: "same-origin",
         headers: { "Content-Type": "application/json" },
         body: JSON.stringify({
           batchId: sourceBatch.id,
           campaignId: campaign.id,
-          editorNotes: "Add exactly 1 new safety post that fits this campaign. AI chooses the topic.",
+          mode: "suggest",
+          count,
+          instructions: addDirection.trim(),
         }),
       })
       const data = await res.json().catch(() => ({}))
-      if (!res.ok) throw new Error(data.error || "Could not add post")
-      setBatch(data.batch as WeeklyCampaignBatch)
-      setNotice("Post added (text only). Generate graphics when you want artwork.")
+      if (!res.ok) throw new Error(data.error || "Could not add posts")
+      if (data.batch) setBatch(data.batch as WeeklyCampaignBatch)
+      setAddTarget(null)
+      setNotice(
+        `Added ${count} safety post${count === 1 ? "" : "s"}. Their graphics are generating on the server.`
+      )
+      await loadAutomation()
     } catch (err) {
-      setError(err instanceof Error ? err.message : "Could not add post")
+      setError(err instanceof Error ? err.message : "Could not add posts")
     } finally {
       setAddingId(null)
+    }
+  }
+
+  const openEditGraphic = (
+    campaign: WeeklyCampaign,
+    post: WeeklyCampaignPost,
+    batchId: string
+  ) => {
+    setEditTarget({ campaign, post, batchId })
+    setEditHeadline(post.headline)
+    setEditMessage(post.message)
+    setEditCaption(post.caption)
+    setEditVisual("")
+    setError(null)
+  }
+
+  const saveGraphicEdits = async (regenerate: boolean) => {
+    if (!editTarget) return
+    const { campaign, post, batchId } = editTarget
+    if (!editHeadline.trim() || !editMessage.trim()) {
+      setError("A graphic needs a headline and a safety message.")
+      return
+    }
+    setBusyPostId(post.id)
+    setError(null)
+    setNotice(regenerate ? `Updating the graphic for “${editHeadline.trim()}”…` : "Saving wording…")
+    try {
+      const res = await fetch("/api/admin/weekly-campaigns/edit", {
+        method: "POST",
+        credentials: "same-origin",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({
+          action: "update-message",
+          batchId,
+          campaignId: campaign.id,
+          postId: post.id,
+          headline: editHeadline.trim(),
+          message: editMessage.trim(),
+          caption: editCaption.trim(),
+        }),
+      })
+      const data = await res.json().catch(() => ({}))
+      if (!res.ok) throw new Error(data.error || "Could not save the graphic text")
+      let next = data.batch as WeeklyCampaignBatch
+      setBatch(next)
+      if (!regenerate) {
+        setEditTarget(null)
+        setNotice("Wording saved. Use Update graphic when you want the picture to match.")
+        return
+      }
+      const renderRes = await fetch("/api/admin/weekly-campaigns/render", {
+        method: "POST",
+        credentials: "same-origin",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({
+          batchId: next.id,
+          campaignId: campaign.id,
+          postId: post.id,
+          revisionInstructions:
+            editVisual.trim() ||
+            "Update the graphic so the headline and safety message are large, high-contrast, and easy to read on a phone. Show the specific safety action. Keep the official SaferU logo.",
+        }),
+      })
+      const renderData = await renderRes.json().catch(() => ({}))
+      if (!renderRes.ok || renderData.busy) {
+        throw new Error(renderData.error || "Could not update the graphic")
+      }
+      if (renderData.batch) setBatch(renderData.batch as WeeklyCampaignBatch)
+      setEditTarget(null)
+      setNotice(`Graphic updated for “${editHeadline.trim()}”.`)
+    } catch (err) {
+      setError(err instanceof Error ? err.message : "Could not edit the graphic")
+      await load()
+    } finally {
+      setBusyPostId(null)
     }
   }
 
@@ -756,22 +866,25 @@ export function WeeklyCampaignsClient() {
     )
   }
 
-  const rows: Array<{ campaign: WeeklyCampaign; sourceBatch: WeeklyCampaignBatch }> =
+  const savedRows = batches.flatMap((b) =>
+    b.campaigns
+      .filter((c) => c.status === "saved" && Boolean(c.savedAt))
+      .map((c) => ({ campaign: c, sourceBatch: b }))
+  )
+  const publishedRows = batches.flatMap((b) =>
+    b.campaigns
+      .filter((c) => c.status === "approved")
+      .map((c) => ({ campaign: c, sourceBatch: b }))
+  )
+  const currentRows = (batch?.campaigns || [])
+    .filter((c) => c.status !== "saved" && c.status !== "approved" && c.status !== "rejected")
+    .map((c) => ({ campaign: c, sourceBatch: batch! }))
+  const rows =
     librarySection === "current"
-      ? (batch?.campaigns || [])
-          .filter((c) => c.status !== "saved" && c.status !== "approved")
-          .map((c) => ({ campaign: c, sourceBatch: batch! }))
+      ? currentRows
       : librarySection === "saved"
-        ? batches.flatMap((b) =>
-            b.campaigns
-              .filter((c) => c.status === "saved")
-              .map((c) => ({ campaign: c, sourceBatch: b }))
-          )
-        : batches.flatMap((b) =>
-            b.campaigns
-              .filter((c) => c.status === "approved" || c.status === "rejected")
-              .map((c) => ({ campaign: c, sourceBatch: b }))
-          )
+        ? savedRows
+        : publishedRows
 
   return (
     <div className="w-full px-6 py-8 sm:px-8 lg:px-10">
@@ -985,9 +1098,9 @@ export function WeeklyCampaignsClient() {
       <div className="flex flex-wrap gap-2">
         {(
           [
-            ["current", "This week"],
-            ["saved", "Saved"],
-            ["published", "Published"],
+            ["current", `This week (${currentRows.length})`],
+            ["saved", `Saved (${savedRows.length})`],
+            ["published", `Published (${publishedRows.length})`],
           ] as const
         ).map(([id, label]) => (
           <Button
@@ -1009,11 +1122,28 @@ export function WeeklyCampaignsClient() {
         </p>
       )}
 
+      {librarySection === "saved" ? (
+        <p className="text-sm text-muted-foreground">
+          Only articles you choose with Save for later appear here. Generating a week does not
+          save the other articles.
+        </p>
+      ) : null}
+
       {!rows.length ? (
         <div className="rounded-xl border border-dashed border-slate-300 bg-white px-6 py-12 text-center">
-          <p className="text-base font-semibold text-slate-900">No campaigns yet</p>
+          <p className="text-base font-semibold text-slate-900">
+            {librarySection === "saved"
+              ? "No saved articles"
+              : librarySection === "published"
+                ? "No published articles"
+                : "No campaigns yet"}
+          </p>
           <p className="mt-1 text-sm text-muted-foreground">
-            Use Generate now to prepare this week’s campaigns. Graphics are created on the server.
+            {librarySection === "saved"
+              ? "Open This week and choose Save for later on the articles you want to keep."
+              : librarySection === "published"
+                ? "Published articles appear here after you explicitly approve one."
+                : "Use Generate now to prepare this week’s campaigns. Graphics are created on the server."}
           </p>
         </div>
       ) : (
@@ -1089,19 +1219,30 @@ export function WeeklyCampaignsClient() {
 
                   {editable && (
                     <div className="flex flex-wrap items-center gap-2">
-                      <Button
-                        size="sm"
-                        variant="secondary"
-                        disabled={campaignActionBusy}
-                        onClick={() => void decide(campaign, "save", sourceBatch.id)}
-                      >
-                        Save for later
-                      </Button>
+                      {campaign.status === "saved" ? (
+                        <Button
+                          size="sm"
+                          variant="outline"
+                          disabled={campaignActionBusy}
+                          onClick={() => void decide(campaign, "unsave", sourceBatch.id)}
+                        >
+                          Remove from saved
+                        </Button>
+                      ) : (
+                        <Button
+                          size="sm"
+                          variant="secondary"
+                          disabled={campaignActionBusy}
+                          onClick={() => void decide(campaign, "save", sourceBatch.id)}
+                        >
+                          Save for later
+                        </Button>
+                      )}
                       <Button
                         size="sm"
                         variant="outline"
                         disabled={campaignActionBusy || campaign.posts.length >= MAX_CAMPAIGN_POSTS}
-                        onClick={() => void addPost(campaign, sourceBatch)}
+                        onClick={() => openAddPosts(campaign, sourceBatch)}
                       >
                         {addingId === campaign.id ? (
                           <Loader2 className="mr-1.5 h-4 w-4 animate-spin" />
@@ -1236,6 +1377,12 @@ export function WeeklyCampaignsClient() {
                             </p>
                           )}
 
+                          {post.graphicStale ? (
+                            <p className="text-xs font-medium text-amber-800">
+                              The wording changed. Update the graphic so the picture matches.
+                            </p>
+                          ) : null}
+
                           {post.imageUrl && (
                             <Button
                               type="button"
@@ -1253,6 +1400,14 @@ export function WeeklyCampaignsClient() {
 
                           {editable && (
                             <div className="mt-auto flex flex-wrap gap-2 border-t border-slate-200 pt-3">
+                              <Button
+                                size="sm"
+                                variant="outline"
+                                disabled={busyPostId === post.id}
+                                onClick={() => openEditGraphic(campaign, post, sourceBatch.id)}
+                              >
+                                Edit graphic
+                              </Button>
                               <Button
                                 size="sm"
                                 variant="outline"
@@ -1304,6 +1459,130 @@ export function WeeklyCampaignsClient() {
           })}
         </div>
       )}
+
+      <Dialog
+        open={Boolean(addTarget)}
+        onOpenChange={(open) => {
+          if (!open && addingId === null) setAddTarget(null)
+        }}
+      >
+        <DialogContent>
+          <DialogHeader>
+            <DialogTitle>Add posts</DialogTitle>
+            <DialogDescription>
+              Choose how many safety posts to add and what they should cover. Each one gets a
+              graphic and a social message.
+            </DialogDescription>
+          </DialogHeader>
+          <label className="block text-sm font-medium text-slate-800">
+            How many
+            <select
+              className="mt-1 w-full rounded-md border border-slate-300 bg-white px-3 py-2 text-sm"
+              value={addCount}
+              onChange={(e) => setAddCount(Number(e.target.value))}
+            >
+              {Array.from(
+                {
+                  length: Math.min(
+                    8,
+                    Math.max(1, MAX_CAMPAIGN_POSTS - (addTarget?.campaign.posts.length || 0))
+                  ),
+                },
+                (_, index) => index + 1
+              ).map((count) => (
+                <option key={count} value={count}>
+                  {count}
+                </option>
+              ))}
+            </select>
+          </label>
+          <Textarea
+            value={addDirection}
+            onChange={(e) => setAddDirection(e.target.value)}
+            placeholder="What should they be? For example: three posts on holiday package theft — workplace delivery, delivery alerts, and asking a neighbor to bring packages inside."
+            rows={5}
+          />
+          <DialogFooter>
+            <Button variant="outline" onClick={() => setAddTarget(null)} disabled={addingId !== null}>
+              Cancel
+            </Button>
+            <Button disabled={addingId !== null} onClick={() => void submitAddPosts()}>
+              {addingId ? <Loader2 className="mr-2 h-4 w-4 animate-spin" /> : null}
+              Add posts
+            </Button>
+          </DialogFooter>
+        </DialogContent>
+      </Dialog>
+
+      <Dialog
+        open={Boolean(editTarget)}
+        onOpenChange={(open) => {
+          if (!open && busyPostId === null) setEditTarget(null)
+        }}
+      >
+        <DialogContent className="max-w-2xl">
+          <DialogHeader>
+            <DialogTitle>Edit graphic</DialogTitle>
+            <DialogDescription>
+              Change the headline, the safety message printed on the graphic, the social caption,
+              or what the picture should show. Update graphic rebuilds the image.
+            </DialogDescription>
+          </DialogHeader>
+          <label className="block text-sm font-medium text-slate-800">
+            Headline
+            <Textarea
+              className="mt-1"
+              value={editHeadline}
+              onChange={(e) => setEditHeadline(e.target.value)}
+              rows={2}
+            />
+          </label>
+          <label className="block text-sm font-medium text-slate-800">
+            On-graphic safety message
+            <Textarea
+              className="mt-1"
+              value={editMessage}
+              onChange={(e) => setEditMessage(e.target.value)}
+              rows={4}
+            />
+          </label>
+          <label className="block text-sm font-medium text-slate-800">
+            Social media message
+            <Textarea
+              className="mt-1"
+              value={editCaption}
+              onChange={(e) => setEditCaption(e.target.value)}
+              rows={5}
+            />
+          </label>
+          <label className="block text-sm font-medium text-slate-800">
+            What should change in the picture
+            <Textarea
+              className="mt-1"
+              value={editVisual}
+              onChange={(e) => setEditVisual(e.target.value)}
+              placeholder="Optional. For example: show a resident bringing a package inside, and make the safety message much larger."
+              rows={3}
+            />
+          </label>
+          <DialogFooter>
+            <Button variant="outline" onClick={() => setEditTarget(null)} disabled={busyPostId !== null}>
+              Cancel
+            </Button>
+            <Button
+              variant="secondary"
+              disabled={busyPostId !== null}
+              onClick={() => void saveGraphicEdits(false)}
+            >
+              Save wording
+            </Button>
+            <Button disabled={busyPostId !== null} onClick={() => void saveGraphicEdits(true)}>
+              {busyPostId ? <Loader2 className="mr-2 h-4 w-4 animate-spin" /> : null}
+              Update graphic
+            </Button>
+          </DialogFooter>
+        </DialogContent>
+      </Dialog>
 
       <Dialog
         open={Boolean(replaceTarget)}

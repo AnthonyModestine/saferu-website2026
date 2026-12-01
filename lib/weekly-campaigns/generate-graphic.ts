@@ -138,6 +138,8 @@ export async function generateCampaignSafetyGraphic(opts: {
   const revision =
     opts.revisionInstructions?.trim() || opts.post.revisionInstructions?.trim() || ""
   const visualNotes = [
+    `TYPE SIZE: The headline and the full on-graphic safety message must be large enough to read on a phone without zooming. The message cannot be small print, a footnote, or fine type. Use a high-contrast text block that takes a substantial part of the graphic.`,
+    `SAFETY FOCUS: Show the specific safety action in the headline and message. The picture must teach that action. Do not make a decorative poster, advertisement, or generic seasonal scene.`,
     `CAMPAIGN: ${opts.campaign.title}`,
     `WHY THIS WEEK: ${opts.campaign.whyThisWeek}`,
     `SEASON: ${brief.holidaySeasonalContext}`,
@@ -155,6 +157,8 @@ export async function generateCampaignSafetyGraphic(opts: {
     .join("\n")
   const visualConcept = [
     opts.post.visualConcept?.trim() || opts.post.topic?.trim() || opts.post.headline,
+    `Show this safety action clearly: ${opts.post.headline}. ${opts.post.message}`,
+    `Set both the headline and the full message in large phone-readable type. Do not use small print.`,
     `Campaign context: ${opts.campaign.title}. ${brief.holidaySeasonalContext}`,
   ].join(" ")
 

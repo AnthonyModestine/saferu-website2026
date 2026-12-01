@@ -63,7 +63,7 @@ const postDraftSchema = z.object({
 })
 
 const expandSchema = z.object({
-  posts: z.array(postDraftSchema).min(1).max(4),
+  posts: z.array(postDraftSchema).min(1).max(8),
 })
 
 const replaceSchema = z.object({
@@ -82,9 +82,9 @@ function id(prefix: string): string {
 function refreshCampaignStatus(batch: WeeklyCampaignBatch, campaignId: string): void {
   const campaign = batch.campaigns.find((c) => c.id === campaignId)
   if (!campaign) return
-  if (campaign.status === "approved" || campaign.status === "rejected") return
+  if (campaign.status === "approved" || campaign.status === "rejected" || campaign.status === "saved") return
   if (campaign.posts.length === 0) {
-    campaign.status = "pending_graphics"
+    if (campaign.status !== "saved") campaign.status = "pending_graphics"
     return
   }
   const allReady = campaign.posts.every((p) => p.status === "ready" && p.imageUrl)
@@ -198,6 +198,7 @@ export async function expandCampaignFromNotes(opts: {
   batchId: string
   campaignId: string
   editorNotes?: string
+  count?: number
 }): Promise<WeeklyCampaignBatch> {
   const batch = await getWeeklyCampaignBatch(opts.batchId)
   if (!batch) throw new Error("Campaign batch not found")
@@ -248,7 +249,7 @@ ${existingTopics}
 Admin notes — create additional posts covering these requests:
 ${notes}
 
-Return JSON: { "posts": [ 1–4 new posts ] }
+Return JSON: { "posts": [ exactly ${Math.min(8, Math.max(1, opts.count || 1))} new safety posts ] }
 Each post fields: topic, headline, message, messageFormat ("paragraph"|"callout"|"bullets"), visualConcept, importantVisualDetails (array of strings), caption.`
 
   const completion = await openai.chat.completions.create({
@@ -274,12 +275,13 @@ Each post fields: topic, headline, message, messageFormat ("paragraph"|"callout"
 
   const placement = campaign.defaultLogoPlacement || "auto"
   const logoSize = campaign.defaultLogoSize || "medium"
+  const wanted = Math.min(room, Math.max(1, opts.count || room))
   const additions = parsed.data.posts
-    .slice(0, room)
+    .slice(0, wanted)
     .map((p) => plannedPostFromDraft(p, placement, logoSize))
 
   campaign.posts = [...additions, ...campaign.posts]
-  campaign.status = "pending_graphics"
+  if (campaign.status !== "saved") campaign.status = "pending_graphics"
   await saveWeeklyCampaignBatch(batch)
   return batch
 }
@@ -377,7 +379,7 @@ Return one replacement post with fields: topic, headline, message, messageFormat
   post.status = "planned"
   post.error = undefined
   post.failureReason = undefined
-  campaign.status = "pending_graphics"
+  if (campaign.status !== "saved") campaign.status = "pending_graphics"
   await saveWeeklyCampaignBatch(batch)
   return batch
 }
@@ -397,6 +399,7 @@ export async function addCampaignPosts(opts: {
     caption: string
   }>
   count?: number
+  instructions?: string
 }): Promise<WeeklyCampaignBatch> {
   const batch = await getWeeklyCampaignBatch(opts.batchId)
   if (!batch) throw new Error("Campaign batch not found")
@@ -426,22 +429,28 @@ export async function addCampaignPosts(opts: {
       )
     )
     campaign.posts = [...additions, ...campaign.posts]
-    campaign.status = "pending_graphics"
+    if (campaign.status !== "saved") campaign.status = "pending_graphics"
     await saveWeeklyCampaignBatch(batch)
     return batch
   }
 
-  const count = Math.min(opts.count || (opts.topics?.length || 1), room, 4)
+  const count = Math.min(Math.max(1, opts.count || opts.topics?.length || 1), room)
+  const direction = opts.instructions?.trim()
   const topicHint =
     opts.mode === "topics" && opts.topics?.length
-      ? `Create posts for these topics:\n${opts.topics.map((t) => `- ${t}`).join("\n")}`
-      : `Suggest ${count} additional timely posts that fit this campaign.`
+      ? `Create posts for these topics:\n${opts.topics.map((t) => `- ${t}`).join("\n")}${
+          direction ? `\nEditor direction:\n${direction}` : ""
+        }`
+      : direction
+        ? `Add exactly ${count} new safety posts for this campaign.\nEditor direction:\n${direction}\nEach post must teach one specific safety action residents can use.`
+        : `Suggest ${count} additional timely safety posts that fit this campaign. Each must teach one specific safety action.`
 
   // Reuse expand planner with synthetic notes
   return expandCampaignFromNotes({
     batchId: opts.batchId,
     campaignId: opts.campaignId,
     editorNotes: topicHint,
+    count,
   })
 }
 
@@ -667,7 +676,7 @@ export async function duplicateCampaignPost(opts: {
   }
   const idx = campaign.posts.findIndex((p) => p.id === opts.postId)
   campaign.posts.splice(idx + 1, 0, copy)
-  campaign.status = "pending_graphics"
+  if (campaign.status !== "saved") campaign.status = "pending_graphics"
   await saveWeeklyCampaignBatch(batch)
   return batch
 }
@@ -1159,7 +1168,7 @@ export async function confirmProposedCampaignPosts(opts: {
     .map((p) => plannedPostFromDraft(p, placement, logoSize))
   campaign.posts = [...campaign.posts, ...additions]
   campaign.pendingPostProposals = null
-  campaign.status = "pending_graphics"
+  if (campaign.status !== "saved") campaign.status = "pending_graphics"
   await saveWeeklyCampaignBatch(batch)
   return batch
 }
@@ -1305,7 +1314,7 @@ export async function acceptReplaceCampaignPost(opts: {
   post.failureReason = undefined
   post.pendingReplacement = null
   post.pendingGraphicPreview = null
-  campaign.status = "pending_graphics"
+  if (campaign.status !== "saved") campaign.status = "pending_graphics"
   await saveWeeklyCampaignBatch(batch)
   return batch
 }

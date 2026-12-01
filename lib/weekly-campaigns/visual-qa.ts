@@ -62,7 +62,8 @@ Headline that must be readable: ${opts.headline}
 Educational message that must be readable: ${opts.message}
 The only correct logo is the official SaferU logo. It must appear once in the ${opts.placement} corner, clearly visible at social-media size, with correct proportions, and without a colored square or plate behind it.
 A visible SaferU wordmark is correct. Do not expect a police, fire, or city seal, and do not report SaferU as the wrong agency logo.
-Fail the graphic if the SaferU logo is missing, duplicated, unreadable, or covered, or if the headline/message is cropped or badly misspelled.
+Fail the graphic if the SaferU logo is missing, duplicated, unreadable, or covered, or if the headline or message is cropped, badly misspelled, or too small to read comfortably on a phone.
+Fail the graphic if the picture is only decorative and does not show the safety action in the headline and message.
 Return JSON only: {"passed":true|false,"issues":["short reasons"]}`
 
   for (const model of campaignVisionModels()) {
