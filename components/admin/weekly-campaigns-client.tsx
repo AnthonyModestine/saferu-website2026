@@ -200,6 +200,24 @@ export function WeeklyCampaignsClient() {
   const [notice, setNotice] = useState<string | null>(null)
   const [librarySection, setLibrarySection] = useState<LibrarySection>("current")
   const [genProgress, setGenProgress] = useState<GenLoadboard | null>(null)
+  const [automation, setAutomation] = useState<{
+    state?: {
+      enabled?: boolean
+      phase?: string
+      postsCompleted?: number
+      postsFailed?: number
+      lastSuccessAt?: string | null
+      lastError?: string | null
+      stopReason?: string | null
+      reviewSummary?: string | null
+      usage?: { imageCalls?: number; estimatedUsd?: number; models?: string[] }
+    }
+    nextRun?: string
+    scheduler?: string
+    cronConfigured?: boolean
+    models?: { writer?: string; image?: string; vision?: string }
+    budget?: { imageCap?: number; usd?: number }
+  } | null>(null)
   const autoResumeDoneRef = useRef(false)
 
   const [replaceTarget, setReplaceTarget] = useState<{
@@ -232,9 +250,32 @@ export function WeeklyCampaignsClient() {
     }
   }, [])
 
+  const loadAutomation = useCallback(async () => {
+    try {
+      const res = await fetch("/api/admin/weekly-campaigns/automation", {
+        credentials: "same-origin",
+      })
+      if (!res.ok) return
+      setAutomation(await res.json())
+    } catch {
+      /* status card is optional */
+    }
+  }, [])
+
   useEffect(() => {
     void load()
-  }, [load])
+    void loadAutomation()
+  }, [load, loadAutomation])
+
+  useEffect(() => {
+    const phase = automation?.state?.phase
+    if (phase !== "planning" && phase !== "rendering" && phase !== "editorial") return
+    const id = window.setInterval(() => {
+      void load()
+      void loadAutomation()
+    }, 8000)
+    return () => window.clearInterval(id)
+  }, [automation?.state?.phase, load, loadAutomation])
 
   const campaignProgress = (campaign: WeeklyCampaign) => {
     const ready = campaign.posts.filter((p) => p.status === "ready" && p.imageUrl).length
@@ -455,26 +496,63 @@ export function WeeklyCampaignsClient() {
     setPlanning(true)
     setError(null)
     setNotice(null)
-    setGenProgress(null)
     try {
-      const res = await fetch("/api/admin/weekly-campaigns", {
+      const res = await fetch("/api/admin/weekly-campaigns/automation", {
         method: "POST",
         credentials: "same-origin",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({ action: "start" }),
       })
       const data = await res.json().catch(() => ({}))
-      if (!res.ok) throw new Error(data.error || "Could not plan campaigns")
-      const next = data.batch as WeeklyCampaignBatch
-      setBatch(next)
-      setBatches((prev) => [next, ...prev.filter((b) => b.id !== next.id)])
+      if (!res.ok) throw new Error(data.error || "Could not start generation")
+      if (data.batch) {
+        const next = data.batch as WeeklyCampaignBatch
+        setBatch(next)
+        setBatches((prev) => [next, ...prev.filter((b) => b.id !== next.id)])
+      }
       setLibrarySection("current")
-      setNotice(
-        "Three article options planned (text only). Choose an article and click Generate graphics — nothing is generated automatically."
-      )
+      setNotice(data.message || "Generation is running on the server. You can leave this page.")
+      await loadAutomation()
+      await load()
     } catch (err) {
-      setError(err instanceof Error ? err.message : "Could not plan campaigns")
+      setError(err instanceof Error ? err.message : "Could not start generation")
     } finally {
       setPlanning(false)
     }
+  }
+
+  const retryFailedGraphics = async () => {
+    if (!batch) return
+    setError(null)
+    const res = await fetch("/api/admin/weekly-campaigns/automation", {
+      method: "POST",
+      credentials: "same-origin",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify({ action: "retry", batchId: batch.id }),
+    })
+    const data = await res.json().catch(() => ({}))
+    if (!res.ok) {
+      setError(data.error || "Could not retry graphics")
+      return
+    }
+    setNotice(data.message || "Retrying unfinished graphics.")
+    await loadAutomation()
+  }
+
+  const setAutomationEnabled = async (enabled: boolean) => {
+    setError(null)
+    const res = await fetch("/api/admin/weekly-campaigns/automation", {
+      method: "POST",
+      credentials: "same-origin",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify({ action: "enabled", enabled }),
+    })
+    const data = await res.json().catch(() => ({}))
+    if (!res.ok) {
+      setError(data.error || "Could not update automatic generation")
+      return
+    }
+    await loadAutomation()
   }
 
   const decide = async (
@@ -698,8 +776,9 @@ export function WeeklyCampaignsClient() {
         <div>
           <h1 className="text-3xl font-bold text-gray-900">Weekly Safety Campaigns</h1>
           <p className="mt-1 text-sm text-muted-foreground">
-            Plan three article options, generate graphics per article when you choose, then
-            publish one to What’s New. Publishing one does not discard the others.
+            Campaigns are prepared automatically on Mondays at 9:00 AM Eastern. Review them
+            here, then publish one to What’s New when you are ready. Publishing one does not
+            discard the others.
           </p>
         </div>
         <div className="flex gap-2">
@@ -717,10 +796,69 @@ export function WeeklyCampaignsClient() {
             ) : (
               <Sparkles className="mr-2 h-4 w-4" />
             )}
-            Plan this week
+            Generate now
           </Button>
         </div>
       </div>
+
+      {automation && (
+        <div className="rounded-xl border border-slate-200 bg-white px-4 py-4 text-sm text-slate-800">
+          <div className="flex flex-wrap items-start justify-between gap-3">
+            <div>
+              <p className="font-semibold text-slate-900">Automatic weekly generation</p>
+              <p className="mt-1 text-slate-600">
+                {automation.state?.enabled ? "On" : "Off"} · Next run {automation.nextRun}
+              </p>
+              <p className="mt-1 text-slate-600">
+                Status: {automation.state?.phase || "idle"}
+                {typeof automation.state?.postsCompleted === "number"
+                  ? ` · ${automation.state.postsCompleted} graphics ready`
+                  : ""}
+                {automation.state?.postsFailed
+                  ? ` · ${automation.state.postsFailed} failed`
+                  : ""}
+              </p>
+            </div>
+            <div className="flex gap-2">
+              {batch ? (
+                <Button variant="outline" onClick={() => void retryFailedGraphics()}>
+                  Retry failed graphics
+                </Button>
+              ) : null}
+              <Button
+                variant="outline"
+                onClick={() => void setAutomationEnabled(!automation.state?.enabled)}
+              >
+                {automation.state?.enabled ? "Turn off" : "Turn on"}
+              </Button>
+            </div>
+          </div>
+          <p className="mt-2 text-xs text-slate-500">{automation.scheduler}</p>
+          <p className="mt-1 text-xs text-slate-500">
+            Writer {automation.models?.writer} · Images {automation.models?.image} · Visual check{" "}
+            {automation.models?.vision}. Estimated budget ${automation.budget?.usd} or{" "}
+            {automation.budget?.imageCap} images. Last success{" "}
+            {automation.state?.lastSuccessAt
+              ? new Date(automation.state.lastSuccessAt).toLocaleString()
+              : "not yet"}.
+          </p>
+          {automation.state?.stopReason ? (
+            <p className="mt-2 text-amber-800">{automation.state.stopReason}</p>
+          ) : null}
+          {automation.state?.lastError ? (
+            <p className="mt-2 text-red-700">{automation.state.lastError}</p>
+          ) : null}
+          {automation.state?.reviewSummary ? (
+            <p className="mt-2 whitespace-pre-wrap text-slate-700">{automation.state.reviewSummary}</p>
+          ) : null}
+          {!automation.cronConfigured ? (
+            <p className="mt-2 text-amber-800">
+              Server continuation is not configured yet, so unattended generation cannot finish
+              after the first step.
+            </p>
+          ) : null}
+        </div>
+      )}
 
       {error && (
         <div className="rounded-lg border border-red-200 bg-red-50 px-4 py-3 text-sm text-red-800">

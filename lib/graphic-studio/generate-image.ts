@@ -97,11 +97,18 @@ export async function generateSafetyArtwork(opts: {
    * Customer Graphic Studio leaves unset → bottom-right default in prompts.
    */
   logoCorner?: "bottom-left" | "bottom-right" | null
+  /**
+   * Weekly Campaigns only. Customer Graphic Studio leaves this unset and keeps
+   * the shared image model and quality.
+   */
+  imageModel?: string | null
 }): Promise<AiResult<GeneratedArtwork & { promptUsed: string }>> {
   const apiKey = process.env.OPENAI_API_KEY?.trim()
   if (!apiKey) return { ok: false, reason: "missing_api_key" }
 
-  const { model, quality } = resolveImageModelAndQuality()
+  const resolved = resolveImageModelAndQuality()
+  const model = opts.imageModel?.trim() || resolved.model
+  const quality = opts.imageModel?.trim() ? "high" : resolved.quality
 
   const prompt = buildImagePrompt({
     approvedHeadline: opts.approvedHeadline,

@@ -89,9 +89,9 @@ export function defaultCreativeBrief(opts: {
     ],
     avoid: mergeCampaignAvoidList(),
     brandingRequirements:
-      "SaferU logo is the ONLY intentional branding. When the official SaferU logo is attached as a visual reference, you MUST incorporate that exact logo into the design at the chosen bottom corner (bottom-left OR bottom-right only): clearly visible/readable, high contrast, preserve proportions (scale only), reserve clear space so text does not cover it. Do not invent badges/seals, fake SaferU marks, or third-party logos. Professional brand placement for brand awareness.",
+      "SaferU logo is the ONLY intentional branding. When the official SaferU logo PNG is attached as a visual reference, you MUST incorporate THAT exact logo into the design at the chosen bottom corner (bottom-left OR bottom-right only): clearly visible/readable via natural scene contrast, preserve proportions and colors (scale only), reserve clear space so text does not cover it. NEVER add a colored square, rectangle, plate, pill, or backdrop behind the logo. Do not invent badges/seals, fake SaferU marks, or third-party logos. Professional brand placement for brand awareness.",
     layoutVarietyNotes:
-      "Vary layouts across posts in this campaign while keeping cohesive palette/motifs: mix realistic photography, professional illustration, minimalist awareness, educational checklists, bold typography, editorial, infographic-style, do/don't comparisons, single-action reminders, and split-image compositions. Never sacrifice educational clarity for style.",
+      "Vary layouts AND on-graphic message length/structure across posts while keeping cohesive palette/motifs: mix realistic photography, professional illustration, minimalist awareness, educational checklists, bold typography, editorial, infographic-style, do/don't comparisons, single-action reminders, and split-image compositions. Message copy may be short punchy lines or slightly longer teaching lines — stay educational and phone-readable, but do not force every post into the same rigid layout or word count. Never sacrifice educational clarity for style.",
   }
 }
 
@@ -179,7 +179,7 @@ export function buildCampaignVisualNotes(opts: {
     `Tone: ${opts.brief.tone}`,
     include ? `Include: ${include}` : "",
     avoid ? `Avoid: ${avoid}` : "",
-    `BRANDING (REQUIRED): Preferred SaferU logo corner = ${corner}. The official SaferU logo image is attached as a visual reference — incorporate THAT exact logo into the design in the ${corner} corner (~14–18% width): clearly visible and readable, strong contrast, preserve proportions (scale only — do not stretch/warp), reserve clear empty space so text/subjects do not cover it. One SaferU logo only — never invent badges/seals, fake SaferU marks, or third-party commercial marks. Bottom-left or bottom-right only.`,
+    `BRANDING (REQUIRED): Preferred SaferU logo corner = ${corner}. The official SaferU logo file (/images/saferu-logo.png) is attached as a visual reference — incorporate THAT exact logo into the design in the ${corner} corner (~14–18% width): clearly visible and readable via natural scene contrast (place on a quieter area), preserve proportions and colors (scale only — do not stretch/warp), reserve clear empty space so text/subjects do not cover it. NEVER add a colored square, rectangle, plate, pill, highlight box, or backdrop behind the logo. One SaferU logo only — never invent badges/seals, fake SaferU marks, or third-party commercial marks. Bottom-left or bottom-right only.`,
     `YEAR ACCURACY: incidental decorations, banners, clocks, signs must not show a stale year. Upcoming New Year for this window is ${dateCtx.upcomingNewYearsYear}. Prefer omitting year numerals unless clearly useful.`,
     opts.revisionInstructions?.trim()
       ? `REVISION INSTRUCTIONS: ${opts.revisionInstructions.trim()}`
@@ -207,10 +207,18 @@ export function layoutStyleForPostIndex(index: number): string {
   return CAMPAIGN_LAYOUT_STYLES[index % CAMPAIGN_LAYOUT_STYLES.length]!
 }
 
-/** Concise on-graphic messaging targets for planners. */
+/**
+ * Flexible educational messaging guidelines for planners — targets, not rigid locks.
+ * Layout and length may vary per post; keep phone-readable and educational.
+ */
 export const CONCISE_MESSAGING_TARGETS = {
-  headlineWords: "3–8 words",
-  supportingWords: "8–20 words",
-  totalWords: "about 15–35 words combined (headline + message)",
-  hardMaxMessageWords: 35,
+  headlineWords: "3–10 words",
+  supportingWords:
+    "about 15–35 words when the topic needs context; shorter when a few words teach the action",
+  totalWords: "generally 20–45 words combined (headline + message)",
+  hardMaxMessageWords: 55,
+  captionWords:
+    "about 50–120 words for the agency's Facebook/Instagram caption; shorter when the topic is simple",
+  guidance:
+    "Vary layout when it helps the lesson. Give residents a specific action they can use. Do not pad copy to hit a word count, and do not use generic slogans.",
 } as const

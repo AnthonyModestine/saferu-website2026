@@ -82,6 +82,7 @@ describe("weekly-campaigns creative brief", () => {
     assert.match(notes, /preserve proportions/i)
     assert.match(notes, /BRANDING \(REQUIRED\)/i)
     assert.match(notes, /incorporate THAT exact logo/i)
+    assert.match(notes, /NEVER add a colored square/i)
     assert.doesNotMatch(notes, /programmatic composite/i)
     assert.match(notes, /More festive roadside cues/)
     assert.match(notes, /2027/)
@@ -91,8 +92,9 @@ describe("weekly-campaigns creative brief", () => {
     assert.match(notes, /YEAR ACCURACY/i)
   })
 
-  it("exposes concise messaging targets for planners", () => {
-    assert.equal(CONCISE_MESSAGING_TARGETS.headlineWords, "3–8 words")
-    assert.equal(CONCISE_MESSAGING_TARGETS.hardMaxMessageWords, 35)
+  it("exposes flexible educational messaging targets for planners", () => {
+    assert.match(CONCISE_MESSAGING_TARGETS.headlineWords, /3–10/)
+    assert.ok(CONCISE_MESSAGING_TARGETS.hardMaxMessageWords >= 40)
+    assert.match(CONCISE_MESSAGING_TARGETS.guidance, /layout/i)
   })
 })

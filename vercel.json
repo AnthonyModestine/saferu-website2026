@@ -1,5 +1,19 @@
 {
   "framework": "nextjs",
   "buildCommand": "npm run build",
-  "installCommand": "npm install"
+  "installCommand": "npm install",
+  "schedules": {
+    "weekly-campaigns-monday": {
+      "schedule": "0 9 * * 1",
+      "timezone": "America/New_York",
+      "path": "/api/cron/weekly-campaigns",
+      "requestMethod": "GET"
+    },
+    "weekly-campaigns-resume": {
+      "schedule": "*/15 9-20 * * 1",
+      "timezone": "America/New_York",
+      "path": "/api/cron/weekly-campaigns",
+      "requestMethod": "GET"
+    }
+  }
 }

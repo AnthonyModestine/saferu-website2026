@@ -5,6 +5,8 @@ import {
   proposeReplaceCampaignPost,
   replaceCampaignPost,
 } from "@/lib/weekly-campaigns/edit"
+import { continueAutomation } from "@/lib/weekly-campaigns/kick"
+import { enqueueBatchGraphics } from "@/lib/weekly-campaigns/run-job"
 
 export const maxDuration = 120
 
@@ -31,6 +33,10 @@ export async function POST(request: Request) {
         postId,
         accept: action === "accept",
       })
+      if (action === "accept") {
+        await enqueueBatchGraphics(batchId)
+        continueAutomation(request)
+      }
       return NextResponse.json({ ok: true, batch })
     }
 
@@ -43,6 +49,8 @@ export async function POST(request: Request) {
         instructions: body.instructions ? String(body.instructions) : undefined,
         keepTopic: Boolean(body.keepTopic),
       })
+      await enqueueBatchGraphics(batchId)
+      continueAutomation(request)
       return NextResponse.json({ ok: true, batch })
     }
 

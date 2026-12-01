@@ -123,7 +123,7 @@ function plannedPostFromDraft(
   }
 }
 
-const CONCISE_RULES = `On-graphic messages: headline ${CONCISE_MESSAGING_TARGETS.headlineWords}; supporting ${CONCISE_MESSAGING_TARGETS.supportingWords}; combined ${CONCISE_MESSAGING_TARGETS.totalWords}. Hard cap ~${CONCISE_MESSAGING_TARGETS.hardMaxMessageWords} words in message.`
+const CONCISE_RULES = `On-graphic messages (flexible): headline ${CONCISE_MESSAGING_TARGETS.headlineWords}; supporting ${CONCISE_MESSAGING_TARGETS.supportingWords}; combined ${CONCISE_MESSAGING_TARGETS.totalWords}. Soft cap ~${CONCISE_MESSAGING_TARGETS.hardMaxMessageWords} words. ${CONCISE_MESSAGING_TARGETS.guidance}`
 
 export async function updateCampaignEditorNotes(opts: {
   batchId: string
@@ -1361,7 +1361,7 @@ export async function uploadCampaignGraphicPreview(opts: {
     const branded = await compositeAgencyLogo(unbranded, logo, {
       placement: placement === "auto" ? "bottom-right" : placement,
       size,
-      contrastTreatment: true,
+      contrastTreatment: false,
     })
     const brandedStored = await storeGraphicStudioImageFromDataUrl(
       `${idBase}-branded`,

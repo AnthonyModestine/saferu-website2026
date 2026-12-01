@@ -481,6 +481,15 @@ async function ensureSchemaInner(): Promise<void> {
       updated_at TIMESTAMPTZ NOT NULL DEFAULT NOW()
     )
   `
+  await db`
+    CREATE TABLE IF NOT EXISTS weekly_campaign_automation (
+      id TEXT PRIMARY KEY,
+      payload JSONB NOT NULL,
+      lock_token TEXT,
+      lock_expires_at TIMESTAMPTZ,
+      updated_at TIMESTAMPTZ NOT NULL DEFAULT NOW()
+    )
+  `
 
   await db`
     CREATE TABLE IF NOT EXISTS admin_contacts (

@@ -9,7 +9,14 @@ import {
   resolveLogoTargetWidth,
 } from "@/lib/graphic-studio/logo-composite"
 import { GRAPHIC_WIDTH } from "@/lib/graphic-studio/constants"
-import { bufferToDataUrl, loadLogoAsset } from "@/lib/graphic-studio/logo-assets"
+import { bufferToDataUrl, dataUrlToBuffer, loadLogoAsset } from "@/lib/graphic-studio/logo-assets"
+import { reviseSafetyGraphicBuffer } from "@/lib/graphic-studio/revise-image"
+import {
+  layoutStyleForPostIndex,
+  normalizeCampaignCreativeBrief,
+} from "@/lib/weekly-campaigns/creative-brief"
+import { campaignImageModel } from "@/lib/weekly-campaigns/campaign-models"
+import { inspectCampaignGraphic } from "@/lib/weekly-campaigns/visual-qa"
 import { storeGraphicStudioImageFromDataUrl } from "@/lib/graphic-studio/store-image"
 import { consumeCampaignGraphicTestForceFail } from "@/lib/weekly-campaigns/graphic-test-hooks"
 import {
@@ -38,6 +45,8 @@ export type CampaignGraphicResult = {
   /** How branding was finalized — prefer ai_reference. */
   logoSource: CampaignLogoSource
   generationModel?: string
+  visualQaModel?: string
+  corrections?: number
   qaPassed?: boolean
   reviewWarning?: string | null
   logoVisibilityReason?: string
@@ -60,7 +69,7 @@ async function loadSaferuLogoBuffer(): Promise<Buffer> {
  * One Graphic Studio generation per post — same function, same logo edit path,
  * same prompt. Stay under the serverless limit so the next post can start.
  */
-const CAMPAIGN_GRAPHIC_DEADLINE_MS = 180_000
+const CAMPAIGN_GRAPHIC_DEADLINE_MS = 120_000
 
 /**
  * Weekly Campaigns graphic = Graphic Studio output.
@@ -97,18 +106,20 @@ export async function generateCampaignSafetyGraphic(opts: {
   }
   void opts.forceProviderFailure
   void opts.allowProgrammaticLastResort
-  void opts.weekLabel
-  void opts.createdAt
 
-  const placement: CampaignLogoPlacement =
-    opts.logoPlacement ||
-    opts.post.logoPlacement ||
-    opts.campaign.defaultLogoPlacement ||
-    "bottom-right"
   const logoSize: CampaignLogoSize =
     opts.logoSize || opts.post.logoSize || opts.campaign.defaultLogoSize || "medium"
-  // Graphic Studio always places the attached agency logo bottom-right.
-  const reserveCorner: "bottom-left" | "bottom-right" = "bottom-right"
+  const postIndex = Math.max(
+    0,
+    opts.campaign.posts.findIndex((post) => post.id === opts.post.id)
+  )
+  const requested = opts.logoPlacement || opts.post.logoPlacement || opts.campaign.defaultLogoPlacement
+  const reserveCorner: "bottom-left" | "bottom-right" =
+    requested === "bottom-left" || requested === "bottom-right"
+      ? requested
+      : postIndex % 2 === 0
+        ? "bottom-right"
+        : "bottom-left"
 
   const logo = await loadLogoAsset(SAFERU_CAMPAIGN_LOGO_PATH)
   if (!logo) {
@@ -118,11 +129,34 @@ export async function generateCampaignSafetyGraphic(opts: {
       detail: "SaferU logo asset could not be loaded for branding",
     }
   }
-
+  const logoBuffer = await loadSaferuLogoBuffer()
+  const brief = normalizeCampaignCreativeBrief({
+    ...opts.campaign,
+    weekLabel: opts.weekLabel,
+    createdAt: opts.createdAt,
+  })
   const revision =
     opts.revisionInstructions?.trim() || opts.post.revisionInstructions?.trim() || ""
-  const visualConcept =
-    opts.post.visualConcept?.trim() || opts.post.topic?.trim() || opts.post.headline
+  const visualNotes = [
+    `CAMPAIGN: ${opts.campaign.title}`,
+    `WHY THIS WEEK: ${opts.campaign.whyThisWeek}`,
+    `SEASON: ${brief.holidaySeasonalContext}`,
+    `AUDIENCE: ${opts.campaign.agencyAudience || "general public safety agencies"}`,
+    `VISUAL IDENTITY: ${brief.visualIdentity}`,
+    `PALETTE: ${brief.palette}`,
+    `SETTING: ${brief.setting}`,
+    `THIS POST STYLE: ${layoutStyleForPostIndex(postIndex)}`,
+    brief.motifs.length ? `MOTIFS: ${brief.motifs.slice(0, 5).join("; ")}` : "",
+    `LOGO: place the attached official SaferU logo in the ${reserveCorner} corner. Keep it readable, correctly proportioned, and free of any colored square, plate, or backdrop.`,
+    `AVOID: commercial logos, invented badges, cropped type.`,
+    revision ? `REVISION: ${revision}` : "",
+  ]
+    .filter(Boolean)
+    .join("\n")
+  const visualConcept = [
+    opts.post.visualConcept?.trim() || opts.post.topic?.trim() || opts.post.headline,
+    `Campaign context: ${opts.campaign.title}. ${brief.holidaySeasonalContext}`,
+  ].join(" ")
 
   const graphic = await generateSafetyGraphic({
     approvedHeadline: opts.post.headline,
@@ -130,12 +164,14 @@ export async function generateCampaignSafetyGraphic(opts: {
     messageFormat: opts.post.messageFormat,
     visualConcept,
     importantVisualDetails: opts.post.importantVisualDetails,
-    visualNotes: revision,
+    visualNotes,
     style: "Let SaferU Decide",
     agencyLogoUrl: SAFERU_CAMPAIGN_LOGO_PATH,
     topic: opts.post.topic,
     audience: "General Community",
     deadlineMs: CAMPAIGN_GRAPHIC_DEADLINE_MS,
+    logoCorner: reserveCorner,
+    imageModel: campaignImageModel(),
   })
 
   if (!graphic.ok) {
@@ -145,7 +181,6 @@ export async function generateCampaignSafetyGraphic(opts: {
       detail: graphic.detail || "Graphic generation failed",
     }
   }
-
   if (!graphic.data.logoApplied || !graphic.data.imageDataUrl) {
     return {
       ok: false,
@@ -154,25 +189,97 @@ export async function generateCampaignSafetyGraphic(opts: {
     }
   }
 
+  let buffer = dataUrlToBuffer(graphic.data.imageDataUrl)
+  if (!buffer) {
+    return { ok: false, reason: "invalid_image", detail: "Generated graphic could not be decoded" }
+  }
+  let corrections = graphic.data.correctionsAttempted || 0
+  let logoSource: CampaignLogoSource = "ai_reference"
+  let reviewWarning = graphic.data.reviewWarning || null
+
+  let inspection = await inspectCampaignGraphic({
+    artwork: buffer,
+    headline: opts.post.headline,
+    message: opts.post.message,
+    officialLogo: logoBuffer,
+    placement: reserveCorner,
+  })
+
+  if (!inspection.passed) {
+    const revised = await reviseSafetyGraphicBuffer({
+      currentBuffer: buffer,
+      editRequest: `Correct the SaferU logo and readability. ${inspection.issues.join(" ")} Place the supplied official logo once in the ${reserveCorner} corner, clearly visible, with no colored square behind it. Keep the approved headline and message.`,
+      approvedHeadline: opts.post.headline,
+      approvedMessage: opts.post.message,
+      logo,
+    })
+    corrections += 1
+    if (revised.ok && revised.data.buffer) {
+      buffer = revised.data.buffer
+      if (buffer) {
+        inspection = await inspectCampaignGraphic({
+          artwork: buffer,
+          headline: opts.post.headline,
+          message: opts.post.message,
+          officialLogo: logoBuffer,
+          placement: reserveCorner,
+        })
+      }
+    }
+  }
+
+  if (!inspection.passed) {
+    buffer = await compositeAgencyLogo(buffer, logoBuffer, {
+      placement: reserveCorner,
+      size: logoSize,
+      contrastTreatment: false,
+    })
+    logoSource = "programmatic_composite_last_resort"
+    inspection = await inspectCampaignGraphic({
+      artwork: buffer,
+      headline: opts.post.headline,
+      message: opts.post.message,
+      officialLogo: logoBuffer,
+      placement: reserveCorner,
+    })
+    reviewWarning =
+      reviewWarning ||
+      "The official SaferU logo was placed from the original file after the image model did not reproduce it clearly."
+  }
+
+  if (!inspection.passed) {
+    const logoProblem = inspection.issues.some((issue) => /logo|brand/i.test(issue))
+    if (logoSource !== "programmatic_composite_last_resort" || logoProblem) {
+      return {
+        ok: false,
+        reason: "logo_visibility_failed",
+        detail: inspection.issues.join(" ") || "The SaferU logo was not clearly visible.",
+      }
+    }
+    reviewWarning = inspection.issues.join("; ")
+  }
+
   const idBase = `${opts.campaign.id}-${opts.post.id}-${Date.now().toString(36)}`
   const brandedStored = await storeGraphicStudioImageFromDataUrl(
     `${idBase}-branded`,
-    graphic.data.imageDataUrl
+    bufferToDataUrl(buffer)
   )
 
   return {
     ok: true,
     brandedImageUrl: brandedStored.url,
     unbrandedImageUrl: null,
-    logoPlacement: placement === "bottom-left" ? "bottom-right" : placement,
+    logoPlacement: reserveCorner,
     logoPlacementResolved: reserveCorner,
     logoSize,
     logoComposited: true,
-    logoSource: "ai_reference",
+    logoSource,
     generationModel: graphic.data.generationModel,
-    qaPassed: graphic.data.qaPassed,
-    reviewWarning: graphic.data.reviewWarning,
-    logoVisibilityReason: "graphic_studio_logo_reference",
+    visualQaModel: inspection.model,
+    corrections,
+    qaPassed: graphic.data.qaPassed && inspection.passed,
+    reviewWarning,
+    logoVisibilityReason: inspection.issues.join("; ") || inspection.model,
   }
 }
 

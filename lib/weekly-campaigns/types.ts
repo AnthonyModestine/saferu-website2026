@@ -6,6 +6,10 @@ export const MAX_CAMPAIGN_POSTS = 15
 /** Keep a short history of prior graphics for undo/compare. */
 export const MAX_POST_IMAGE_VERSIONS = 5
 
+export type CampaignAgencyAudience = "police" | "fire" | "emergency_management" | "general"
+
+export type CampaignSource = { name: string; url: string }
+
 export type CampaignTheme =
   | "seasonal"
   | "weather"
@@ -114,6 +118,10 @@ export type WeeklyCampaignPost = {
   logoComposited?: boolean
   /** How branding was applied — prefer ai_reference; last-resort is flagged. */
   logoSource?: CampaignLogoSource
+  /** Image model that produced the current graphic. */
+  imageModel?: string
+  /** Vision model that inspected the current graphic. */
+  visualQaModel?: string
   /**
    * Pending replacement proposal (entire post). Original stays until accept.
    */
@@ -164,6 +172,19 @@ export type WeeklyCampaign = {
   defaultLogoPlacement?: CampaignLogoPlacement
   /** Default logo size for new / regenerating posts in this campaign. */
   defaultLogoSize?: CampaignLogoSize
+  /** Who should publish this education in their own voice. */
+  agencyAudience?: CampaignAgencyAudience
+  /** Recommended first day to share, YYYY-MM-DD Eastern. */
+  publicationStart?: string
+  /** Recommended last day to share, YYYY-MM-DD Eastern. */
+  publicationEnd?: string
+  relevantEvent?: string
+  timingReason?: string
+  evergreen?: boolean
+  /** Internal source list for editorial review. Not shown on the public article. */
+  sources?: CampaignSource[]
+  /** Unresolved editorial issues. Does not block saving. */
+  reviewFlags?: string[]
   /**
    * Proposed posts from Add Posts (review step) — not yet appended.
    */
@@ -199,6 +220,17 @@ export type WeeklyCampaignBatch = {
     postId: string
     startedAt: string
   } | null
+  /** Writer model that planned this batch. */
+  plannerModel?: string
+  /** Monday (America/New_York) this batch belongs to, YYYY-MM-DD. */
+  weekKey?: string
+  /** Saved campaigns the planner says are already useful this week. */
+  savedRecommendations?: {
+    batchId: string
+    campaignId: string
+    title: string
+    reason: string
+  }[]
 }
 
 /** Structured ops for natural-language campaign editing. */

@@ -214,6 +214,8 @@ export async function renderWeeklyCampaignPost(opts: {
     latestPost.logoSize = graphic.logoSize
     latestPost.logoComposited = true
     latestPost.logoSource = graphic.logoSource
+    latestPost.imageModel = graphic.generationModel
+    latestPost.visualQaModel = graphic.visualQaModel
     latestPost.graphicStale = false
     if (graphic.logoSource === "programmatic_composite_last_resort") {
       console.warn(

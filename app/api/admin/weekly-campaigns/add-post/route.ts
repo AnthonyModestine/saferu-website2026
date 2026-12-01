@@ -6,6 +6,8 @@ import {
   confirmProposedCampaignPosts,
   proposeCampaignPosts,
 } from "@/lib/weekly-campaigns/edit"
+import { continueAutomation } from "@/lib/weekly-campaigns/kick"
+import { enqueueBatchGraphics } from "@/lib/weekly-campaigns/run-job"
 
 export const maxDuration = 180
 
@@ -49,6 +51,8 @@ export async function POST(request: Request) {
         campaignId,
         posts: Array.isArray(body.posts) ? body.posts : undefined,
       })
+      await enqueueBatchGraphics(batchId)
+      continueAutomation(request)
       return NextResponse.json({ ok: true, batch })
     }
 
@@ -72,6 +76,8 @@ export async function POST(request: Request) {
       customPosts: Array.isArray(body.customPosts) ? body.customPosts : undefined,
       count: body.count !== undefined ? Number(body.count) : undefined,
     })
+    await enqueueBatchGraphics(batchId)
+    continueAutomation(request)
     return NextResponse.json({ ok: true, batch })
   } catch (err) {
     console.error("[admin/weekly-campaigns/add-post]", err)
