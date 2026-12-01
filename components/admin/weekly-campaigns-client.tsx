@@ -63,7 +63,9 @@ type GenLoadboard = {
   completedDurationsMs: number[]
   /** When the current in-flight graphic request started (client clock). */
   currentStartedAt: number | null
-  /** Wall clock for live ETA refresh while a graphic is generating. */
+  /** Wall-clock start of this Generate run (continuous elapsed timer). */
+  runStartedAt: number
+  /** Wall clock for live ETA/elapsed refresh every second. */
   tick: number
 }
 
@@ -76,6 +78,14 @@ function formatDurationShort(ms: number): string {
   const m = Math.floor(sec / 60)
   const s = sec % 60
   return s > 0 ? `~${m}m ${s}s` : `~${m}m`
+}
+
+/** Continuous elapsed clock (no tilde — real time). */
+function formatElapsedClock(ms: number): string {
+  const sec = Math.max(0, Math.floor(ms / 1000))
+  const m = Math.floor(sec / 60)
+  const s = sec % 60
+  return `${m}:${s.toString().padStart(2, "0")}`
 }
 
 function loadboardStatusLabel(status: LoadboardRowStatus): string {
@@ -109,6 +119,7 @@ function buildLoadboardFromCampaign(campaign: WeeklyCampaign): GenLoadboard {
     return { postId: p.id, headline: p.headline, status: "queued" }
   })
   const ready = rows.filter((r) => r.status === "complete").length
+  const now = Date.now()
   return {
     campaignId: campaign.id,
     title: campaign.title,
@@ -118,7 +129,8 @@ function buildLoadboardFromCampaign(campaign: WeeklyCampaign): GenLoadboard {
     avgMs: DEFAULT_GEN_MS,
     completedDurationsMs: [],
     currentStartedAt: null,
-    tick: Date.now(),
+    runStartedAt: now,
+    tick: now,
   }
 }
 
@@ -230,9 +242,12 @@ export function WeeklyCampaignsClient() {
   }
 
   const pendingForCampaign = (campaign: WeeklyCampaign) =>
-    campaign.posts.filter((p) => p.status === "planned" || p.status === "failed").length
+    campaign.posts.filter(
+      (p) =>
+        p.status === "planned" || p.status === "failed" || p.status === "rendering"
+    ).length
 
-  // Live ETA tick while a batch is generating.
+  // Live elapsed + ETA tick — keeps moving every second even while a slow API call is in flight.
   useEffect(() => {
     if (!renderingId) return
     const id = window.setInterval(() => {
@@ -241,7 +256,7 @@ export function WeeklyCampaignsClient() {
     return () => window.clearInterval(id)
   }, [renderingId])
 
-  /** Generate graphics for ONE article section only (resume-safe). */
+  /** Generate graphics for ONE article, one post at a time, using Graphic Studio. */
   const generateGraphicsForCampaign = useCallback(
     async (campaign: WeeklyCampaign, sourceBatch: WeeklyCampaignBatch) => {
       setRenderingId(campaign.id)
@@ -253,123 +268,147 @@ export function WeeklyCampaignsClient() {
       )
       setGenProgress(board)
       setNotice(
-        `Generating graphics for “${campaign.title}”… Keep this tab open — progress is saved and resumes if interrupted.`
+        `Generating graphics for “${campaign.title}” one at a time. Keep this tab open.`
       )
+
+      const markRow = (postId: string, status: LoadboardRowStatus, durationMs?: number) => {
+        board = {
+          ...board,
+          currentStartedAt: status === "generating" ? board.currentStartedAt : null,
+          tick: Date.now(),
+          rows: board.rows.map((r) =>
+            r.postId === postId ? { ...r, status, durationMs: durationMs ?? r.durationMs } : r
+          ),
+          ready: board.rows.filter((r) =>
+            r.postId === postId ? status === "complete" : r.status === "complete"
+          ).length,
+        }
+        setGenProgress(board)
+      }
+
       try {
-        let remaining = pendingForCampaign(
+        const liveCampaign =
           current.campaigns.find((c) => c.id === campaign.id) || campaign
+        const queue = liveCampaign.posts.filter(
+          (p) => !(p.status === "ready" && p.imageUrl)
         )
-        let guard = 0
-        while (remaining > 0 && guard < 80) {
-          guard += 1
-          const liveBefore =
-            current.campaigns.find((c) => c.id === campaign.id) || campaign
-          const nextPost = liveBefore.posts.find(
-            (p) => p.status === "planned" || p.status === "failed"
-          )
-          const requestStartedAt = Date.now()
-          board = syncLoadboardRows(board, liveBefore, {
-            generatingPostId: nextPost?.id ?? null,
-          })
-          board = {
-            ...board,
-            currentStartedAt: nextPost ? requestStartedAt : null,
-            tick: requestStartedAt,
-          }
-          setGenProgress(board)
 
-          const res = await fetch("/api/admin/weekly-campaigns/render", {
-            method: "POST",
-            credentials: "same-origin",
-            headers: { "Content-Type": "application/json" },
-            body: JSON.stringify({ batchId: current.id, campaignId: campaign.id }),
-          })
-          const data = await res.json().catch(() => ({}))
-          const clientDurationMs = Date.now() - requestStartedAt
+        for (const post of queue) {
+          const postStarted = Date.now()
+          let finished = false
+          let networkTries = 0
 
-          if (!res.ok) {
-            setError(data.error || "A graphic failed; retry remaining on this article.")
-            const refreshed = await load()
-            if (!refreshed) break
-            current = refreshed
-            const live = current.campaigns.find((c) => c.id === campaign.id)
-            if (!live) break
-            board = syncLoadboardRows(board, live)
-            // Mark the attempted post as failed when the API errored.
-            if (nextPost) {
+          while (!finished && Date.now() - postStarted < 8 * 60 * 1000) {
+            const requestStartedAt = Date.now()
+            board = syncLoadboardRows(
+              board,
+              current.campaigns.find((c) => c.id === campaign.id) || liveCampaign,
+              { generatingPostId: post.id }
+            )
+            board = { ...board, currentStartedAt: requestStartedAt, tick: Date.now() }
+            setGenProgress(board)
+
+            const controller = new AbortController()
+            const timeout = window.setTimeout(() => controller.abort(), 270_000)
+            try {
+              const res = await fetch("/api/admin/weekly-campaigns/render", {
+                method: "POST",
+                credentials: "same-origin",
+                headers: { "Content-Type": "application/json" },
+                signal: controller.signal,
+                body: JSON.stringify({
+                  batchId: current.id,
+                  campaignId: campaign.id,
+                  postId: post.id,
+                }),
+              })
+              const durationMs = Date.now() - requestStartedAt
+              const data = (await res.json().catch(() => ({}))) as Record<string, unknown>
+              if (data.batch && typeof data.batch === "object") {
+                current = data.batch as WeeklyCampaignBatch
+                setBatch(current)
+              }
+
+              if (data.busy === true) {
+                await new Promise((r) => setTimeout(r, 4000))
+                continue
+              }
+
+              const live = current.campaigns.find((c) => c.id === campaign.id)
+              const livePost = live?.posts.find((p) => p.id === post.id)
+              const ready = Boolean(livePost?.status === "ready" && livePost.imageUrl)
+
+              if (!res.ok || data.failed === true || !ready) {
+                setError(
+                  (typeof data.error === "string" && data.error) ||
+                    "This graphic failed. Continuing with the next post."
+                )
+                markRow(post.id, "failed")
+                finished = true
+                continue
+              }
+
+              const durations = [...board.completedDurationsMs, durationMs]
+              const avgMs = Math.round(
+                durations.reduce((sum, n) => sum + n, 0) / durations.length
+              )
               board = {
-                ...board,
-                rows: board.rows.map((r) =>
-                  r.postId === nextPost.id ? { ...r, status: "failed" as const } : r
-                ),
+                ...syncLoadboardRows(board, live || liveCampaign),
+                completedDurationsMs: durations,
+                avgMs: Math.max(15_000, Math.min(avgMs, 180_000)),
                 currentStartedAt: null,
                 tick: Date.now(),
               }
-            } else {
-              board = { ...board, currentStartedAt: null, tick: Date.now() }
+              board = {
+                ...board,
+                rows: board.rows.map((r) =>
+                  r.postId === post.id
+                    ? { ...r, status: "complete" as const, durationMs }
+                    : r
+                ),
+                ready: board.rows.filter((r) =>
+                  r.postId === post.id ? true : r.status === "complete"
+                ).length,
+              }
+              setGenProgress(board)
+              finished = true
+            } catch (networkErr) {
+              const refreshed = await load()
+              if (refreshed) {
+                current = refreshed
+                setBatch(current)
+                const livePost = current.campaigns
+                  .find((c) => c.id === campaign.id)
+                  ?.posts.find((p) => p.id === post.id)
+                if (livePost?.status === "ready" && livePost.imageUrl) {
+                  markRow(post.id, "complete", Date.now() - requestStartedAt)
+                  finished = true
+                  continue
+                }
+              }
+              networkTries += 1
+              const aborted = networkErr instanceof Error && networkErr.name === "AbortError"
+              setError(
+                aborted
+                  ? "That graphic took too long. Continuing with the next post."
+                  : networkErr instanceof Error
+                    ? networkErr.message
+                    : "Network error on one graphic. Continuing."
+              )
+              if (aborted || networkTries >= 2) {
+                markRow(post.id, "failed")
+                finished = true
+              } else {
+                await new Promise((r) => setTimeout(r, 4000))
+              }
+            } finally {
+              window.clearTimeout(timeout)
             }
-            setGenProgress(board)
-            remaining = pendingForCampaign(live)
-            continue
           }
 
-          current = data.batch as WeeklyCampaignBatch
-          setBatch(current)
-          const live = current.campaigns.find((c) => c.id === campaign.id)
-          if (!live) break
-
-          const renderedPostId =
-            typeof data.renderedPostId === "string" ? data.renderedPostId : nextPost?.id
-          const serverDuration =
-            typeof data.renderDurationMs === "number" && data.renderDurationMs > 0
-              ? data.renderDurationMs
-              : undefined
-          const durationMs = serverDuration ?? clientDurationMs
-
-          if (data.busy) {
-            board = syncLoadboardRows(board, live)
-            board = { ...board, currentStartedAt: null, tick: Date.now() }
-            setGenProgress(board)
-            await new Promise((r) => setTimeout(r, 2000))
-            remaining = Number(data.remaining ?? pendingForCampaign(live))
-            continue
-          }
-
-          if (data.rendered && renderedPostId) {
-            const durations = [...board.completedDurationsMs, durationMs]
-            const avgMs = Math.round(
-              durations.reduce((sum, n) => sum + n, 0) / durations.length
-            )
-            board = syncLoadboardRows(board, live)
-            board = {
-              ...board,
-              completedDurationsMs: durations,
-              avgMs: Math.max(15_000, Math.min(avgMs, 180_000)),
-              currentStartedAt: null,
-              tick: Date.now(),
-              rows: board.rows.map((r) =>
-                r.postId === renderedPostId
-                  ? {
-                      ...r,
-                      status:
-                        live.posts.find((p) => p.id === renderedPostId)?.status === "failed"
-                          ? ("failed" as const)
-                          : ("complete" as const),
-                      durationMs,
-                    }
-                  : r
-              ),
-            }
-            setGenProgress(board)
-          } else {
-            board = syncLoadboardRows(board, live)
-            board = { ...board, currentStartedAt: null, tick: Date.now() }
-            setGenProgress(board)
-          }
-
-          remaining = Number(data.remaining ?? 0)
-          if (!data.rendered) break
+          if (!finished) markRow(post.id, "failed")
         }
+
         const live = current.campaigns.find((c) => c.id === campaign.id)
         if (live) {
           board = syncLoadboardRows(board, live)
@@ -703,11 +742,14 @@ export function WeeklyCampaignsClient() {
             </p>
             <p className="text-xs text-sky-800">
               {genProgress.ready}/{genProgress.total} complete
-              {renderingId
-                ? ` · Est. remaining ${formatDurationShort(
-                    estimateRemainingMs(genProgress, genProgress.tick)
-                  )}`
-                : null}
+              {renderingId ? (
+                <>
+                  {" · "}
+                  Elapsed {formatElapsedClock(genProgress.tick - genProgress.runStartedAt)}
+                  {" · "}
+                  ETA {formatDurationShort(estimateRemainingMs(genProgress, genProgress.tick))}
+                </>
+              ) : null}
             </p>
           </div>
           <div className="mt-2 h-2 overflow-hidden rounded-full bg-sky-100">
@@ -882,7 +924,10 @@ export function WeeklyCampaignsClient() {
                       <div className="rounded-lg border border-sky-200 bg-sky-50/80 px-3 py-2 text-xs text-sky-900">
                         Loadboard: {genProgress.ready}/{genProgress.total} complete
                         {" · "}
-                        Est. remaining{" "}
+                        Elapsed{" "}
+                        {formatElapsedClock(genProgress.tick - genProgress.runStartedAt)}
+                        {" · "}
+                        ETA{" "}
                         {formatDurationShort(
                           estimateRemainingMs(genProgress, genProgress.tick)
                         )}

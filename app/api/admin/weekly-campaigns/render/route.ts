@@ -55,10 +55,11 @@ export async function POST(request: Request) {
     const result = await renderNextPendingPost(batchId, campaignId)
     return NextResponse.json({ ok: true, ...result })
   } catch (err) {
+    const message = err instanceof Error ? err.message : "Failed to render graphic"
+    if (/already generating/i.test(message)) {
+      return NextResponse.json({ ok: false, busy: true, error: message })
+    }
     console.error("[admin/weekly-campaigns/render]", err)
-    return NextResponse.json(
-      { error: err instanceof Error ? err.message : "Failed to render graphic" },
-      { status: 500 }
-    )
+    return NextResponse.json({ error: message }, { status: 500 })
   }
 }
