@@ -20,7 +20,7 @@ export const MAX_FAILURES = 3
 export const LOCKOUT_MS = 15 * 60 * 1000
 
 export const LOCKOUT_MESSAGE =
-  "For your security, sign-in is temporarily unavailable after multiple unsuccessful attempts. Please try again in 15 minutes."
+  "For your security, sign-in is temporarily unavailable after 3 unsuccessful attempts. Please try again in 15 minutes."
 
 export type LoginScope = "member" | "admin"
 

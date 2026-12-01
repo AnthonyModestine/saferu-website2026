@@ -215,7 +215,7 @@ describe("login lockout (pure helpers + policy)", () => {
   it("9) lockout message is EXACT", () => {
     assert.equal(
       LOCKOUT_MESSAGE,
-      "For your security, sign-in is temporarily unavailable after multiple unsuccessful attempts. Please try again in 15 minutes."
+      "For your security, sign-in is temporarily unavailable after 3 unsuccessful attempts. Please try again in 15 minutes."
     )
     const body = lockoutBody(14 * 60 * 1000 + 200)
     assert.equal(body.error, LOCKOUT_MESSAGE)
