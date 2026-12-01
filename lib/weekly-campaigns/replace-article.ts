@@ -8,12 +8,9 @@ import {
 } from "@/lib/weekly-campaigns/campaign-models"
 import { defaultCreativeBrief } from "@/lib/weekly-campaigns/creative-brief"
 import { buildCampaignDateContext } from "@/lib/weekly-campaigns/date-context"
+import { choosableShortfall, isChoosableCampaign } from "@/lib/weekly-campaigns/campaign-choices"
 import { weekKeyFor } from "@/lib/weekly-campaigns/schedule"
-import {
-  getWeeklyCampaignBatch,
-  listWeeklyCampaignBatches,
-  saveWeeklyCampaignBatch,
-} from "@/lib/weekly-campaigns/store"
+import { getWeeklyCampaignBatch, saveWeeklyCampaignBatch } from "@/lib/weekly-campaigns/store"
 import type {
   CampaignAgencyAudience,
   CampaignTheme,
@@ -122,58 +119,17 @@ async function writeReplacement(prompt: string): Promise<z.infer<typeof campaign
   throw new Error(lastError)
 }
 
-export async function replaceCampaignWithNewArticle(opts: {
-  batchId: string
-  campaignId: string
-}): Promise<{ batch: WeeklyCampaignBatch; campaignId: string }> {
-  const batch = await getWeeklyCampaignBatch(opts.batchId)
-  if (!batch) throw new Error("Campaign batch not found")
-  const index = batch.campaigns.findIndex((campaign) => campaign.id === opts.campaignId)
-  const current = batch.campaigns[index]
-  if (!current) throw new Error("Campaign not found")
-  if (current.status === "approved") throw new Error("A published article cannot be replaced here")
-  if (current.status === "rejected") throw new Error("This article was already removed")
-
-  const avoid = batch.campaigns
+function avoidList(batch: WeeklyCampaignBatch): string {
+  return batch.campaigns
     .filter((campaign) => campaign.status !== "rejected")
     .map((campaign) => `${campaign.title}: ${campaign.posts.map((post) => post.headline).join("; ")}`)
     .join("\n")
-  const dateCtx = buildCampaignDateContext({
-    weekLabel: batch.weekLabel,
-    createdAt: batch.createdAt,
-  })
-  const draft = await writeReplacement(`Replace one deleted SaferU article with a different public-safety article for this same week.
-${dateCtx.promptBlock}
+}
 
-Do not repeat these articles or lessons:
-${avoid || current.title}
-
-Write exactly 4 posts. Each post teaches a different action. Vary the sentence shape. Captions are what the agency posts under the graphic.
-No invented statistics, crime trends, laws, phone numbers, or local incidents.
-The image model will design each graphic later. visualConcept is only a picture suggestion.
-
-Return JSON:
-{
-  "campaign": {
-    "title": "",
-    "summary": "",
-    "theme": "seasonal|weather|crime_trend|holiday|community_safety",
-    "whyThisWeek": "",
-    "agencyAudience": "police|fire|emergency_management|general",
-    "posts": [
-      {
-        "topic": "",
-        "headline": "",
-        "message": "",
-        "messageFormat": "paragraph|callout|bullets",
-        "visualConcept": "",
-        "importantVisualDetails": [],
-        "caption": ""
-      }
-    ]
-  }
-}`)
-
+function campaignFromDraft(
+  batch: WeeklyCampaignBatch,
+  draft: z.infer<typeof campaignSchema>
+): WeeklyCampaign {
   const start = batch.weekKey || weekKeyFor()
   const theme = draft.theme as CampaignTheme
   const posts: WeeklyCampaignPost[] = draft.posts.slice(0, 4).map((post) => ({
@@ -191,7 +147,7 @@ Return JSON:
     logoSize: "medium",
     renderAttempts: 0,
   }))
-  const replacement: WeeklyCampaign = {
+  return {
     id: id("camp"),
     title: draft.title.trim(),
     summary: draft.summary.trim(),
@@ -216,27 +172,60 @@ Return JSON:
     evergreen: false,
     sources: [],
   }
+}
+
+async function writeDifferentArticle(batch: WeeklyCampaignBatch): Promise<WeeklyCampaign> {
+  const dateCtx = buildCampaignDateContext({
+    weekLabel: batch.weekLabel,
+    createdAt: batch.createdAt,
+  })
+  const draft = await writeReplacement(`Write one new SaferU public-safety article for this same week.
+${dateCtx.promptBlock}
+
+Do not repeat these articles or lessons:
+${avoidList(batch) || "(none)"}
+
+Write exactly 4 posts. Each post teaches a different action. Vary the sentence shape. Captions are what the agency posts under the graphic.
+No invented statistics, crime trends, laws, phone numbers, or local incidents.
+The image model will design each graphic later. visualConcept is only a picture suggestion.
+
+Return JSON: { "campaign": { "title": "", "summary": "", "theme": "seasonal|weather|crime_trend|holiday|community_safety", "whyThisWeek": "", "agencyAudience": "police|fire|emergency_management|general", "posts": [ { "topic": "", "headline": "", "message": "", "messageFormat": "paragraph|callout|bullets", "visualConcept": "", "importantVisualDetails": [], "caption": "" } ] } }`)
+  return campaignFromDraft(batch, draft)
+}
+
+export async function replaceCampaignWithNewArticle(opts: {
+  batchId: string
+  campaignId: string
+}): Promise<{ batch: WeeklyCampaignBatch; campaignId: string; choices: number }> {
+  const batch = await getWeeklyCampaignBatch(opts.batchId)
+  if (!batch) throw new Error("Campaign batch not found")
+  const index = batch.campaigns.findIndex((campaign) => campaign.id === opts.campaignId)
+  const current = batch.campaigns[index]
+  if (!current) throw new Error("Campaign not found")
+  if (current.status === "approved") throw new Error("A published article cannot be replaced here")
+  if (current.status === "rejected") throw new Error("This article was already removed")
 
   current.status = "rejected"
   current.decidedAt = new Date().toISOString()
-  const latest = (await listWeeklyCampaignBatches())[0]
-  const visible = latest && latest.id !== batch.id ? latest : batch
-  if (visible === batch) {
-    batch.campaigns.splice(index, 0, replacement)
-  } else {
-    visible.campaigns.push(replacement)
-  }
-  visible.status = "open"
-  batch.status = batch.campaigns.some(
-    (campaign) =>
-      campaign.status === "planning" ||
-      campaign.status === "pending_graphics" ||
-      campaign.status === "ready" ||
-      campaign.status === "saved"
-  )
-    ? "open"
-    : "closed"
+  const replacement = await writeDifferentArticle(batch)
+  batch.campaigns.splice(index, 0, replacement)
+  batch.status = "open"
   await saveWeeklyCampaignBatch(batch)
-  if (visible !== batch) await saveWeeklyCampaignBatch(visible)
-  return { batch: visible, campaignId: replacement.id }
+
+  let guard = 0
+  while (choosableShortfall(batch.campaigns.map((campaign) => campaign.status)) > 0 && guard < 3) {
+    guard += 1
+    try {
+      batch.campaigns.push(await writeDifferentArticle(batch))
+      await saveWeeklyCampaignBatch(batch)
+    } catch (err) {
+      console.error("[weekly-campaigns] could not fill the third article", err)
+      break
+    }
+  }
+  return {
+    batch,
+    campaignId: replacement.id,
+    choices: batch.campaigns.filter((campaign) => isChoosableCampaign(campaign.status)).length,
+  }
 }

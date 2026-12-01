@@ -26,6 +26,7 @@ import {
 } from "@/components/ui/tooltip"
 import { CircleHelp } from "lucide-react"
 import { cn } from "@/lib/utils"
+import { SiteTrafficPanel } from "@/components/admin/site-traffic-panel"
 import { METRIC_HELP } from "@/lib/metrics-help"
 import { useIsMobile } from "@/hooks/use-mobile"
 import type { PressCenterDashboard } from "@/lib/pio-analytics"
@@ -38,7 +39,7 @@ import {
 
 type Preset = "7d" | "30d" | "90d" | "year" | "custom"
 type SortKey = "lastActive" | "totalSessions" | "downloads" | "feedbackScore"
-type SectionTab = "overview" | "agencies" | "feedback" | "content" | "segments"
+type SectionTab = "overview" | "traffic" | "agencies" | "feedback" | "content" | "segments"
 
 interface DashboardData {
   meta?: MetricsStorageMeta
@@ -571,6 +572,7 @@ export function MetricsDashboardView() {
         <div className="-mx-4 overflow-x-auto px-4 sm:mx-0 sm:px-0">
           <TabsList className="inline-flex h-auto w-max min-w-full flex-nowrap gap-1 sm:min-w-0">
             <TabsTrigger value="overview" className="px-2.5 text-xs sm:px-3 sm:text-sm">Overview</TabsTrigger>
+            <TabsTrigger value="traffic" className="px-2.5 text-xs sm:px-3 sm:text-sm">Traffic</TabsTrigger>
             <TabsTrigger value="agencies" className="px-2.5 text-xs sm:px-3 sm:text-sm">
               <span className="sm:hidden">Agencies</span>
               <span className="hidden sm:inline">Agencies &amp; Signups</span>
@@ -586,6 +588,10 @@ export function MetricsDashboardView() {
             </TabsTrigger>
           </TabsList>
         </div>
+
+        <TabsContent value="traffic" className="mt-6">
+          <SiteTrafficPanel preset={preset} customStart={customStart} customEnd={customEnd} />
+        </TabsContent>
 
         <TabsContent value="overview" className="mt-6 space-y-6">
           <SummaryCards

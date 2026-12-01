@@ -77,8 +77,7 @@ const draftSchema = z.object({
           .max(6),
       })
     )
-    .min(2)
-    .max(3),
+    .length(3),
 })
 
 export type WeeklyCampaignDraft = z.infer<typeof draftSchema>
@@ -168,7 +167,7 @@ Calm, professional, no hashtag stuffing, no excessive emojis, no fear marketing,
 Do not repeat the graphic word for word.
 
 EACH CAMPAIGN
-2 or 3 campaigns, each with 4 to 6 posts.
+Exactly 3 campaigns, each with 4 to 6 posts. The editor always chooses among three articles.
 Include agencyAudience (police | fire | emergency_management | general), publicationStart and publicationEnd as YYYY-MM-DD, relevantEvent, timingReason, evergreen, sources, and a creativeBrief (holiday context, visual identity, palette, setting, motifs, photo direction, typography, tone, include, avoid, branding, layout variety).
 Do not prescribe a layout sequence. The image model decides each graphic.
 SaferU's real logo is attached later at the bottom-left or bottom-right. Do not invent badges.

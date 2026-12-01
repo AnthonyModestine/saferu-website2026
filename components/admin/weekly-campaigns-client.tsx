@@ -773,7 +773,7 @@ export function WeeklyCampaignsClient() {
     if (
       typeof window !== "undefined" &&
       !window.confirm(
-        `Delete “${campaign.title}”? A new article will take its place and its images will start.`
+        `Delete “${campaign.title}”? A new article will take its place so you still have three to choose from. Its images will start.`
       )
     ) {
       return
@@ -942,7 +942,7 @@ export function WeeklyCampaignsClient() {
           </p>
           <p className="mt-2 text-sm text-slate-600">
             Redo image makes a new picture for one post. Redo all images does the whole article.
-            Delete asks the AI for a replacement, and that image starts on its own. Longer, Shorter,
+            Delete article replaces it and keeps three articles to choose from. Longer, Shorter,
             and More personal change the social message under the picture.
           </p>
         </div>

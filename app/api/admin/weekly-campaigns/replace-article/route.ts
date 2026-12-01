@@ -23,7 +23,10 @@ export async function POST(request: Request) {
       ok: true,
       batch: result.batch,
       campaignId: result.campaignId,
-      message: "A new article is in its place. Its images are starting.",
+      message:
+        result.choices >= 3
+          ? "A new article is in its place. You still have three to choose from, and its images are starting."
+          : `A new article is in its place. There are ${result.choices} to choose from right now, and its images are starting.`,
     })
   } catch (err) {
     console.error("[admin/weekly-campaigns/replace-article]", err)

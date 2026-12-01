@@ -4,6 +4,7 @@ import type { TrackEvent } from "@/lib/metrics"
 import { recordContentEvent, parseContentPath, isContentLibraryPath } from "@/lib/content-analytics"
 import { getMemberSession } from "@/lib/member-session"
 import { checkRateLimit, getClientIp } from "@/lib/rate-limit"
+import { recordSitePageView } from "@/lib/site-traffic-store"
 
 export async function POST(request: NextRequest) {
   const ip = getClientIp(request)
@@ -45,6 +46,14 @@ export async function POST(request: NextRequest) {
       userAgent,
       ...rest,
     })
+
+    if (event === "page_view") {
+      try {
+        await recordSitePageView({ path, ip })
+      } catch (err) {
+        console.error("[track] site page view", err)
+      }
+    }
 
     // Content Library analytics only — ignore Press Center, admin, account, etc.
     if (

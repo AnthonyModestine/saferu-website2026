@@ -475,6 +475,17 @@ async function ensureSchemaInner(): Promise<void> {
   await db`CREATE INDEX IF NOT EXISTS idx_login_security_events_key ON login_security_events (email_key, created_at_ms)`
 
   await db`
+    CREATE TABLE IF NOT EXISTS site_page_views (
+      id TEXT PRIMARY KEY,
+      path TEXT NOT NULL,
+      ip TEXT,
+      created_at BIGINT NOT NULL
+    )
+  `
+  await db`CREATE INDEX IF NOT EXISTS idx_site_page_views_created ON site_page_views (created_at)`
+  await db`CREATE INDEX IF NOT EXISTS idx_site_page_views_ip ON site_page_views (ip, created_at)`
+
+  await db`
     CREATE TABLE IF NOT EXISTS weekly_campaign_batches (
       id TEXT PRIMARY KEY,
       payload JSONB NOT NULL,
