@@ -2,8 +2,6 @@ import assert from "node:assert/strict"
 import { describe, it } from "node:test"
 import {
   buildCampaignVisualNotes,
-  CAMPAIGN_LAYOUTS,
-  campaignLayoutForPost,
   CAMPAIGN_THIRD_PARTY_BRAND_AVOID,
   defaultCreativeBrief,
   mergeCampaignAvoidList,
@@ -94,13 +92,14 @@ describe("weekly-campaigns creative brief", () => {
     assert.match(notes, /YEAR ACCURACY/i)
   })
 
-  it("gives neighboring posts different layouts", () => {
-    const first = campaignLayoutForPost(0)
-    const second = campaignLayoutForPost(1)
-    assert.notEqual(first.name, second.name)
-    assert.notEqual(first.composition, second.composition)
-    assert.ok(CAMPAIGN_LAYOUTS.length >= 6)
-    assert.equal(campaignLayoutForPost(CAMPAIGN_LAYOUTS.length).name, first.name)
+  it("leaves the graphic design to the image model", () => {
+    const brief = defaultCreativeBrief({
+      theme: "community_safety",
+      title: "Package safety",
+      whyThisWeek: "Holiday deliveries",
+    })
+    assert.match(brief.layoutVarietyNotes, /image model chooses/i)
+    assert.doesNotMatch(brief.layoutVarietyNotes, /in order/i)
   })
 
   it("exposes flexible educational messaging targets for planners", () => {

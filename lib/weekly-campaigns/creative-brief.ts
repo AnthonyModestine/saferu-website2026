@@ -91,7 +91,7 @@ export function defaultCreativeBrief(opts: {
     brandingRequirements:
       "SaferU logo is the ONLY intentional branding. When the official SaferU logo PNG is attached as a visual reference, you MUST incorporate THAT exact logo into the design at the chosen bottom corner (bottom-left OR bottom-right only): clearly visible/readable via natural scene contrast, preserve proportions and colors (scale only), reserve clear space so text does not cover it. NEVER add a colored square, rectangle, plate, pill, or backdrop behind the logo. Do not invent badges/seals, fake SaferU marks, or third-party logos. Professional brand placement for brand awareness.",
     layoutVarietyNotes:
-      "Vary layouts AND on-graphic message length/structure across posts while keeping cohesive palette/motifs: mix realistic photography, professional illustration, minimalist awareness, educational checklists, bold typography, editorial, infographic-style, do/don't comparisons, single-action reminders, and split-image compositions. Message copy may be short punchy lines or slightly longer teaching lines — stay educational and phone-readable, but do not force every post into the same rigid layout or word count. Never sacrifice educational clarity for style.",
+      "The image model chooses the layout, medium, and composition for each post. Do not assign a fixed template. Keep the headline and safety message large enough to read on a phone, show the specific safety action, and avoid making every graphic in the campaign look the same.",
   }
 }
 
@@ -187,69 +187,6 @@ export function buildCampaignVisualNotes(opts: {
   ]
 
   return parts.filter(Boolean).join("\n")
-}
-
-/**
- * Distinct compositions. The image model otherwise repeats one poster:
- * headline bar, photo, caption underneath.
- */
-export const CAMPAIGN_LAYOUTS = [
-  {
-    name: "Full-bleed photograph",
-    messageFormat: "paragraph" as const,
-    composition:
-      "Full-bleed photograph of the specific safety action. No card, banner, or caption bar. Put the headline in large type over a quieter area of the photo, and the message in two large lines somewhere else in the frame. The photo fills the canvas.",
-  },
-  {
-    name: "Split text and picture",
-    messageFormat: "callout" as const,
-    composition:
-      "Vertical split. One half is a plain color field containing only the large headline and message. The other half is a photograph or illustration of the action with no text on it. Do not put a headline above a photo.",
-  },
-  {
-    name: "Illustration",
-    messageFormat: "paragraph" as const,
-    composition:
-      "Professional illustration, not a photograph. The safety action is drawn clearly. Headline is part of the illustration, and the message sits beside the action as large type. No photo, no bottom caption strip.",
-  },
-  {
-    name: "Large checklist",
-    messageFormat: "bullets" as const,
-    composition:
-      "Mostly type. A large headline, then the approved message in large lines, with one small illustration of the action at the side. Do not use a full-bleed photo background and do not add words that are not in the approved message.",
-  },
-  {
-    name: "Before and safer",
-    messageFormat: "callout" as const,
-    composition:
-      "Two-panel comparison divided by a clear vertical line. One side shows the risk, the other shows the safer action. Headline spans the top. The message sits only on the safer side, in large type.",
-  },
-  {
-    name: "Editorial crop",
-    messageFormat: "paragraph" as const,
-    composition:
-      "Tight editorial photograph of the specific object in the lesson, such as a stove, tree, package, or steering wheel. Headline runs down the left edge in large type. Message is a narrow column, not a bottom banner.",
-  },
-  {
-    name: "Bold type poster",
-    messageFormat: "paragraph" as const,
-    composition:
-      "Poster of type and one simple object. Enormous headline, message directly under it in type that is still large, lots of open space, one object or icon. Not a photograph with text laid on top.",
-  },
-] as const
-
-export type CampaignLayout = (typeof CAMPAIGN_LAYOUTS)[number]
-
-export function campaignLayoutForPost(index: number): CampaignLayout {
-  const safe = Number.isFinite(index) && index >= 0 ? index : 0
-  return CAMPAIGN_LAYOUTS[safe % CAMPAIGN_LAYOUTS.length]!
-}
-
-/** Rotate layout styles across posts for visual variety. */
-export const CAMPAIGN_LAYOUT_STYLES = CAMPAIGN_LAYOUTS.map((layout) => layout.name)
-
-export function layoutStyleForPostIndex(index: number): string {
-  return campaignLayoutForPost(index).name
 }
 
 /**
