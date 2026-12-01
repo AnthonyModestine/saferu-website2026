@@ -153,6 +153,14 @@ ${CONCISE_MESSAGING_TARGETS.guidance}
 The graphic must teach a specific action even if nobody reads the caption.
 Each post in a campaign must teach a different recommendation, with natural seasonal context. Do not make six generic versions of one tip.
 
+MESSAGE VARIETY — REQUIRED
+Do not write the posts in one template.
+Do not start more than one headline or message with the same words.
+Use a different shape for each post: a direct instruction, a short question then the action, two or three short lines, a specific scene then one step, or one plain sentence when that teaches it better.
+messageFormat must match that shape. Do not mark every post "paragraph".
+Captions must not share an opening. Do not reuse "We encourage everyone" or "This holiday season" on every post.
+visualConcept must describe a different picture for each post. Do not describe "headline on top, photo in the middle, text at the bottom" more than once.
+
 CAPTIONS
 ${CONCISE_MESSAGING_TARGETS.captionWords}.
 Introduce the concern, say why it matters when that helps, and give practical steps.
@@ -162,7 +170,7 @@ Do not repeat the graphic word for word.
 EACH CAMPAIGN
 2 or 3 campaigns, each with 4 to 6 posts.
 Include agencyAudience (police | fire | emergency_management | general), publicationStart and publicationEnd as YYYY-MM-DD, relevantEvent, timingReason, evergreen, sources, and a creativeBrief (holiday context, visual identity, palette, setting, motifs, photo direction, typography, tone, include, avoid, branding, layout variety).
-Vary visual concepts across photography, illustration, checklist, bold type, infographic, comparison, and minimal layouts.
+Assign these layouts in order, one per post, and describe that composition in visualConcept: full-bleed photograph, split text and picture, illustration, large checklist, before-and-safer comparison, editorial crop, bold type poster. Do not repeat a layout inside one campaign.
 SaferU's real logo is attached later at the bottom-left or bottom-right. Do not invent badges.
 
 Return JSON only with weekLabel, savedRecommendations [{campaignId, reason}], and campaigns.`

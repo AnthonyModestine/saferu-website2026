@@ -12,7 +12,7 @@ import { GRAPHIC_WIDTH } from "@/lib/graphic-studio/constants"
 import { bufferToDataUrl, dataUrlToBuffer, loadLogoAsset } from "@/lib/graphic-studio/logo-assets"
 import { reviseSafetyGraphicBuffer } from "@/lib/graphic-studio/revise-image"
 import {
-  layoutStyleForPostIndex,
+  campaignLayoutForPost,
   normalizeCampaignCreativeBrief,
 } from "@/lib/weekly-campaigns/creative-brief"
 import { campaignImageModel } from "@/lib/weekly-campaigns/campaign-models"
@@ -137,29 +137,25 @@ export async function generateCampaignSafetyGraphic(opts: {
   })
   const revision =
     opts.revisionInstructions?.trim() || opts.post.revisionInstructions?.trim() || ""
+  const layout = campaignLayoutForPost(postIndex)
   const visualNotes = [
-    `TYPE SIZE: The headline and the full on-graphic safety message must be large enough to read on a phone without zooming. The message cannot be small print, a footnote, or fine type. Use a high-contrast text block that takes a substantial part of the graphic.`,
-    `SAFETY FOCUS: Show the specific safety action in the headline and message. The picture must teach that action. Do not make a decorative poster, advertisement, or generic seasonal scene.`,
+    `REQUIRED LAYOUT — ${layout.name}: ${layout.composition}`,
+    `Do not use the same layout as a typical safety poster (headline bar across the top, photo in the middle, paragraph along the bottom) unless this layout specifically says so.`,
+    `TYPE SIZE: The headline and the full message must be large enough to read on a phone. Follow the layout above for where the type sits. Do not shrink the message into a caption.`,
+    `SAFETY FOCUS: Show this post's specific action, not a generic seasonal scene and not the same scene as the other posts in the campaign.`,
     `CAMPAIGN: ${opts.campaign.title}`,
     `WHY THIS WEEK: ${opts.campaign.whyThisWeek}`,
     `SEASON: ${brief.holidaySeasonalContext}`,
     `AUDIENCE: ${opts.campaign.agencyAudience || "general public safety agencies"}`,
-    `VISUAL IDENTITY: ${brief.visualIdentity}`,
-    `PALETTE: ${brief.palette}`,
-    `SETTING: ${brief.setting}`,
-    `THIS POST STYLE: ${layoutStyleForPostIndex(postIndex)}`,
-    brief.motifs.length ? `MOTIFS: ${brief.motifs.slice(0, 5).join("; ")}` : "",
     `LOGO: place the attached official SaferU logo in the ${reserveCorner} corner. Keep it readable, correctly proportioned, and free of any colored square, plate, or backdrop.`,
-    `AVOID: commercial logos, invented badges, cropped type.`,
+    `AVOID: commercial logos, invented badges, cropped type, repeating one template.`,
     revision ? `REVISION: ${revision}` : "",
   ]
     .filter(Boolean)
     .join("\n")
   const visualConcept = [
+    `Layout: ${layout.name}. ${layout.composition}`,
     opts.post.visualConcept?.trim() || opts.post.topic?.trim() || opts.post.headline,
-    `Show this safety action clearly: ${opts.post.headline}. ${opts.post.message}`,
-    `Set both the headline and the full message in large phone-readable type. Do not use small print.`,
-    `Campaign context: ${opts.campaign.title}. ${brief.holidaySeasonalContext}`,
   ].join(" ")
 
   const graphic = await generateSafetyGraphic({
@@ -169,7 +165,7 @@ export async function generateCampaignSafetyGraphic(opts: {
     visualConcept,
     importantVisualDetails: opts.post.importantVisualDetails,
     visualNotes,
-    style: "Let SaferU Decide",
+    style: layout.name,
     agencyLogoUrl: SAFERU_CAMPAIGN_LOGO_PATH,
     topic: opts.post.topic,
     audience: "General Community",

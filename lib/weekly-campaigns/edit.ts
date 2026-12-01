@@ -123,7 +123,7 @@ function plannedPostFromDraft(
   }
 }
 
-const CONCISE_RULES = `On-graphic messages (flexible): headline ${CONCISE_MESSAGING_TARGETS.headlineWords}; supporting ${CONCISE_MESSAGING_TARGETS.supportingWords}; combined ${CONCISE_MESSAGING_TARGETS.totalWords}. Soft cap ~${CONCISE_MESSAGING_TARGETS.hardMaxMessageWords} words. ${CONCISE_MESSAGING_TARGETS.guidance}`
+const CONCISE_RULES = `On-graphic messages (flexible): headline ${CONCISE_MESSAGING_TARGETS.headlineWords}; supporting ${CONCISE_MESSAGING_TARGETS.supportingWords}; combined ${CONCISE_MESSAGING_TARGETS.totalWords}. Soft cap ~${CONCISE_MESSAGING_TARGETS.hardMaxMessageWords} words. ${CONCISE_MESSAGING_TARGETS.guidance} Do not copy the opening or the sentence shape of the posts already in the campaign.`
 
 export async function updateCampaignEditorNotes(opts: {
   batchId: string
