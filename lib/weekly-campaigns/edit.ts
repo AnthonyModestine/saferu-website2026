@@ -3,6 +3,7 @@ import "server-only"
 import { z } from "zod"
 import { researchModel } from "@/lib/graphic-studio/constants"
 import { articleGoalLines } from "@/lib/weekly-campaigns/agency-voice"
+import { normalizeMessageFormat } from "@/lib/weekly-campaigns/draft-normalize"
 import { defaultCreativeBrief } from "@/lib/weekly-campaigns/creative-brief"
 import { CONCISE_MESSAGING_TARGETS } from "@/lib/weekly-campaigns/creative-brief"
 import { buildCampaignDateContext } from "@/lib/weekly-campaigns/date-context"
@@ -30,13 +31,10 @@ function isLogoSize(v: unknown): v is CampaignLogoSize {
   return v === "small" || v === "medium" || v === "large"
 }
 
-const messageFormatSchema = z.preprocess((value) => {
-  const raw = String(value ?? "paragraph").trim().toLowerCase()
-  if (raw === "plain" || raw === "text" || raw === "paragraph" || raw === "") return "paragraph"
-  if (raw === "callout" || raw === "call-out") return "callout"
-  if (raw === "bullets" || raw === "bullet" || raw === "list") return "bullets"
-  return "paragraph"
-}, z.enum(["paragraph", "callout", "bullets"]))
+const messageFormatSchema = z.preprocess(
+  (value) => normalizeMessageFormat(value),
+  z.enum(["paragraph", "callout", "bullets"])
+)
 
 const visualDetailsSchema = z.preprocess((value) => {
   if (Array.isArray(value)) {

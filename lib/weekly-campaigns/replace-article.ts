@@ -9,6 +9,7 @@ import {
 import { defaultCreativeBrief } from "@/lib/weekly-campaigns/creative-brief"
 import { buildCampaignDateContext } from "@/lib/weekly-campaigns/date-context"
 import { agencyCopyRules } from "@/lib/weekly-campaigns/agency-voice"
+import { campaignFromModelJson, normalizeMessageFormat } from "@/lib/weekly-campaigns/draft-normalize"
 import { choosableShortfall, isChoosableCampaign } from "@/lib/weekly-campaigns/campaign-choices"
 import { weekKeyFor } from "@/lib/weekly-campaigns/schedule"
 import {
@@ -24,12 +25,10 @@ import type {
   WeeklyCampaignPost,
 } from "@/lib/weekly-campaigns/types"
 
-const messageFormatSchema = z.preprocess((value) => {
-  const raw = String(value ?? "paragraph").trim().toLowerCase()
-  if (raw === "callout" || raw === "call-out") return "callout"
-  if (raw === "bullets" || raw === "bullet" || raw === "list") return "bullets"
-  return "paragraph"
-}, z.enum(["paragraph", "callout", "bullets"]))
+const messageFormatSchema = z.preprocess(
+  (value) => normalizeMessageFormat(value),
+  z.enum(["paragraph", "callout", "bullets"])
+)
 
 const detailsSchema = z.preprocess((value) => {
   if (Array.isArray(value)) return value.map((item) => String(item).trim()).filter(Boolean)
@@ -109,8 +108,8 @@ async function writeReplacement(prompt: string): Promise<z.infer<typeof campaign
         lastError = "The new article came back empty"
         continue
       }
-      const json = extractJson(text) as { campaign?: unknown }
-      const parsed = campaignSchema.safeParse(json.campaign ?? json)
+      const json = extractJson(text)
+      const parsed = campaignSchema.safeParse(campaignFromModelJson(json))
       if (!parsed.success) {
         lastError = `The new article was not usable: ${parsed.error.message}`
         continue

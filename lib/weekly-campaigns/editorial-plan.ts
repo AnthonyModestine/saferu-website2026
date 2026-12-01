@@ -1,6 +1,5 @@
 import "server-only"
 
-import { z } from "zod"
 import { CONCISE_MESSAGING_TARGETS } from "@/lib/weekly-campaigns/creative-brief"
 import {
   campaignChatParams,
@@ -8,79 +7,14 @@ import {
   campaignWriterModels,
   isRetryableModelError,
 } from "@/lib/weekly-campaigns/campaign-models"
+import {
+  campaignDraftSchema,
+  normalizeCampaignDraft,
+  type WeeklyCampaignDraft,
+} from "@/lib/weekly-campaigns/draft-normalize"
 import type { CampaignAgencyAudience, CampaignSource } from "@/lib/weekly-campaigns/types"
 
-const audienceSchema = z.enum(["police", "fire", "emergency_management", "general"])
-
-const draftSchema = z.object({
-  weekLabel: z.string().min(1),
-  savedRecommendations: z
-    .array(
-      z.object({
-        campaignId: z.string().min(1),
-        reason: z.string().min(1),
-      })
-    )
-    .optional()
-    .default([]),
-  campaigns: z
-    .array(
-      z.object({
-        title: z.string().min(1),
-        summary: z.string().min(1),
-        theme: z.enum(["seasonal", "weather", "crime_trend", "holiday", "community_safety"]),
-        whyThisWeek: z.string().min(1),
-        agencyAudience: audienceSchema.default("general"),
-        publicationStart: z.string().min(4),
-        publicationEnd: z.string().min(4),
-        relevantEvent: z.string().optional().default(""),
-        timingReason: z.string().min(1),
-        evergreen: z.boolean().optional().default(false),
-        sources: z
-          .array(
-            z.object({
-              name: z.string().min(1),
-              url: z.string().min(1),
-            })
-          )
-          .optional()
-          .default([]),
-        creativeBrief: z
-          .object({
-            holidaySeasonalContext: z.string().optional(),
-            visualIdentity: z.string().optional(),
-            palette: z.string().optional(),
-            setting: z.string().optional(),
-            motifs: z.array(z.string()).optional(),
-            photoIllustrationDirection: z.string().optional(),
-            typography: z.string().optional(),
-            tone: z.string().optional(),
-            include: z.array(z.string()).optional(),
-            avoid: z.array(z.string()).optional(),
-            brandingRequirements: z.string().optional(),
-            layoutVarietyNotes: z.string().optional(),
-          })
-          .optional(),
-        posts: z
-          .array(
-            z.object({
-              topic: z.string().min(1),
-              headline: z.string().min(1).max(90),
-              message: z.string().min(1).max(600),
-              messageFormat: z.enum(["paragraph", "callout", "bullets"]).default("paragraph"),
-              visualConcept: z.string().min(1),
-              importantVisualDetails: z.array(z.string()).default([]),
-              caption: z.string().min(1).max(1800),
-            })
-          )
-          .min(4)
-          .max(6),
-      })
-    )
-    .length(3),
-})
-
-export type WeeklyCampaignDraft = z.infer<typeof draftSchema>
+export type { WeeklyCampaignDraft }
 
 function extractJson(raw: string): unknown {
   const trimmed = raw.trim().replace(/^```json\s*/i, "").replace(/```$/, "")
@@ -162,7 +96,9 @@ MESSAGE VARIETY — REQUIRED
 Do not write the posts in one template.
 Do not start more than one headline or message with the same words.
 Change the writing style and the layout of the words: a direct instruction, a short question then the action, two or three short lines, a specific scene then one step, or one plain sentence when that teaches it better.
-messageFormat must match that shape. Do not mark every post "paragraph".
+messageFormat is only "paragraph", "callout", or "bullets". Put the writing style in the words, not in messageFormat.
+Use "callout" for a direct instruction, "paragraph" for a question or a scene, and "bullets" for short lines. Do not mark every post "paragraph".
+Every headline and on-graphic message must serve the summary, which is the goal of that article.
 Captions must not share an opening. Do not reuse "We encourage everyone" or "This holiday season" on every post.
 visualConcept is a suggestion for the picture, not a layout order. The image model chooses the final design.
 
@@ -174,11 +110,17 @@ Do not repeat the graphic word for word.
 
 EACH CAMPAIGN
 Exactly 3 campaigns, each with 4 to 6 posts. The editor always chooses among three articles.
-Include agencyAudience (police | fire | emergency_management | general), publicationStart and publicationEnd as YYYY-MM-DD, relevantEvent, timingReason, evergreen, sources, and a creativeBrief (holiday context, visual identity, palette, setting, motifs, photo direction, typography, tone, include, avoid, branding, layout variety).
+summary is required. It is the goal of the article, and every post message serves it.
+theme is exactly one of seasonal, weather, crime_trend, holiday, community_safety.
+whyThisWeek is required.
+Every post needs its own topic. Do not leave topic blank.
+creativeBrief.motifs, creativeBrief.include, and creativeBrief.avoid are arrays of short strings, not one paragraph.
+Include agencyAudience (police | fire | emergency_management | general), publicationStart and publicationEnd as YYYY-MM-DD, relevantEvent, timingReason, evergreen, and sources.
 Do not prescribe a layout sequence. The image model decides each graphic.
 SaferU's real logo is attached later at the bottom-left or bottom-right. Do not invent badges.
 
-Return JSON only with weekLabel, savedRecommendations [{campaignId, reason}], and campaigns.`
+Return JSON only in this shape:
+{"weekLabel":"","savedRecommendations":[{"campaignId":"","reason":""}],"campaigns":[{"title":"","summary":"the goal of this article","theme":"community_safety","whyThisWeek":"","agencyAudience":"police","publicationStart":"YYYY-MM-DD","publicationEnd":"YYYY-MM-DD","relevantEvent":"","timingReason":"","evergreen":false,"sources":[{"name":"","url":""}],"creativeBrief":{"holidaySeasonalContext":"","visualIdentity":"","palette":"","setting":"","motifs":[""],"photoIllustrationDirection":"","typography":"","tone":"","include":[""],"avoid":[""],"brandingRequirements":"","layoutVarietyNotes":""},"posts":[{"topic":"","headline":"","message":"words on the graphic that serve the article goal","messageFormat":"paragraph","visualConcept":"","importantVisualDetails":[""],"caption":"what the department posts under the graphic"}]}]}`
 }
 
 async function completeDraft(prompt: string): Promise<{ raw: string; model: string }> {
@@ -244,7 +186,7 @@ export async function createWeeklyCampaignDraft(opts: {
   inventory: string
 }): Promise<{ draft: WeeklyCampaignDraft; model: string }> {
   const { raw, model } = await completeDraft(plannerPrompt(opts.dateContext, opts.inventory))
-  const parsed = draftSchema.safeParse(extractJson(raw))
+  const parsed = campaignDraftSchema.safeParse(normalizeCampaignDraft(extractJson(raw)))
   if (!parsed.success) {
     throw new Error(`Campaign planner invalid JSON: ${parsed.error.message}`)
   }

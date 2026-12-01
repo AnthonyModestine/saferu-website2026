@@ -1,6 +1,7 @@
 import "server-only"
 
 import { generateSafetySocialCaption } from "@/lib/graphic-studio/social-caption"
+import { agencyCopyRules, agencyVoiceName, articleGoalLines } from "@/lib/weekly-campaigns/agency-voice"
 import { generateCampaignSafetyGraphic } from "@/lib/weekly-campaigns/generate-graphic"
 import { markCampaignPostsForRedo } from "@/lib/weekly-campaigns/redo-images"
 import { sanitizeCampaignError } from "@/lib/weekly-campaigns/sanitize"
@@ -247,7 +248,8 @@ export async function renderWeeklyCampaignPost(opts: {
         topic: latestPost.topic,
         headline: latestPost.headline,
         message: latestPost.message,
-        agencyName: "a local police or fire department",
+        agencyName: agencyVoiceName(latestCampaign.agencyAudience),
+        agencyVoiceBrief: `${articleGoalLines(latestCampaign)}\n${agencyCopyRules(latestCampaign.agencyAudience)}\nThe social message must serve the goal of this article and sound like that department wrote it.`,
       })
       if (captionResult.ok && captionResult.data.trim()) {
         latestPost.caption = captionResult.data.trim()
