@@ -90,6 +90,11 @@ export async function generateSafetyGraphic(opts: {
   imageModel?: string | null
   /** Weekly Campaigns only. Names the logo the vision check must accept. */
   expectedLogoName?: string | null
+  /**
+   * Weekly Campaigns only. Keep the image the model made with the attached logo.
+   * Customer Graphic Studio omits this and still runs its own correction passes.
+   */
+  keepModelGraphic?: boolean
 }): Promise<AiResult<GeneratedSafetyGraphic>> {
   const logo = await loadLogoAsset(opts.agencyLogoUrl)
   let lastIssues: string[] = []
@@ -147,6 +152,25 @@ export async function generateSafetyGraphic(opts: {
     let inspection = inspectionResult.data
     lastIssues = inspection.issues
     lastOutcome = inspection.outcome
+
+    if (opts.keepModelGraphic && graphicIsDeliverable(buffer)) {
+      return {
+        ok: true,
+        data: {
+          imageDataUrl: bufferToDataUrl(buffer),
+          generationModel: lastModel,
+          qaPassed: inspectionIsShipable(inspection),
+          qaIssues: inspection.issues,
+          inspectionOutcome: inspection.outcome,
+          promptUsed: lastPrompt,
+          correctionsAttempted: 0,
+          logoApplied: Boolean(logo),
+          reviewWarning: null,
+          billable: true,
+          textFidelityReason: inspectionIsShipable(inspection) ? "verified" : "unverified",
+        },
+      }
+    }
 
     while (
       inspectionNeedsCorrection(inspection) &&

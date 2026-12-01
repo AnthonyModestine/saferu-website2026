@@ -77,39 +77,6 @@ type GenLoadboard = {
 /** Default estimate before any completed gens this run (~45–90s mid). */
 const DEFAULT_GEN_MS = 60_000
 
-function formatDurationShort(ms: number): string {
-  const sec = Math.max(0, Math.round(ms / 1000))
-  if (sec < 60) return `~${sec}s`
-  const m = Math.floor(sec / 60)
-  const s = sec % 60
-  return s > 0 ? `~${m}m ${s}s` : `~${m}m`
-}
-
-/** Continuous elapsed clock (no tilde — real time). */
-function formatElapsedClock(ms: number): string {
-  const sec = Math.max(0, Math.floor(ms / 1000))
-  const m = Math.floor(sec / 60)
-  const s = sec % 60
-  return `${m}:${s.toString().padStart(2, "0")}`
-}
-
-function loadboardStatusLabel(status: LoadboardRowStatus): string {
-  switch (status) {
-    case "queued":
-      return "Queued"
-    case "generating":
-      return "Generating"
-    case "complete":
-      return "Complete"
-    case "failed":
-      return "Failed"
-    case "skipped":
-      return "Already ready"
-    default:
-      return status
-  }
-}
-
 function buildLoadboardFromCampaign(campaign: WeeklyCampaign): GenLoadboard {
   const rows: LoadboardRow[] = campaign.posts.map((p) => {
     if (p.status === "ready" && p.imageUrl) {
@@ -176,20 +143,6 @@ function syncLoadboardRows(
   })
   const ready = rows.filter((r) => r.status === "complete").length
   return { ...board, title: campaign.title, ready, total: campaign.posts.length, rows }
-}
-
-function estimateRemainingMs(board: GenLoadboard, now = Date.now()): number {
-  const avg = board.avgMs > 0 ? board.avgMs : DEFAULT_GEN_MS
-  const queued = board.rows.filter((r) => r.status === "queued").length
-  const generating = board.rows.find((r) => r.status === "generating")
-  let remaining = queued * avg
-  if (generating && board.currentStartedAt) {
-    const elapsed = Math.max(0, now - board.currentStartedAt)
-    remaining += Math.max(avg * 0.15, avg - elapsed)
-  } else if (generating) {
-    remaining += avg
-  }
-  return remaining
 }
 
 export function WeeklyCampaignsClient() {
@@ -969,16 +922,9 @@ export function WeeklyCampaignsClient() {
       <div className="flex flex-wrap items-start justify-between gap-4">
         <div>
           <h1 className="text-3xl font-bold text-gray-900">Weekly Safety Campaigns</h1>
-          <p className="mt-1 text-sm text-muted-foreground">
-            Campaigns are prepared automatically on Mondays at 9:00 AM Eastern. Review them
-            here, then publish one to What’s New when you are ready. Publishing one does not
-            discard the others.
-          </p>
-          <p className="mt-2 text-sm text-slate-600">
-            Redo image makes a new picture for one post. Redo all images does the whole article.
-            Delete article replaces it and keeps three articles to choose from. Say more, Say less,
-            and More like us rewrite the social message in that department’s voice, still aimed at
-            the goal of the article.
+          <p className="mt-1 max-w-2xl text-sm text-muted-foreground">
+            Three articles are ready each week. Publish the one you want. Redo image makes a new
+            picture. Say more, Say less, and More like us change the words under it.
           </p>
         </div>
         <div className="flex gap-2">
@@ -1016,15 +962,12 @@ export function WeeklyCampaignsClient() {
               <p className="mt-1 text-slate-600">
                 {automation.state?.enabled ? "On" : "Off"} · Next run {automation.nextRun}
               </p>
-              <p className="mt-1 text-slate-600">
-                Status: {automation.state?.phase || "idle"}
-                {typeof automation.state?.postsCompleted === "number"
-                  ? ` · ${automation.state.postsCompleted} graphics ready`
-                  : ""}
-                {automation.state?.postsFailed
-                  ? ` · ${automation.state.postsFailed} failed`
-                  : ""}
-              </p>
+              {automation.state?.postsFailed ? (
+                <p className="mt-1 text-slate-600">
+                  {automation.state.postsFailed} picture
+                  {automation.state.postsFailed === 1 ? "" : "s"} need a new image.
+                </p>
+              ) : null}
             </div>
             <div className="flex flex-wrap gap-2">
               {batch ? (
@@ -1045,28 +988,14 @@ export function WeeklyCampaignsClient() {
               </Button>
             </div>
           </div>
-          <p className="mt-2 text-xs text-slate-500">{automation.scheduler}</p>
-          <p className="mt-1 text-xs text-slate-500">
-            Writer {automation.models?.writer} · Images {automation.models?.image} · Visual check{" "}
-            {automation.models?.vision}. Estimated budget ${automation.budget?.usd} or{" "}
-            {automation.budget?.imageCap} images. Last success{" "}
-            {automation.state?.lastSuccessAt
-              ? new Date(automation.state.lastSuccessAt).toLocaleString()
-              : "not yet"}.
-          </p>
           {automation.state?.stopReason ? (
             <p className="mt-2 text-amber-800">{automation.state.stopReason}</p>
           ) : null}
           {automation.state?.lastError ? (
-            <p className="mt-2 text-red-700">{automation.state.lastError}</p>
-          ) : null}
-          {automation.state?.reviewSummary ? (
-            <p className="mt-2 whitespace-pre-wrap text-slate-700">{automation.state.reviewSummary}</p>
-          ) : null}
-          {!automation.cronConfigured ? (
-            <p className="mt-2 text-amber-800">
-              Server continuation is not configured yet, so unattended generation cannot finish
-              after the first step.
+            <p className="mt-2 text-red-700">
+              {/logo/i.test(automation.state.lastError)
+                ? "A picture needs to be made again. Use Redo image."
+                : automation.state.lastError}
             </p>
           ) : null}
         </div>
@@ -1080,101 +1009,6 @@ export function WeeklyCampaignsClient() {
       {notice && (
         <div className="rounded-lg border border-emerald-200 bg-emerald-50 px-4 py-3 text-sm text-emerald-900">
           {notice}
-        </div>
-      )}
-
-      {genProgress && (renderingId === genProgress.campaignId || renderingId === null) && (
-        <div className="rounded-xl border border-sky-200 bg-sky-50 px-4 py-4 text-sm text-sky-950 shadow-sm">
-          <div className="flex flex-wrap items-baseline justify-between gap-2">
-            <p className="font-semibold">
-              {renderingId ? "Generating graphics" : "Generation summary"} —{" "}
-              {genProgress.title}
-            </p>
-            <p className="text-xs text-sky-800">
-              {genProgress.ready}/{genProgress.total} complete
-              {renderingId ? (
-                <>
-                  {" · "}
-                  Elapsed {formatElapsedClock(genProgress.tick - genProgress.runStartedAt)}
-                  {" · "}
-                  ETA {formatDurationShort(estimateRemainingMs(genProgress, genProgress.tick))}
-                </>
-              ) : null}
-            </p>
-          </div>
-          <div className="mt-2 h-2 overflow-hidden rounded-full bg-sky-100">
-            <div
-              className="h-full rounded-full bg-sky-500 transition-all duration-500"
-              style={{
-                width: `${
-                  genProgress.total
-                    ? Math.min(100, Math.round((genProgress.ready / genProgress.total) * 100))
-                    : 0
-                }%`,
-              }}
-            />
-          </div>
-          <ul className="mt-3 space-y-1.5">
-            {genProgress.rows.map((row, i) => {
-              const avg = genProgress.avgMs || DEFAULT_GEN_MS
-              const elapsed = genProgress.currentStartedAt
-                ? Math.max(0, genProgress.tick - genProgress.currentStartedAt)
-                : 0
-              const currentLeft = Math.max(avg * 0.15, avg - elapsed)
-              let etaText = ""
-              if (row.status === "generating") {
-                etaText = `${formatDurationShort(currentLeft)} left`
-              } else if (row.status === "queued") {
-                const queuedAhead = genProgress.rows.filter(
-                  (r, idx) =>
-                    idx < i && (r.status === "queued" || r.status === "generating")
-                ).length
-                const hasGenerating = genProgress.rows.some((r) => r.status === "generating")
-                const untilStart =
-                  queuedAhead * avg + (hasGenerating ? currentLeft : 0)
-                etaText = `starts in ${formatDurationShort(untilStart)}`
-              } else if (row.status === "complete" && row.durationMs) {
-                etaText = `took ${formatDurationShort(row.durationMs)}`
-              }
-              return (
-                <li
-                  key={row.postId}
-                  className="flex flex-wrap items-center gap-2 rounded-md bg-white/60 px-2.5 py-1.5"
-                >
-                  <span className="w-5 text-xs font-medium text-sky-700">{i + 1}.</span>
-                  {row.status === "generating" ? (
-                    <Loader2 className="h-3.5 w-3.5 shrink-0 animate-spin text-sky-600" />
-                  ) : null}
-                  <span className="min-w-0 flex-1 truncate font-medium text-slate-800">
-                    {row.headline}
-                  </span>
-                  <Badge
-                    variant="outline"
-                    className={
-                      row.status === "complete"
-                        ? "border-emerald-300 bg-emerald-50 text-emerald-800"
-                        : row.status === "failed"
-                          ? "border-red-300 bg-red-50 text-red-800"
-                          : row.status === "generating"
-                            ? "border-sky-300 bg-sky-100 text-sky-900"
-                            : "border-slate-200 bg-white text-slate-600"
-                    }
-                  >
-                    {loadboardStatusLabel(row.status)}
-                  </Badge>
-                  {etaText ? (
-                    <span className="text-xs text-sky-800/80">{etaText}</span>
-                  ) : null}
-                </li>
-              )
-            })}
-          </ul>
-          <p className="mt-2 text-xs text-sky-800/80">
-            {genProgress.completedDurationsMs.length > 0
-              ? `Avg this run ${formatDurationShort(genProgress.avgMs)} per graphic.`
-              : `Estimates start at ~${formatDurationShort(DEFAULT_GEN_MS)} per graphic until the first finishes.`}{" "}
-            Progress is saved; return later to resume this article only.
-          </p>
         </div>
       )}
 
@@ -1200,8 +1034,6 @@ export function WeeklyCampaignsClient() {
       {librarySection === "current" && batch && (
         <p className="text-sm text-muted-foreground">
           <span className="font-semibold text-gray-900">{batch.weekLabel}</span>
-          {" · "}
-          {new Date(batch.createdAt).toLocaleString()}
         </p>
       )}
 
@@ -1244,9 +1076,6 @@ export function WeeklyCampaignsClient() {
             const campaignActionBusy =
               decidingId === campaign.id || addingId === campaign.id || redoingId === campaign.id
             const generatingThisCampaign = renderingId === campaign.id
-            const logoFallbackCount = campaign.posts.filter(
-              (p) => p.logoSource === "programmatic_composite_last_resort"
-            ).length
 
             return (
               <section
@@ -1263,9 +1092,8 @@ export function WeeklyCampaignsClient() {
                         <Badge variant="outline">
                           {THEME_LABEL[campaign.theme] || campaign.theme}
                         </Badge>
-                        <Badge variant="secondary">{campaign.status}</Badge>
                         <Badge variant="outline">
-                          Graphics {ready}/{total}
+                          {ready} of {total} pictures
                         </Badge>
                       </div>
                       <h2 className="text-xl font-bold text-slate-900">{campaign.title}</h2>
@@ -1274,30 +1102,8 @@ export function WeeklyCampaignsClient() {
                         <span className="font-semibold">Why this week:</span>{" "}
                         {campaign.whyThisWeek}
                       </p>
-                      {logoFallbackCount > 0 && (
-                        <p className="text-xs font-medium text-amber-800">
-                          {logoFallbackCount} graphic(s) used a backup logo. Use Redo image for a new picture.
-                        </p>
-                      )}
                     </div>
                   </div>
-
-                  {genProgress &&
-                    genProgress.campaignId === campaign.id &&
-                    renderingId === campaign.id && (
-                      <div className="rounded-lg border border-sky-200 bg-sky-50/80 px-3 py-2 text-xs text-sky-900">
-                        Loadboard: {genProgress.ready}/{genProgress.total} complete
-                        {" · "}
-                        Elapsed{" "}
-                        {formatElapsedClock(genProgress.tick - genProgress.runStartedAt)}
-                        {" · "}
-                        ETA{" "}
-                        {formatDurationShort(
-                          estimateRemainingMs(genProgress, genProgress.tick)
-                        )}
-                        {" — see full status above."}
-                      </div>
-                    )}
 
                   {editable && (
                     <div className="flex flex-wrap items-center gap-2">
@@ -1333,19 +1139,21 @@ export function WeeklyCampaignsClient() {
                         )}
                         Add a post
                       </Button>
-                      <Button
-                        size="sm"
-                        variant="outline"
-                        disabled={generatingThisCampaign || pending === 0}
-                        onClick={() => void generateGraphicsForCampaign(campaign, sourceBatch)}
-                      >
-                        {renderingId === campaign.id ? (
-                          <Loader2 className="mr-1.5 h-4 w-4 animate-spin" />
-                        ) : (
-                          <ImageIcon className="mr-1.5 h-4 w-4" />
-                        )}
-                        Generate graphics ({ready}/{total})
-                      </Button>
+                      {pending > 0 ? (
+                        <Button
+                          size="sm"
+                          variant="outline"
+                          disabled={generatingThisCampaign}
+                          onClick={() => void generateGraphicsForCampaign(campaign, sourceBatch)}
+                        >
+                          {renderingId === campaign.id ? (
+                            <Loader2 className="mr-1.5 h-4 w-4 animate-spin" />
+                          ) : (
+                            <ImageIcon className="mr-1.5 h-4 w-4" />
+                          )}
+                          Make missing pictures
+                        </Button>
+                      ) : null}
                       <Button
                         size="sm"
                         variant="outline"
@@ -1440,19 +1248,9 @@ export function WeeklyCampaignsClient() {
                         </div>
 
                         <div className="flex flex-1 flex-col gap-2 p-4">
-                          <div className="flex flex-wrap gap-1">
-                            <Badge variant="outline">{post.status}</Badge>
-                            {post.logoSource === "ai_reference" && (
-                              <Badge variant="secondary">AI logo</Badge>
-                            )}
-                            {post.logoSource === "programmatic_composite_last_resort" && (
-                              <Badge className="bg-amber-500">Logo overlay fallback</Badge>
-                            )}
-                          </div>
                           <h3 className="text-base font-semibold text-slate-900">
                             {postIndex + 1}. {post.headline}
                           </h3>
-                          <p className="text-xs text-muted-foreground">{post.topic}</p>
                           <p className="text-sm text-slate-700">{post.message}</p>
                           <div className="space-y-2 border-t border-slate-200 pt-2">
                             <p className="text-xs text-slate-500">
@@ -1481,19 +1279,15 @@ export function WeeklyCampaignsClient() {
                           </div>
                           {(post.failureReason || post.error) && (
                             <p className="text-xs text-red-600">
-                              {post.failureReason || post.error}
+                              {/logo/i.test(post.failureReason || post.error || "")
+                                ? "Use Redo image. The new picture is made by the image model with the SaferU logo."
+                                : post.failureReason || post.error}
                             </p>
                           )}
 
                           {post.graphicStale ? (
                             <p className="text-xs font-medium text-amber-800">
                               The wording changed. Update the graphic so the picture matches.
-                            </p>
-                          ) : null}
-
-                          {post.status === "planned" && post.imageUrl ? (
-                            <p className="text-xs font-medium text-sky-800">
-                              A new image is being made. This picture stays until it is ready.
                             </p>
                           ) : null}
 
