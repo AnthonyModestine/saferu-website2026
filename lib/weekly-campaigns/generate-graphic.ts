@@ -3,16 +3,23 @@ import "server-only"
 import { readFile } from "fs/promises"
 import path from "path"
 import { generateSafetyGraphic } from "@/lib/graphic-studio/generate"
-import { compositeAgencyLogo } from "@/lib/graphic-studio/logo-composite"
+import {
+  chooseAutoLogoPlacement,
+  compositeAgencyLogo,
+  resolveLogoTargetWidth,
+} from "@/lib/graphic-studio/logo-composite"
+import { GRAPHIC_WIDTH } from "@/lib/graphic-studio/constants"
 import { bufferToDataUrl, dataUrlToBuffer } from "@/lib/graphic-studio/logo-assets"
 import { storeGraphicStudioImageFromDataUrl } from "@/lib/graphic-studio/store-image"
 import {
   buildCampaignVisualNotes,
+  layoutStyleForPostIndex,
   normalizeCampaignCreativeBrief,
 } from "@/lib/weekly-campaigns/creative-brief"
 import {
   SAFERU_CAMPAIGN_LOGO_PATH,
   type CampaignLogoPlacement,
+  type CampaignLogoSize,
   type WeeklyCampaign,
   type WeeklyCampaignPost,
 } from "@/lib/weekly-campaigns/types"
@@ -22,6 +29,8 @@ export type CampaignGraphicResult = {
   brandedImageUrl: string
   unbrandedImageUrl: string
   logoPlacement: CampaignLogoPlacement
+  logoPlacementResolved: "bottom-left" | "bottom-right"
+  logoSize: CampaignLogoSize
   logoComposited: true
   generationModel?: string
   qaPassed?: boolean
@@ -71,6 +80,7 @@ export async function generateCampaignSafetyGraphic(opts: {
   campaign: WeeklyCampaign
   post: WeeklyCampaignPost
   logoPlacement?: CampaignLogoPlacement
+  logoSize?: CampaignLogoSize
   revisionInstructions?: string
   /** Batch weekLabel / createdAt for holiday-year date context. */
   weekLabel?: string | null
@@ -106,22 +116,34 @@ export async function generateCampaignSafetyGraphic(opts: {
     opts.logoPlacement ||
     opts.post.logoPlacement ||
     opts.campaign.defaultLogoPlacement ||
-    "bottom-right"
+    "auto"
+  const logoSize: CampaignLogoSize =
+    opts.logoSize || opts.post.logoSize || opts.campaign.defaultLogoSize || "medium"
 
   const brief = normalizeCampaignCreativeBrief({
     ...opts.campaign,
     weekLabel: opts.weekLabel,
     createdAt: opts.createdAt,
   })
+  // Reserve preferred corner; auto resolves after generation from unbranded art.
+  const reserveCorner =
+    placement === "auto"
+      ? opts.post.logoPlacementResolved || "bottom-right"
+      : placement
+  const postIndex = Math.max(
+    0,
+    opts.campaign.posts.findIndex((p) => p.id === opts.post.id)
+  )
   const visualNotes = buildCampaignVisualNotes({
     brief,
     campaignTitle: opts.campaign.title,
     whyThisWeek: opts.campaign.whyThisWeek,
-    logoPlacement: placement,
+    logoPlacement: reserveCorner,
     revisionInstructions:
       opts.revisionInstructions?.trim() || opts.post.revisionInstructions?.trim(),
     weekLabel: opts.weekLabel,
     createdAt: opts.createdAt,
+    layoutStyleHint: layoutStyleForPostIndex(postIndex),
   })
 
   // Skip AI logo path entirely — programmatic composite is mandatory for campaigns.
@@ -136,7 +158,7 @@ export async function generateCampaignSafetyGraphic(opts: {
     agencyLogoUrl: null,
     topic: opts.post.topic,
     audience: "General Community",
-    reserveBrandCorner: placement,
+    reserveBrandCorner: reserveCorner,
   })
 
   if (!graphic.ok) {
@@ -167,8 +189,21 @@ export async function generateCampaignSafetyGraphic(opts: {
     }
   }
 
+  const targetW = resolveLogoTargetWidth(GRAPHIC_WIDTH, logoSize)
+  const resolved =
+    placement === "auto"
+      ? await chooseAutoLogoPlacement(
+          unbrandedBuffer,
+          targetW,
+          Math.round(targetW * 0.45),
+          45
+        )
+      : placement
+
   const brandedBuffer = await compositeAgencyLogo(unbrandedBuffer, logoBuffer, {
-    placement,
+    placement: resolved,
+    size: logoSize,
+    contrastTreatment: true,
   })
 
   const idBase = `${opts.campaign.id}-${opts.post.id}-${Date.now().toString(36)}`
@@ -188,6 +223,8 @@ export async function generateCampaignSafetyGraphic(opts: {
     brandedImageUrl: brandedStored.url,
     unbrandedImageUrl: unbrandedStored.url,
     logoPlacement: placement,
+    logoPlacementResolved: resolved,
+    logoSize,
     logoComposited: true,
     generationModel: graphic.data.generationModel,
     qaPassed: graphic.data.qaPassed,
@@ -196,13 +233,22 @@ export async function generateCampaignSafetyGraphic(opts: {
 }
 
 /**
- * Re-composite an existing unbranded base with a new logo placement (no AI regen).
+ * Re-composite an existing unbranded base with a new logo placement/size (no AI regen).
  */
 export async function rebrandCampaignGraphic(opts: {
   unbrandedImageUrl: string
   logoPlacement: CampaignLogoPlacement
+  logoSize?: CampaignLogoSize
   storageId: string
-}): Promise<{ ok: true; brandedImageUrl: string } | { ok: false; detail: string }> {
+}): Promise<
+  | {
+      ok: true
+      brandedImageUrl: string
+      logoPlacementResolved: "bottom-left" | "bottom-right"
+      logoSize: CampaignLogoSize
+    }
+  | { ok: false; detail: string }
+> {
   try {
     let unbranded: Buffer
     if (opts.unbrandedImageUrl.startsWith("/")) {
@@ -224,14 +270,33 @@ export async function rebrandCampaignGraphic(opts: {
     }
 
     const logo = await loadSaferuLogoBuffer()
+    const logoSize = opts.logoSize || "medium"
+    const targetW = resolveLogoTargetWidth(GRAPHIC_WIDTH, logoSize)
+    const resolved =
+      opts.logoPlacement === "auto"
+        ? await chooseAutoLogoPlacement(
+            unbranded,
+            targetW,
+            Math.round(targetW * 0.45),
+            45
+          )
+        : opts.logoPlacement
+
     const branded = await compositeAgencyLogo(unbranded, logo, {
-      placement: opts.logoPlacement,
+      placement: resolved,
+      size: logoSize,
+      contrastTreatment: true,
     })
     const stored = await storeGraphicStudioImageFromDataUrl(
-      `${opts.storageId}-rebrand`,
+      `${opts.storageId}-rebrand-${Date.now().toString(36)}`,
       bufferToDataUrl(branded)
     )
-    return { ok: true, brandedImageUrl: stored.url }
+    return {
+      ok: true,
+      brandedImageUrl: stored.url,
+      logoPlacementResolved: resolved,
+      logoSize,
+    }
   } catch (err) {
     return {
       ok: false,

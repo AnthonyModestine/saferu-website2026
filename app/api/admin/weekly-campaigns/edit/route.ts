@@ -7,6 +7,8 @@ import {
   undoDeleteCampaignPost,
   reorderCampaignPosts,
   duplicateCampaignPost,
+  updateCampaignPostMessage,
+  flagStaleYearPosts,
 } from "@/lib/weekly-campaigns/edit"
 import type { CampaignEditOp } from "@/lib/weekly-campaigns/types"
 
@@ -49,6 +51,35 @@ export async function POST(request: Request) {
       }
       const batch = await duplicateCampaignPost({ batchId, campaignId, postId })
       return NextResponse.json({ ok: true, batch })
+    }
+
+    if (action === "update-message") {
+      const postId = String(body.postId || "").trim()
+      if (!postId) {
+        return NextResponse.json({ error: "postId required" }, { status: 400 })
+      }
+      const batch = await updateCampaignPostMessage({
+        batchId,
+        campaignId,
+        postId,
+        headline: body.headline !== undefined ? String(body.headline) : undefined,
+        message: body.message !== undefined ? String(body.message) : undefined,
+        caption: body.caption !== undefined ? String(body.caption) : undefined,
+        rewrite: Boolean(body.rewrite),
+        instructions: body.instructions ? String(body.instructions) : undefined,
+        fields: Array.isArray(body.fields)
+          ? body.fields.filter(
+              (f: unknown): f is "headline" | "message" | "caption" =>
+                f === "headline" || f === "message" || f === "caption"
+            )
+          : undefined,
+      })
+      return NextResponse.json({ ok: true, batch })
+    }
+
+    if (action === "flag-stale-year") {
+      const result = await flagStaleYearPosts({ batchId, campaignId })
+      return NextResponse.json({ ok: true, ...result })
     }
 
     if (action === "ops") {

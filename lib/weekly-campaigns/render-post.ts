@@ -132,9 +132,12 @@ export async function renderWeeklyCampaignPost(opts: {
     latestPost.imageUrl = graphic.brandedImageUrl
     latestPost.unbrandedImageUrl = graphic.unbrandedImageUrl
     latestPost.logoPlacement = graphic.logoPlacement
+    latestPost.logoPlacementResolved = graphic.logoPlacementResolved
+    latestPost.logoSize = graphic.logoSize
     latestPost.logoComposited = true
     latestPost.graphicStale = false
     latestPost.revisionInstructions = undefined
+    latestPost.pendingGraphicPreview = null
     latestPost.renderCompletedAt = new Date().toISOString()
 
     if (!latestPost.caption.trim()) {

@@ -90,6 +90,8 @@ export function defaultCreativeBrief(opts: {
     avoid: mergeCampaignAvoidList(),
     brandingRequirements:
       "Leave chosen bottom corner clear of text/critical subjects for programmatic SaferU logo composite. Do not draw any logo, badge, or seal. SaferU logo is the ONLY intentional branding unless an editor explicitly requests otherwise.",
+    layoutVarietyNotes:
+      "Vary layouts across posts in this campaign while keeping cohesive palette/motifs: mix realistic photography, professional illustration, minimalist awareness, educational checklists, bold typography, editorial, infographic-style, do/don't comparisons, single-action reminders, and split-image compositions. Never sacrifice educational clarity for style.",
   }
 }
 
@@ -127,6 +129,7 @@ export function normalizeCampaignCreativeBrief(
       Array.isArray(brief.avoid) && brief.avoid.length ? brief.avoid : base.avoid
     ),
     brandingRequirements: brief.brandingRequirements?.trim() || base.brandingRequirements,
+    layoutVarietyNotes: brief.layoutVarietyNotes?.trim() || base.layoutVarietyNotes,
   }
 }
 
@@ -137,11 +140,13 @@ export function buildCampaignVisualNotes(opts: {
   brief: CampaignCreativeBrief
   campaignTitle: string
   whyThisWeek: string
-  logoPlacement: CampaignLogoPlacement
+  logoPlacement: Exclude<CampaignLogoPlacement, "auto">
   revisionInstructions?: string
   weekLabel?: string | null
   createdAt?: string | null
   now?: Date
+  /** Optional per-post layout hint to encourage variety. */
+  layoutStyleHint?: string
 }): string {
   const corner =
     opts.logoPlacement === "bottom-left" ? "BOTTOM-LEFT" : "BOTTOM-RIGHT"
@@ -164,17 +169,42 @@ export function buildCampaignVisualNotes(opts: {
     `Setting: ${opts.brief.setting}`,
     motifs ? `Motifs: ${motifs}` : "",
     `Photo/illustration direction: ${opts.brief.photoIllustrationDirection}`,
+    opts.brief.layoutVarietyNotes
+      ? `LAYOUT VARIETY (campaign-wide): ${opts.brief.layoutVarietyNotes}`
+      : "",
+    opts.layoutStyleHint?.trim()
+      ? `THIS POST LAYOUT STYLE: ${opts.layoutStyleHint.trim()}`
+      : "",
     `Typography: ${opts.brief.typography}`,
     `Tone: ${opts.brief.tone}`,
     include ? `Include: ${include}` : "",
     avoid ? `Avoid: ${avoid}` : "",
     `BRANDING: Leave the ${corner} corner clear of text and critical subjects (~18% width zone). SaferU logo is composited AFTER generation — do NOT draw any logo, badge, seal, or wordmark. No third-party commercial branding.`,
+    `YEAR ACCURACY: incidental decorations, banners, clocks, signs must not show a stale year. Upcoming New Year for this window is ${dateCtx.upcomingNewYearsYear}. Prefer omitting year numerals unless clearly useful.`,
     opts.revisionInstructions?.trim()
       ? `REVISION INSTRUCTIONS: ${opts.revisionInstructions.trim()}`
       : "",
   ]
 
   return parts.filter(Boolean).join("\n")
+}
+
+/** Rotate layout styles across posts for visual variety. */
+export const CAMPAIGN_LAYOUT_STYLES = [
+  "realistic photography",
+  "professional illustration",
+  "minimalist awareness graphic",
+  "educational checklist",
+  "bold typography-forward",
+  "editorial magazine design",
+  "infographic-style",
+  "do and don't comparison",
+  "single-action safety reminder",
+  "split-image composition",
+] as const
+
+export function layoutStyleForPostIndex(index: number): string {
+  return CAMPAIGN_LAYOUT_STYLES[index % CAMPAIGN_LAYOUT_STYLES.length]!
 }
 
 /** Concise on-graphic messaging targets for planners. */

@@ -83,6 +83,8 @@ describe("weekly-campaigns creative brief", () => {
     assert.match(notes, /2027/)
     assert.match(notes, /Amazon|UPS|FedEx/i)
     assert.match(notes, /No third-party commercial branding/i)
+    assert.match(notes, /LAYOUT VARIETY/i)
+    assert.match(notes, /YEAR ACCURACY/i)
   })
 
   it("exposes concise messaging targets for planners", () => {

@@ -15,9 +15,18 @@ import {
   type CampaignCreativeBrief,
   type CampaignEditOp,
   type CampaignLogoPlacement,
+  type CampaignLogoSize,
   type WeeklyCampaignBatch,
   type WeeklyCampaignPost,
 } from "@/lib/weekly-campaigns/types"
+
+function isLogoPlacement(v: unknown): v is CampaignLogoPlacement {
+  return v === "bottom-left" || v === "bottom-right" || v === "auto"
+}
+
+function isLogoSize(v: unknown): v is CampaignLogoSize {
+  return v === "small" || v === "medium" || v === "large"
+}
 
 const messageFormatSchema = z.preprocess((value) => {
   const raw = String(value ?? "paragraph").trim().toLowerCase()
@@ -93,7 +102,8 @@ function assertEditable(batch: WeeklyCampaignBatch, campaignId: string) {
 
 function plannedPostFromDraft(
   p: z.infer<typeof postDraftSchema>,
-  logoPlacement: CampaignLogoPlacement = "bottom-right"
+  logoPlacement: CampaignLogoPlacement = "auto",
+  logoSize: CampaignLogoSize = "medium"
 ): WeeklyCampaignPost {
   return {
     id: id("post"),
@@ -107,6 +117,7 @@ function plannedPostFromDraft(
     imageUrl: null,
     status: "planned",
     logoPlacement,
+    logoSize,
     renderAttempts: 0,
   }
 }
@@ -260,10 +271,11 @@ Each post fields: topic, headline, message, messageFormat ("paragraph"|"callout"
     throw new Error(`This campaign already has the maximum number of posts (${MAX_CAMPAIGN_POSTS})`)
   }
 
-  const placement = campaign.defaultLogoPlacement || "bottom-right"
+  const placement = campaign.defaultLogoPlacement || "auto"
+  const logoSize = campaign.defaultLogoSize || "medium"
   const additions = parsed.data.posts
     .slice(0, room)
-    .map((p) => plannedPostFromDraft(p, placement))
+    .map((p) => plannedPostFromDraft(p, placement, logoSize))
 
   campaign.posts = [...additions, ...campaign.posts]
   campaign.status = "pending_graphics"
@@ -393,7 +405,8 @@ export async function addCampaignPosts(opts: {
     throw new Error(`Campaign already has the maximum number of posts (${MAX_CAMPAIGN_POSTS})`)
   }
 
-  const placement = campaign.defaultLogoPlacement || "bottom-right"
+  const placement = campaign.defaultLogoPlacement || "auto"
+  const logoSize = campaign.defaultLogoSize || "medium"
 
   if (opts.mode === "custom" && opts.customPosts?.length) {
     const additions = opts.customPosts.slice(0, room).map((p) =>
@@ -407,7 +420,8 @@ export async function addCampaignPosts(opts: {
           importantVisualDetails: p.importantVisualDetails || [],
           caption: p.caption,
         },
-        placement
+        placement,
+        logoSize
       )
     )
     campaign.posts = [...additions, ...campaign.posts]
@@ -434,55 +448,166 @@ export async function setCampaignLogoPlacement(opts: {
   batchId: string
   campaignId: string
   postId?: string
-  placement: CampaignLogoPlacement
+  placement?: CampaignLogoPlacement
+  size?: CampaignLogoSize
   /** When true and unbranded base exists, re-composite without AI regen. */
   recompose?: boolean
 }): Promise<WeeklyCampaignBatch> {
   const batch = await getWeeklyCampaignBatch(opts.batchId)
   if (!batch) throw new Error("Campaign batch not found")
   const campaign = assertEditable(batch, opts.campaignId)
-  if (opts.placement !== "bottom-left" && opts.placement !== "bottom-right") {
-    throw new Error("placement must be bottom-left or bottom-right")
+  if (opts.placement !== undefined && !isLogoPlacement(opts.placement)) {
+    throw new Error("placement must be auto|bottom-left|bottom-right")
+  }
+  if (opts.size !== undefined && !isLogoSize(opts.size)) {
+    throw new Error("size must be small|medium|large")
+  }
+  if (opts.placement === undefined && opts.size === undefined) {
+    throw new Error("placement or size required")
+  }
+
+  const applyToPost = async (post: WeeklyCampaignPost) => {
+    if (opts.placement) post.logoPlacement = opts.placement
+    if (opts.size) post.logoSize = opts.size
+
+    if (opts.recompose === false) return { recomposed: false, skipped: false as const }
+
+    if (!post.unbrandedImageUrl) {
+      // Safe skip — never stamp a second logo onto an already-branded image.
+      return { recomposed: false, skipped: true as const }
+    }
+    if (post.status !== "ready") {
+      return { recomposed: false, skipped: true as const }
+    }
+
+    const placement = post.logoPlacement || campaign.defaultLogoPlacement || "auto"
+    const size = post.logoSize || campaign.defaultLogoSize || "medium"
+    const rebranded = await rebrandCampaignGraphic({
+      unbrandedImageUrl: post.unbrandedImageUrl,
+      logoPlacement: placement,
+      logoSize: size,
+      storageId: `${campaign.id}-${post.id}`,
+    })
+    if (!rebranded.ok) {
+      throw new Error(rebranded.detail)
+    }
+    if (post.imageUrl) {
+      post.imageVersions = [
+        {
+          imageUrl: post.imageUrl,
+          unbrandedImageUrl: post.unbrandedImageUrl,
+          logoPlacement: post.logoPlacement || "bottom-right",
+          logoSize: post.logoSize || "medium",
+          createdAt: new Date().toISOString(),
+          note: "before-logo-update",
+        },
+        ...(post.imageVersions || []),
+      ].slice(0, 5)
+    }
+    post.imageUrl = rebranded.brandedImageUrl
+    post.logoPlacementResolved = rebranded.logoPlacementResolved
+    post.logoSize = rebranded.logoSize
+    post.logoComposited = true
+    return { recomposed: true, skipped: false as const }
   }
 
   if (!opts.postId) {
-    campaign.defaultLogoPlacement = opts.placement
+    if (opts.placement) campaign.defaultLogoPlacement = opts.placement
+    if (opts.size) campaign.defaultLogoSize = opts.size
     for (const p of campaign.posts) {
-      p.logoPlacement = opts.placement
+      if (opts.placement) p.logoPlacement = opts.placement
+      if (opts.size) p.logoSize = opts.size
     }
   } else {
     const post = campaign.posts.find((p) => p.id === opts.postId)
     if (!post) throw new Error("Post not found")
-    post.logoPlacement = opts.placement
-
-    if (opts.recompose !== false && post.unbrandedImageUrl && post.status === "ready") {
-      const rebranded = await rebrandCampaignGraphic({
-        unbrandedImageUrl: post.unbrandedImageUrl,
-        logoPlacement: opts.placement,
-        storageId: `${campaign.id}-${post.id}`,
-      })
-      if (!rebranded.ok) {
-        throw new Error(rebranded.detail)
-      }
-      if (post.imageUrl) {
-        post.imageVersions = [
-          {
-            imageUrl: post.imageUrl,
-            unbrandedImageUrl: post.unbrandedImageUrl,
-            logoPlacement: post.logoPlacement || "bottom-right",
-            createdAt: new Date().toISOString(),
-            note: "before-logo-move",
-          },
-          ...(post.imageVersions || []),
-        ].slice(0, 5)
-      }
-      post.imageUrl = rebranded.brandedImageUrl
-      post.logoComposited = true
-    }
+    await applyToPost(post)
   }
 
   await saveWeeklyCampaignBatch(batch)
   return batch
+}
+
+/**
+ * Batch-apply logo size/placement to all draft posts with an unbranded base.
+ * Skips published campaigns, posts without unbrandedImageUrl, and non-ready posts.
+ */
+export async function batchUpdateCampaignLogoSizes(opts: {
+  batchId: string
+  campaignId: string
+  size?: CampaignLogoSize
+  placement?: CampaignLogoPlacement
+}): Promise<{
+  batch: WeeklyCampaignBatch
+  updated: number
+  skipped: number
+  skippedReasons: string[]
+}> {
+  const batch = await getWeeklyCampaignBatch(opts.batchId)
+  if (!batch) throw new Error("Campaign batch not found")
+  const campaign = assertEditable(batch, opts.campaignId)
+  if (opts.size && !isLogoSize(opts.size)) {
+    throw new Error("size must be small|medium|large")
+  }
+  if (opts.placement && !isLogoPlacement(opts.placement)) {
+    throw new Error("placement must be auto|bottom-left|bottom-right")
+  }
+
+  const size = opts.size || "medium"
+  const placement = opts.placement || campaign.defaultLogoPlacement || "auto"
+  campaign.defaultLogoSize = size
+  if (opts.placement) campaign.defaultLogoPlacement = opts.placement
+
+  let updated = 0
+  let skipped = 0
+  const skippedReasons: string[] = []
+
+  for (const post of campaign.posts) {
+    post.logoSize = size
+    post.logoPlacement = placement
+    if (!post.unbrandedImageUrl) {
+      skipped += 1
+      skippedReasons.push(`${post.id}: no unbranded base (skip to avoid duplicate logos)`)
+      continue
+    }
+    if (post.status !== "ready") {
+      skipped += 1
+      skippedReasons.push(`${post.id}: status ${post.status}`)
+      continue
+    }
+    const rebranded = await rebrandCampaignGraphic({
+      unbrandedImageUrl: post.unbrandedImageUrl,
+      logoPlacement: placement,
+      logoSize: size,
+      storageId: `${campaign.id}-${post.id}-batch`,
+    })
+    if (!rebranded.ok) {
+      skipped += 1
+      skippedReasons.push(`${post.id}: ${rebranded.detail}`)
+      continue
+    }
+    if (post.imageUrl) {
+      post.imageVersions = [
+        {
+          imageUrl: post.imageUrl,
+          unbrandedImageUrl: post.unbrandedImageUrl,
+          logoPlacement: post.logoPlacement || "bottom-right",
+          logoSize: post.logoSize || "medium",
+          createdAt: new Date().toISOString(),
+          note: "before-batch-logo",
+        },
+        ...(post.imageVersions || []),
+      ].slice(0, 5)
+    }
+    post.imageUrl = rebranded.brandedImageUrl
+    post.logoPlacementResolved = rebranded.logoPlacementResolved
+    post.logoSize = rebranded.logoSize
+    post.logoComposited = true
+    updated += 1
+  }
+
+  await saveWeeklyCampaignBatch(batch)
+  return { batch, updated, skipped, skippedReasons }
 }
 
 export async function reorderCampaignPosts(opts: {
@@ -555,6 +680,11 @@ function applyStructuredOps(
       case "update_post_copy": {
         const post = campaign.posts.find((p) => p.id === op.postId)
         if (!post) throw new Error(`Post not found: ${op.postId}`)
+        const graphicTextChanged =
+          op.headline !== undefined ||
+          op.message !== undefined ||
+          op.visualConcept !== undefined ||
+          Boolean(op.importantVisualDetails)
         if (op.headline !== undefined) post.headline = op.headline.trim()
         if (op.message !== undefined) post.message = op.message.trim()
         if (op.caption !== undefined) post.caption = op.caption.trim()
@@ -562,7 +692,14 @@ function applyStructuredOps(
         if (op.importantVisualDetails) {
           post.importantVisualDetails = op.importantVisualDetails.map((d) => d.trim()).filter(Boolean)
         }
-        if (post.imageUrl) post.graphicStale = true
+        // Caption-only edits must NOT mark graphic stale / trigger regen.
+        if (graphicTextChanged && post.imageUrl) post.graphicStale = true
+        break
+      }
+      case "update_post_caption": {
+        const post = campaign.posts.find((p) => p.id === op.postId)
+        if (!post) throw new Error(`Post not found: ${op.postId}`)
+        post.caption = op.caption.trim()
         break
       }
       case "set_logo_placement": {
@@ -573,6 +710,17 @@ function applyStructuredOps(
         } else {
           campaign.defaultLogoPlacement = op.placement
           for (const p of campaign.posts) p.logoPlacement = op.placement
+        }
+        break
+      }
+      case "set_logo_size": {
+        if (op.postId) {
+          const post = campaign.posts.find((p) => p.id === op.postId)
+          if (!post) throw new Error(`Post not found: ${op.postId}`)
+          post.logoSize = op.size
+        } else {
+          campaign.defaultLogoSize = op.size
+          for (const p of campaign.posts) p.logoSize = op.size
         }
         break
       }
@@ -729,7 +877,9 @@ ${instruction}`
   // Basic shape filter
   const allowed = new Set([
     "update_post_copy",
+    "update_post_caption",
     "set_logo_placement",
+    "set_logo_size",
     "delete_post",
     "reorder_posts",
     "mark_graphic_stale",
@@ -744,4 +894,518 @@ ${instruction}`
   applyStructuredOps(batch, campaign.id, cleanOps)
   await saveWeeklyCampaignBatch(batch)
   return { batch, summary: parsed.data.summary, ops: cleanOps }
+}
+
+/**
+ * Manual / AI rewrite of message fields. Caption-only never marks graphic stale.
+ */
+export async function updateCampaignPostMessage(opts: {
+  batchId: string
+  campaignId: string
+  postId: string
+  headline?: string
+  message?: string
+  caption?: string
+  /** When true, use AI rewrite with instructions instead of raw fields. */
+  rewrite?: boolean
+  instructions?: string
+  /** Which fields to rewrite when using AI. */
+  fields?: Array<"headline" | "message" | "caption">
+}): Promise<WeeklyCampaignBatch> {
+  const batch = await getWeeklyCampaignBatch(opts.batchId)
+  if (!batch) throw new Error("Campaign batch not found")
+  const campaign = assertEditable(batch, opts.campaignId)
+  const post = campaign.posts.find((p) => p.id === opts.postId)
+  if (!post) throw new Error("Post not found")
+
+  if (!opts.rewrite) {
+    const graphicTextChanged =
+      opts.headline !== undefined || opts.message !== undefined
+    if (opts.headline !== undefined) post.headline = opts.headline.trim()
+    if (opts.message !== undefined) post.message = opts.message.trim()
+    if (opts.caption !== undefined) post.caption = opts.caption.trim()
+    if (graphicTextChanged && post.imageUrl) post.graphicStale = true
+    await saveWeeklyCampaignBatch(batch)
+    return batch
+  }
+
+  const apiKey = process.env.OPENAI_API_KEY?.trim()
+  if (!apiKey) throw new Error("OPENAI_API_KEY is not set")
+  const { default: OpenAI } = await import("openai")
+  const openai = new OpenAI({ apiKey })
+  const dateCtx = buildCampaignDateContext({
+    weekLabel: batch.weekLabel,
+    createdAt: batch.createdAt,
+  })
+  const fields = opts.fields?.length
+    ? opts.fields
+    : (["headline", "message", "caption"] as const)
+  const system = `You rewrite SaferU campaign post copy for police/fire community education.
+${CONCISE_RULES}
+Only return the requested fields. Preserve educational intent unless instructed otherwise.
+${dateCtx.promptBlock}
+Return JSON only.`
+  const user = `Campaign: ${campaign.title}
+Current headline: ${post.headline}
+Current message: ${post.message}
+Current caption: ${post.caption}
+Fields to rewrite: ${fields.join(", ")}
+Instructions: ${opts.instructions?.trim() || "Improve clarity and educational value"}
+Return JSON with only those fields.`
+
+  const completion = await openai.chat.completions.create({
+    model: researchModel(),
+    temperature: 0.35,
+    response_format: { type: "json_object" },
+    messages: [
+      { role: "system", content: system },
+      { role: "user", content: user },
+    ],
+  })
+  const raw = completion.choices[0]?.message?.content?.trim()
+  if (!raw) throw new Error("Rewrite returned empty response")
+  const parsed = JSON.parse(raw) as Record<string, string>
+  let graphicTextChanged = false
+  if (fields.includes("headline") && parsed.headline) {
+    post.headline = String(parsed.headline).trim()
+    graphicTextChanged = true
+  }
+  if (fields.includes("message") && parsed.message) {
+    post.message = String(parsed.message).trim()
+    graphicTextChanged = true
+  }
+  if (fields.includes("caption") && parsed.caption) {
+    post.caption = String(parsed.caption).trim()
+  }
+  if (graphicTextChanged && post.imageUrl) post.graphicStale = true
+  await saveWeeklyCampaignBatch(batch)
+  return batch
+}
+
+/**
+ * Propose additional posts (review step) without appending yet.
+ */
+export async function proposeCampaignPosts(opts: {
+  batchId: string
+  campaignId: string
+  count: number
+  intent:
+    | "suggest"
+    | "topics"
+    | "related"
+    | "different"
+    | "custom"
+  instructions?: string
+  topics?: string[]
+}): Promise<{ batch: WeeklyCampaignBatch; proposals: z.infer<typeof postDraftSchema>[] }> {
+  const batch = await getWeeklyCampaignBatch(opts.batchId)
+  if (!batch) throw new Error("Campaign batch not found")
+  const campaign = assertEditable(batch, opts.campaignId)
+  const room = Math.max(0, MAX_CAMPAIGN_POSTS - campaign.posts.length)
+  if (room === 0) {
+    throw new Error(
+      `This campaign already has the maximum of ${MAX_CAMPAIGN_POSTS} posts. Delete a post before adding more.`
+    )
+  }
+  const count = Math.min(Math.max(1, opts.count || 1), room, 5)
+  const existingTopics = campaign.posts.map((p) => `- ${p.headline}: ${p.topic}`).join("\n")
+  const intentHint =
+    opts.intent === "topics" && opts.topics?.length
+      ? `Create posts for these topics:\n${opts.topics.map((t) => `- ${t}`).join("\n")}`
+      : opts.intent === "related"
+        ? "Add more posts closely related to the existing campaign topics."
+        : opts.intent === "different"
+          ? "Explore different safety concerns not already covered."
+          : opts.intent === "custom"
+            ? `Follow these custom instructions: ${opts.instructions || ""}`
+            : `Suggest ${count} additional timely posts that fit this campaign.`
+
+  const notes = [
+    intentHint,
+    opts.instructions?.trim() && opts.intent !== "custom"
+      ? `Additional notes: ${opts.instructions.trim()}`
+      : "",
+    `Generate exactly ${count} posts.`,
+  ]
+    .filter(Boolean)
+    .join("\n")
+
+  // Reuse expand planner logic but store as proposals.
+  const apiKey = process.env.OPENAI_API_KEY?.trim()
+  if (!apiKey) throw new Error("OPENAI_API_KEY is not set")
+  const { default: OpenAI } = await import("openai")
+  const openai = new OpenAI({ apiKey })
+  const dateCtx = buildCampaignDateContext({
+    weekLabel: batch.weekLabel,
+    createdAt: batch.createdAt,
+  })
+  const system = `You are SaferU's weekly public-safety content strategist.
+Propose ADDITIONAL posts only — do not rewrite existing ones.
+${CONCISE_RULES}
+Vary visual concepts / layout styles across proposals.
+No third-party commercial logos/brand marks; SaferU logo is composited later.
+${dateCtx.promptBlock}
+Return JSON only.`
+  const user = `Campaign: ${campaign.title} (${campaign.theme})
+Summary: ${campaign.summary}
+Why this week: ${campaign.whyThisWeek}
+Creative brief: ${JSON.stringify(campaign.creativeBrief || {})}
+Existing posts:
+${existingTopics}
+
+Admin request:
+${notes}
+
+Return JSON: { "posts": [ exactly ${count} posts ] }
+Each: topic, headline, message, messageFormat, visualConcept, importantVisualDetails (array), caption.`
+
+  const completion = await openai.chat.completions.create({
+    model: researchModel(),
+    temperature: 0.45,
+    response_format: { type: "json_object" },
+    messages: [
+      { role: "system", content: system },
+      { role: "user", content: user },
+    ],
+  })
+  const raw = completion.choices[0]?.message?.content?.trim()
+  if (!raw) throw new Error("Propose posts returned empty response")
+  const parsed = expandSchema.safeParse(JSON.parse(raw))
+  if (!parsed.success) {
+    throw new Error(`Propose posts invalid JSON: ${parsed.error.message}`)
+  }
+  const proposals = parsed.data.posts.slice(0, count)
+  campaign.pendingPostProposals = proposals
+  await saveWeeklyCampaignBatch(batch)
+  return { batch, proposals }
+}
+
+/**
+ * Confirm pending proposals → append as planned posts (graphics generated separately).
+ */
+export async function confirmProposedCampaignPosts(opts: {
+  batchId: string
+  campaignId: string
+  /** Optional subset / edited proposals; defaults to stored pending. */
+  posts?: z.infer<typeof postDraftSchema>[]
+}): Promise<WeeklyCampaignBatch> {
+  const batch = await getWeeklyCampaignBatch(opts.batchId)
+  if (!batch) throw new Error("Campaign batch not found")
+  const campaign = assertEditable(batch, opts.campaignId)
+  const proposals = opts.posts?.length
+    ? opts.posts
+    : campaign.pendingPostProposals || []
+  if (!proposals.length) throw new Error("No proposed posts to confirm")
+
+  const room = Math.max(0, MAX_CAMPAIGN_POSTS - campaign.posts.length)
+  if (room === 0) {
+    throw new Error(
+      `This campaign already has the maximum of ${MAX_CAMPAIGN_POSTS} posts.`
+    )
+  }
+  const placement = campaign.defaultLogoPlacement || "auto"
+  const logoSize = campaign.defaultLogoSize || "medium"
+  const additions = proposals
+    .slice(0, room)
+    .map((p) => plannedPostFromDraft(p, placement, logoSize))
+  campaign.posts = [...campaign.posts, ...additions]
+  campaign.pendingPostProposals = null
+  campaign.status = "pending_graphics"
+  await saveWeeklyCampaignBatch(batch)
+  return batch
+}
+
+export async function clearProposedCampaignPosts(opts: {
+  batchId: string
+  campaignId: string
+}): Promise<WeeklyCampaignBatch> {
+  const batch = await getWeeklyCampaignBatch(opts.batchId)
+  if (!batch) throw new Error("Campaign batch not found")
+  const campaign = assertEditable(batch, opts.campaignId)
+  campaign.pendingPostProposals = null
+  await saveWeeklyCampaignBatch(batch)
+  return batch
+}
+
+/**
+ * Propose an entire-post replacement; original retained until accept.
+ */
+export async function proposeReplaceCampaignPost(opts: {
+  batchId: string
+  campaignId: string
+  postId: string
+  instructions?: string
+  mode?: "suggest" | "topic" | "seasonal" | "different"
+  topic?: string
+}): Promise<WeeklyCampaignBatch> {
+  const batch = await getWeeklyCampaignBatch(opts.batchId)
+  if (!batch) throw new Error("Campaign batch not found")
+  const campaign = assertEditable(batch, opts.campaignId)
+  const post = campaign.posts.find((p) => p.id === opts.postId)
+  if (!post) throw new Error("Post not found")
+
+  const apiKey = process.env.OPENAI_API_KEY?.trim()
+  if (!apiKey) throw new Error("OPENAI_API_KEY is not set")
+  const { default: OpenAI } = await import("openai")
+  const openai = new OpenAI({ apiKey })
+  const dateCtx = buildCampaignDateContext({
+    weekLabel: batch.weekLabel,
+    createdAt: batch.createdAt,
+  })
+  const modeHint =
+    opts.mode === "topic" && opts.topic
+      ? `Replace with this topic: ${opts.topic}`
+      : opts.mode === "seasonal"
+        ? "Create a more relevant seasonal post for this campaign window."
+        : opts.mode === "different"
+          ? "Create something completely different within campaign context."
+          : "Suggest a different safety topic that still fits the campaign."
+
+  const system = `You are SaferU's weekly public-safety content strategist.
+Propose ONE complete replacement post. Do not modify other posts.
+${CONCISE_RULES}
+Follow campaign creative brief (holiday/seasonal when relevant).
+No third-party commercial branding.
+${dateCtx.promptBlock}
+Return JSON only: { "post": { ...fields } }.`
+  const user = `Campaign: ${campaign.title} (${campaign.theme})
+Why this week: ${campaign.whyThisWeek}
+Creative brief: ${JSON.stringify(campaign.creativeBrief || {})}
+Current post to replace:
+- topic: ${post.topic}
+- headline: ${post.headline}
+- message: ${post.message}
+Mode: ${modeHint}
+Admin instructions: ${opts.instructions?.trim() || "(none)"}
+Return one replacement with: topic, headline, message, messageFormat, visualConcept, importantVisualDetails (array), caption.`
+
+  const completion = await openai.chat.completions.create({
+    model: researchModel(),
+    temperature: 0.45,
+    response_format: { type: "json_object" },
+    messages: [
+      { role: "system", content: system },
+      { role: "user", content: user },
+    ],
+  })
+  const raw = completion.choices[0]?.message?.content?.trim()
+  if (!raw) throw new Error("Replace propose returned empty")
+  const parsed = replaceSchema.safeParse(JSON.parse(raw))
+  if (!parsed.success) throw new Error(`Replace propose invalid: ${parsed.error.message}`)
+  const next = parsed.data.post
+  post.pendingReplacement = {
+    topic: next.topic.trim(),
+    headline: next.headline.trim(),
+    message: next.message.trim(),
+    messageFormat: next.messageFormat,
+    visualConcept: next.visualConcept.trim(),
+    importantVisualDetails: next.importantVisualDetails.map((d) => d.trim()).filter(Boolean),
+    caption: next.caption.trim(),
+    proposedAt: new Date().toISOString(),
+  }
+  await saveWeeklyCampaignBatch(batch)
+  return batch
+}
+
+export async function acceptReplaceCampaignPost(opts: {
+  batchId: string
+  campaignId: string
+  postId: string
+  accept: boolean
+}): Promise<WeeklyCampaignBatch> {
+  const batch = await getWeeklyCampaignBatch(opts.batchId)
+  if (!batch) throw new Error("Campaign batch not found")
+  const campaign = assertEditable(batch, opts.campaignId)
+  const post = campaign.posts.find((p) => p.id === opts.postId)
+  if (!post) throw new Error("Post not found")
+  if (!post.pendingReplacement) throw new Error("No pending replacement")
+
+  if (!opts.accept) {
+    post.pendingReplacement = null
+    await saveWeeklyCampaignBatch(batch)
+    return batch
+  }
+
+  const next = post.pendingReplacement
+  if (post.imageUrl) {
+    post.imageVersions = [
+      {
+        imageUrl: post.imageUrl,
+        unbrandedImageUrl: post.unbrandedImageUrl,
+        logoPlacement: post.logoPlacement || "bottom-right",
+        logoSize: post.logoSize || "medium",
+        createdAt: new Date().toISOString(),
+        note: "before-replace-accept",
+      },
+      ...(post.imageVersions || []),
+    ].slice(0, 5)
+  }
+  post.topic = next.topic
+  post.headline = next.headline
+  post.message = next.message
+  post.messageFormat = next.messageFormat
+  post.visualConcept = next.visualConcept
+  post.importantVisualDetails = next.importantVisualDetails
+  post.caption = next.caption
+  post.imageUrl = null
+  post.unbrandedImageUrl = null
+  post.logoComposited = false
+  post.graphicStale = false
+  post.status = "planned"
+  post.error = undefined
+  post.failureReason = undefined
+  post.pendingReplacement = null
+  post.pendingGraphicPreview = null
+  campaign.status = "pending_graphics"
+  await saveWeeklyCampaignBatch(batch)
+  return batch
+}
+
+/**
+ * Store an uploaded replacement graphic as a pending preview (accept separately).
+ * Expects a data URL; composites SaferU logo when possible.
+ */
+export async function uploadCampaignGraphicPreview(opts: {
+  batchId: string
+  campaignId: string
+  postId: string
+  imageDataUrl: string
+  /** If true, treat upload as already branded and skip composite. */
+  alreadyBranded?: boolean
+}): Promise<WeeklyCampaignBatch> {
+  const batch = await getWeeklyCampaignBatch(opts.batchId)
+  if (!batch) throw new Error("Campaign batch not found")
+  const campaign = assertEditable(batch, opts.campaignId)
+  const post = campaign.posts.find((p) => p.id === opts.postId)
+  if (!post) throw new Error("Post not found")
+
+  const { storeGraphicStudioImageFromDataUrl } = await import(
+    "@/lib/graphic-studio/store-image"
+  )
+  const { bufferToDataUrl, dataUrlToBuffer } = await import(
+    "@/lib/graphic-studio/logo-assets"
+  )
+  const { compositeAgencyLogo } = await import("@/lib/graphic-studio/logo-composite")
+  const { readFile } = await import("fs/promises")
+  const path = await import("path")
+
+  const unbranded = dataUrlToBuffer(opts.imageDataUrl)
+  if (!unbranded) throw new Error("Invalid image data")
+
+  const idBase = `${campaign.id}-${post.id}-upload-${Date.now().toString(36)}`
+  const unbrandedStored = await storeGraphicStudioImageFromDataUrl(
+    `${idBase}-base`,
+    bufferToDataUrl(unbranded)
+  )
+
+  let brandedUrl = unbrandedStored.url
+  if (!opts.alreadyBranded) {
+    const logoPath = path.resolve(
+      process.cwd(),
+      "public",
+      "images",
+      "saferu-logo.png"
+    )
+    const logo = await readFile(logoPath)
+    const placement = post.logoPlacement || campaign.defaultLogoPlacement || "auto"
+    const size = post.logoSize || campaign.defaultLogoSize || "medium"
+    const branded = await compositeAgencyLogo(unbranded, logo, {
+      placement: placement === "auto" ? "bottom-right" : placement,
+      size,
+      contrastTreatment: true,
+    })
+    const brandedStored = await storeGraphicStudioImageFromDataUrl(
+      `${idBase}-branded`,
+      bufferToDataUrl(branded)
+    )
+    brandedUrl = brandedStored.url
+  }
+
+  post.pendingGraphicPreview = {
+    imageUrl: brandedUrl,
+    unbrandedImageUrl: opts.alreadyBranded ? null : unbrandedStored.url,
+    note: "upload-replacement",
+    proposedAt: new Date().toISOString(),
+  }
+  await saveWeeklyCampaignBatch(batch)
+  return batch
+}
+
+export async function acceptCampaignGraphicPreview(opts: {
+  batchId: string
+  campaignId: string
+  postId: string
+  accept: boolean
+}): Promise<WeeklyCampaignBatch> {
+  const batch = await getWeeklyCampaignBatch(opts.batchId)
+  if (!batch) throw new Error("Campaign batch not found")
+  const campaign = assertEditable(batch, opts.campaignId)
+  const post = campaign.posts.find((p) => p.id === opts.postId)
+  if (!post) throw new Error("Post not found")
+  if (!post.pendingGraphicPreview) throw new Error("No pending graphic preview")
+
+  if (!opts.accept) {
+    post.pendingGraphicPreview = null
+    await saveWeeklyCampaignBatch(batch)
+    return batch
+  }
+
+  const preview = post.pendingGraphicPreview
+  if (post.imageUrl) {
+    post.imageVersions = [
+      {
+        imageUrl: post.imageUrl,
+        unbrandedImageUrl: post.unbrandedImageUrl,
+        logoPlacement: post.logoPlacement || "bottom-right",
+        logoSize: post.logoSize || "medium",
+        createdAt: new Date().toISOString(),
+        note: "before-graphic-accept",
+      },
+      ...(post.imageVersions || []),
+    ].slice(0, 5)
+  }
+  post.imageUrl = preview.imageUrl
+  if (preview.unbrandedImageUrl !== undefined) {
+    post.unbrandedImageUrl = preview.unbrandedImageUrl
+  }
+  post.logoComposited = true
+  post.graphicStale = false
+  post.status = "ready"
+  post.pendingGraphicPreview = null
+  post.error = undefined
+  post.failureReason = undefined
+  refreshCampaignStatus(batch, campaign.id)
+  await saveWeeklyCampaignBatch(batch)
+  return batch
+}
+
+/**
+ * Mark posts with likely stale year numerals for targeted regen.
+ * Convenience helper — does not auto-regen.
+ */
+export async function flagStaleYearPosts(opts: {
+  batchId: string
+  campaignId: string
+}): Promise<{ batch: WeeklyCampaignBatch; flagged: string[]; expectedYear: number }> {
+  const batch = await getWeeklyCampaignBatch(opts.batchId)
+  if (!batch) throw new Error("Campaign batch not found")
+  const campaign = assertEditable(batch, opts.campaignId)
+  const dateCtx = buildCampaignDateContext({
+    weekLabel: batch.weekLabel,
+    createdAt: batch.createdAt,
+  })
+  const expected = dateCtx.upcomingNewYearsYear
+  const staleYears = [expected - 2, expected - 1].filter((y) => y >= 2020)
+  const flagged: string[] = []
+  for (const post of campaign.posts) {
+    const hay = `${post.headline} ${post.message} ${post.visualConcept} ${post.caption} ${(post.importantVisualDetails || []).join(" ")}`
+    const hasStale = staleYears.some((y) => new RegExp(`\\b${y}\\b`).test(hay))
+    if (hasStale) {
+      post.revisionInstructions = `Correct holiday year: upcoming New Year must be ${expected} (not a prior year). Prefer omitting year numerals unless clearly useful.`
+      if (post.imageUrl) post.graphicStale = true
+      flagged.push(post.id)
+    }
+  }
+  await saveWeeklyCampaignBatch(batch)
+  return { batch, flagged, expectedYear: expected }
 }

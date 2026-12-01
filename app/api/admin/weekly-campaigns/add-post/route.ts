@@ -1,8 +1,13 @@
 import { NextResponse } from "next/server"
 import { unauthorizedIfNotAdmin } from "@/lib/require-admin-api"
-import { addCampaignPosts } from "@/lib/weekly-campaigns/edit"
+import {
+  addCampaignPosts,
+  clearProposedCampaignPosts,
+  confirmProposedCampaignPosts,
+  proposeCampaignPosts,
+} from "@/lib/weekly-campaigns/edit"
 
-export const maxDuration = 120
+export const maxDuration = 180
 
 export async function POST(request: Request) {
   const denied = await unauthorizedIfNotAdmin()
@@ -11,13 +16,52 @@ export async function POST(request: Request) {
     const body = await request.json()
     const batchId = String(body.batchId || "").trim()
     const campaignId = String(body.campaignId || "").trim()
+    const action = String(body.action || "add").trim()
+    if (!batchId || !campaignId) {
+      return NextResponse.json({ error: "batchId and campaignId required" }, { status: 400 })
+    }
+
+    if (action === "propose") {
+      const intent =
+        body.intent === "topics" ||
+        body.intent === "related" ||
+        body.intent === "different" ||
+        body.intent === "custom" ||
+        body.intent === "suggest"
+          ? body.intent
+          : "suggest"
+      const result = await proposeCampaignPosts({
+        batchId,
+        campaignId,
+        count: Number(body.count) || 1,
+        intent,
+        instructions: body.instructions ? String(body.instructions) : undefined,
+        topics: Array.isArray(body.topics)
+          ? body.topics.map((t: unknown) => String(t).trim()).filter(Boolean)
+          : undefined,
+      })
+      return NextResponse.json({ ok: true, ...result })
+    }
+
+    if (action === "confirm") {
+      const batch = await confirmProposedCampaignPosts({
+        batchId,
+        campaignId,
+        posts: Array.isArray(body.posts) ? body.posts : undefined,
+      })
+      return NextResponse.json({ ok: true, batch })
+    }
+
+    if (action === "clear-proposals") {
+      const batch = await clearProposedCampaignPosts({ batchId, campaignId })
+      return NextResponse.json({ ok: true, batch })
+    }
+
+    // Legacy direct-add (skip review)
     const mode =
       body.mode === "suggest" || body.mode === "topics" || body.mode === "custom"
         ? body.mode
         : "suggest"
-    if (!batchId || !campaignId) {
-      return NextResponse.json({ error: "batchId and campaignId required" }, { status: 400 })
-    }
     const batch = await addCampaignPosts({
       batchId,
       campaignId,

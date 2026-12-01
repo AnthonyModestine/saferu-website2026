@@ -10,11 +10,249 @@ import {
   LOGO_MAX_WIDTH,
 } from "@/lib/graphic-studio/constants"
 
-/** Corner placement for programmatic logo overlay. Default remains bottom-right (customer path). */
-export type LogoCompositePlacement = "bottom-right" | "bottom-left"
+/** Corner placement for programmatic logo overlay. */
+export type LogoCompositePlacement = "bottom-right" | "bottom-left" | "auto"
+
+/** Campaign logo scale — medium is the clearly-readable default (~14–18% width). */
+export type LogoCompositeSize = "small" | "medium" | "large"
 
 /** Mirror right margin for left-corner campaigns. */
 export const LOGO_MARGIN_LEFT = LOGO_MARGIN_RIGHT
+
+/**
+ * Target visible logo width as a fraction of graphic width.
+ * Sized against trimmed (non-transparent) bounds, not raw asset padding.
+ */
+export const LOGO_VISIBLE_WIDTH_FRACTIONS: Record<LogoCompositeSize, number> = {
+  small: 0.11,
+  medium: 0.16,
+  large: 0.2,
+}
+
+/** Soft edge padding after sizing (px at 2048 canvas). */
+const LOGO_EDGE_PAD = 56
+
+export type VisibleLogoBounds = {
+  left: number
+  top: number
+  width: number
+  height: number
+  sourceWidth: number
+  sourceHeight: number
+}
+
+export type LogoCompositeOptions = {
+  placement?: LogoCompositePlacement
+  size?: LogoCompositeSize
+  /**
+   * When false, skip contrast plate (legacy / customer-compatible path).
+   * Campaigns default to true when size/placement opts are used.
+   */
+  contrastTreatment?: boolean
+  /**
+   * Legacy fixed max box (customer / hybrid-poc). When true and size omitted,
+   * use LOGO_MAX_WIDTH/HEIGHT constants instead of fraction sizing.
+   */
+  useLegacyMaxBox?: boolean
+}
+
+export function resolveLogoTargetWidth(
+  graphicWidth: number,
+  size: LogoCompositeSize = "medium"
+): number {
+  return Math.round(graphicWidth * LOGO_VISIBLE_WIDTH_FRACTIONS[size])
+}
+
+/**
+ * Find opaque (alpha > threshold) bounding box of a logo PNG.
+ * Returns full frame if the image is fully opaque / has no alpha.
+ */
+export async function getVisibleLogoBounds(
+  logo: Buffer,
+  alphaThreshold = 16
+): Promise<VisibleLogoBounds> {
+  const sharp = await getSharp()
+  const { data, info } = await sharp(logo)
+    .ensureAlpha()
+    .raw()
+    .toBuffer({ resolveWithObject: true })
+
+  const width = info.width
+  const height = info.height
+  let minX = width
+  let minY = height
+  let maxX = -1
+  let maxY = -1
+
+  for (let y = 0; y < height; y++) {
+    for (let x = 0; x < width; x++) {
+      const alpha = data[(y * width + x) * 4 + 3]!
+      if (alpha > alphaThreshold) {
+        if (x < minX) minX = x
+        if (y < minY) minY = y
+        if (x > maxX) maxX = x
+        if (y > maxY) maxY = y
+      }
+    }
+  }
+
+  if (maxX < 0 || maxY < 0) {
+    return {
+      left: 0,
+      top: 0,
+      width,
+      height,
+      sourceWidth: width,
+      sourceHeight: height,
+    }
+  }
+
+  return {
+    left: minX,
+    top: minY,
+    width: maxX - minX + 1,
+    height: maxY - minY + 1,
+    sourceWidth: width,
+    sourceHeight: height,
+  }
+}
+
+async function trimLogoToVisibleBounds(logo: Buffer): Promise<{
+  buffer: Buffer
+  bounds: VisibleLogoBounds
+}> {
+  const bounds = await getVisibleLogoBounds(logo)
+  const sharp = await getSharp()
+  if (
+    bounds.left === 0 &&
+    bounds.top === 0 &&
+    bounds.width === bounds.sourceWidth &&
+    bounds.height === bounds.sourceHeight
+  ) {
+    return { buffer: logo, bounds }
+  }
+  const buffer = await sharp(logo)
+    .extract({
+      left: bounds.left,
+      top: bounds.top,
+      width: bounds.width,
+      height: bounds.height,
+    })
+    .png()
+    .toBuffer()
+  return { buffer, bounds }
+}
+
+async function sampleCornerLuminance(
+  artwork: Buffer,
+  corner: "bottom-left" | "bottom-right",
+  boxW: number,
+  boxH: number
+): Promise<{ meanLuma: number; variance: number }> {
+  const sharp = await getSharp()
+  const left =
+    corner === "bottom-left" ? LOGO_MARGIN_LEFT : GRAPHIC_WIDTH - LOGO_MARGIN_RIGHT - boxW
+  const top = GRAPHIC_HEIGHT - LOGO_MARGIN_BOTTOM - boxH
+  const clampedLeft = Math.max(0, Math.min(left, GRAPHIC_WIDTH - 1))
+  const clampedTop = Math.max(0, Math.min(top, GRAPHIC_HEIGHT - 1))
+  const w = Math.min(boxW, GRAPHIC_WIDTH - clampedLeft)
+  const h = Math.min(boxH, GRAPHIC_HEIGHT - clampedTop)
+
+  const { data, info } = await sharp(artwork)
+    .extract({ left: clampedLeft, top: clampedTop, width: w, height: h })
+    .removeAlpha()
+    .raw()
+    .toBuffer({ resolveWithObject: true })
+
+  let sum = 0
+  let sumSq = 0
+  const n = info.width * info.height
+  for (let i = 0; i < n; i++) {
+    const r = data[i * 3]!
+    const g = data[i * 3 + 1]!
+    const b = data[i * 3 + 2]!
+    const luma = 0.2126 * r + 0.7152 * g + 0.0722 * b
+    sum += luma
+    sumSq += luma * luma
+  }
+  const meanLuma = n > 0 ? sum / n : 128
+  const variance = n > 0 ? Math.max(0, sumSq / n - meanLuma * meanLuma) : 0
+  return { meanLuma, variance }
+}
+
+async function sampleLogoDominantLuma(logo: Buffer): Promise<number> {
+  const sharp = await getSharp()
+  const { data, info } = await sharp(logo)
+    .ensureAlpha()
+    .resize(48, 48, { fit: "inside" })
+    .raw()
+    .toBuffer({ resolveWithObject: true })
+  let sum = 0
+  let weight = 0
+  for (let i = 0; i < info.width * info.height; i++) {
+    const a = data[i * 4 + 3]!
+    if (a < 32) continue
+    const r = data[i * 4]!
+    const g = data[i * 4 + 1]!
+    const b = data[i * 4 + 2]!
+    sum += 0.2126 * r + 0.7152 * g + 0.0722 * b
+    weight += 1
+  }
+  return weight > 0 ? sum / weight : 40
+}
+
+/**
+ * Pick the corner with better logo visibility: prefer quieter, more contrasting
+ * backgrounds over busy/similar-luma regions.
+ */
+export async function chooseAutoLogoPlacement(
+  artwork: Buffer,
+  logoBoxW: number,
+  logoBoxH: number,
+  logoLuma: number
+): Promise<"bottom-left" | "bottom-right"> {
+  const left = await sampleCornerLuminance(artwork, "bottom-left", logoBoxW, logoBoxH)
+  const right = await sampleCornerLuminance(artwork, "bottom-right", logoBoxW, logoBoxH)
+
+  const score = (s: { meanLuma: number; variance: number }) => {
+    const contrast = Math.abs(s.meanLuma - logoLuma)
+    // Penalize busy backgrounds (high variance) and low contrast.
+    return contrast * 1.4 - Math.sqrt(s.variance) * 0.35
+  }
+
+  return score(left) >= score(right) ? "bottom-left" : "bottom-right"
+}
+
+function needsContrastPlate(
+  cornerLuma: number,
+  logoLuma: number,
+  variance: number
+): boolean {
+  const contrast = Math.abs(cornerLuma - logoLuma)
+  // Dark/similar or busy backgrounds need a subtle plate.
+  if (contrast < 55) return true
+  if (variance > 1800 && contrast < 90) return true
+  if (cornerLuma < 55 && logoLuma < 90) return true
+  return false
+}
+
+async function buildContrastPlate(
+  width: number,
+  height: number,
+  darkPlate: boolean
+): Promise<Buffer> {
+  const sharp = await getSharp()
+  const padX = Math.round(width * 0.12)
+  const padY = Math.round(height * 0.18)
+  const plateW = width + padX * 2
+  const plateH = height + padY * 2
+  const radius = Math.max(8, Math.round(Math.min(plateW, plateH) * 0.12))
+  const fill = darkPlate ? "rgba(8,16,32,0.42)" : "rgba(255,255,255,0.48)"
+  const svg = `<svg xmlns="http://www.w3.org/2000/svg" width="${plateW}" height="${plateH}">
+  <rect x="0" y="0" width="${plateW}" height="${plateH}" rx="${radius}" ry="${radius}" fill="${fill}"/>
+</svg>`
+  return sharp(Buffer.from(svg)).png().toBuffer()
+}
 
 export async function normalizeArtworkSize(artwork: Buffer): Promise<Buffer> {
   const sharp = await getSharp()
@@ -31,34 +269,86 @@ export async function normalizeArtworkSize(artwork: Buffer): Promise<Buffer> {
 export async function compositeAgencyLogo(
   artwork: Buffer,
   logo: Buffer,
-  opts?: { placement?: LogoCompositePlacement }
+  opts?: LogoCompositeOptions
 ): Promise<Buffer> {
   const sharp = await getSharp()
   const normalized = await normalizeArtworkSize(artwork)
 
-  const resizedLogo = await sharp(logo)
-    .resize({
-      width: LOGO_MAX_WIDTH,
-      height: LOGO_MAX_HEIGHT,
-      fit: "inside",
-      withoutEnlargement: true,
-    })
-    .png()
-    .toBuffer()
+  const useLegacy = opts?.useLegacyMaxBox === true || opts?.size === undefined
+  // Campaign path always passes size; legacy callers omit size → keep prior max-box.
+  const size: LogoCompositeSize = opts?.size ?? "medium"
+  const contrastEnabled = opts?.contrastTreatment ?? opts?.size !== undefined
 
-  const logoMeta = await sharp(resizedLogo).metadata()
-  const logoW = logoMeta.width ?? LOGO_MAX_WIDTH
-  const logoH = logoMeta.height ?? LOGO_MAX_HEIGHT
+  let resizedLogo: Buffer
+  let logoW: number
+  let logoH: number
 
-  const placement = opts?.placement ?? "bottom-right"
+  if (useLegacy && opts?.size === undefined) {
+    resizedLogo = await sharp(logo)
+      .resize({
+        width: LOGO_MAX_WIDTH,
+        height: LOGO_MAX_HEIGHT,
+        fit: "inside",
+        withoutEnlargement: true,
+      })
+      .png()
+      .toBuffer()
+    const logoMeta = await sharp(resizedLogo).metadata()
+    logoW = logoMeta.width ?? LOGO_MAX_WIDTH
+    logoH = logoMeta.height ?? LOGO_MAX_HEIGHT
+  } else {
+    const trimmed = await trimLogoToVisibleBounds(logo)
+    const targetW = resolveLogoTargetWidth(GRAPHIC_WIDTH, size)
+    resizedLogo = await sharp(trimmed.buffer)
+      .resize({
+        width: targetW,
+        height: Math.round(GRAPHIC_HEIGHT * 0.22),
+        fit: "inside",
+        withoutEnlargement: false,
+      })
+      .png()
+      .toBuffer()
+    const logoMeta = await sharp(resizedLogo).metadata()
+    logoW = logoMeta.width ?? targetW
+    logoH = logoMeta.height ?? Math.round(targetW / 2)
+  }
+
+  const logoLuma = await sampleLogoDominantLuma(resizedLogo)
+
+  let placement: "bottom-left" | "bottom-right"
+  const requested = opts?.placement ?? "bottom-right"
+  if (requested === "auto") {
+    placement = await chooseAutoLogoPlacement(normalized, logoW, logoH, logoLuma)
+  } else {
+    placement = requested
+  }
+
   const left =
     placement === "bottom-left"
-      ? LOGO_MARGIN_LEFT
-      : GRAPHIC_WIDTH - LOGO_MARGIN_RIGHT - logoW
-  const top = GRAPHIC_HEIGHT - LOGO_MARGIN_BOTTOM - logoH
+      ? Math.max(LOGO_EDGE_PAD, LOGO_MARGIN_LEFT)
+      : GRAPHIC_WIDTH - Math.max(LOGO_EDGE_PAD, LOGO_MARGIN_RIGHT) - logoW
+  const top = GRAPHIC_HEIGHT - Math.max(LOGO_EDGE_PAD, LOGO_MARGIN_BOTTOM) - logoH
 
-  return sharp(normalized)
-    .composite([{ input: resizedLogo, left, top }])
-    .png()
-    .toBuffer()
+  const composites: Array<{ input: Buffer; left: number; top: number }> = []
+
+  if (contrastEnabled) {
+    const cornerStats = await sampleCornerLuminance(normalized, placement, logoW, logoH)
+    if (needsContrastPlate(cornerStats.meanLuma, logoLuma, cornerStats.variance)) {
+      const darkPlate = cornerStats.meanLuma > 140
+      const plate = await buildContrastPlate(logoW, logoH, darkPlate)
+      const plateMeta = await sharp(plate).metadata()
+      const plateW = plateMeta.width ?? logoW
+      const plateH = plateMeta.height ?? logoH
+      const plateLeft = Math.max(0, left - Math.round((plateW - logoW) / 2))
+      const plateTop = Math.max(0, top - Math.round((plateH - logoH) / 2))
+      composites.push({ input: plate, left: plateLeft, top: plateTop })
+    }
+  }
+
+  composites.push({ input: resizedLogo, left, top })
+
+  return sharp(normalized).composite(composites).png().toBuffer()
 }
+
+/** Resolved placement after auto (never "auto"). */
+export type ResolvedLogoPlacement = "bottom-left" | "bottom-right"

@@ -1,6 +1,10 @@
 import { NextResponse } from "next/server"
 import { unauthorizedIfNotAdmin } from "@/lib/require-admin-api"
-import { replaceCampaignPost } from "@/lib/weekly-campaigns/edit"
+import {
+  acceptReplaceCampaignPost,
+  proposeReplaceCampaignPost,
+  replaceCampaignPost,
+} from "@/lib/weekly-campaigns/edit"
 
 export const maxDuration = 120
 
@@ -12,21 +16,50 @@ export async function POST(request: Request) {
     const batchId = String(body.batchId || "").trim()
     const campaignId = String(body.campaignId || "").trim()
     const postId = String(body.postId || "").trim()
-    const instructions =
-      body.instructions !== undefined ? String(body.instructions) : undefined
-    const keepTopic = Boolean(body.keepTopic)
+    const action = String(body.action || "propose").trim()
     if (!batchId || !campaignId || !postId) {
       return NextResponse.json(
         { error: "batchId, campaignId, and postId required" },
         { status: 400 }
       )
     }
-    const batch = await replaceCampaignPost({
+
+    if (action === "accept" || action === "reject") {
+      const batch = await acceptReplaceCampaignPost({
+        batchId,
+        campaignId,
+        postId,
+        accept: action === "accept",
+      })
+      return NextResponse.json({ ok: true, batch })
+    }
+
+    if (action === "immediate") {
+      // Legacy: apply replacement immediately (clears graphic).
+      const batch = await replaceCampaignPost({
+        batchId,
+        campaignId,
+        postId,
+        instructions: body.instructions ? String(body.instructions) : undefined,
+        keepTopic: Boolean(body.keepTopic),
+      })
+      return NextResponse.json({ ok: true, batch })
+    }
+
+    const mode =
+      body.mode === "topic" ||
+      body.mode === "seasonal" ||
+      body.mode === "different" ||
+      body.mode === "suggest"
+        ? body.mode
+        : "suggest"
+    const batch = await proposeReplaceCampaignPost({
       batchId,
       campaignId,
       postId,
-      instructions,
-      keepTopic,
+      instructions: body.instructions ? String(body.instructions) : undefined,
+      mode,
+      topic: body.topic ? String(body.topic) : undefined,
     })
     return NextResponse.json({ ok: true, batch })
   } catch (err) {

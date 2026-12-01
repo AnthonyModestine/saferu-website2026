@@ -69,9 +69,17 @@ function applyOps(batch: WeeklyCampaignBatch, ops: CampaignEditOp[]): WeeklyCamp
     if (op.op === "update_post_copy") {
       const p = campaign.posts.find((x) => x.id === op.postId)
       if (!p) throw new Error("Post not found")
+      const graphicTextChanged =
+        op.headline !== undefined || op.message !== undefined || op.visualConcept !== undefined
       if (op.headline) p.headline = op.headline
       if (op.message) p.message = op.message
-      if (p.imageUrl) p.graphicStale = true
+      if (op.caption) p.caption = op.caption
+      if (graphicTextChanged && p.imageUrl) p.graphicStale = true
+    }
+    if (op.op === "update_post_caption") {
+      const p = campaign.posts.find((x) => x.id === op.postId)
+      if (!p) throw new Error("Post not found")
+      p.caption = op.caption
     }
     if (op.op === "reorder_posts") {
       const map = new Map(campaign.posts.map((p) => [p.id, p]))
@@ -113,6 +121,27 @@ describe("campaign edit ops", () => {
     ])
     assert.equal(batch.campaigns[0]!.posts[0]!.headline, "New Short Title")
     assert.equal(batch.campaigns[0]!.posts[0]!.graphicStale, true)
+  })
+
+  it("caption-only update does not mark graphic stale", () => {
+    const batch = makeBatch([
+      post("a", {
+        imageUrl: "https://cdn.example/a.png",
+        status: "ready",
+        graphicStale: false,
+      }),
+    ])
+    applyOps(batch, [
+      {
+        op: "update_post_copy",
+        postId: "a",
+        caption: "Brand new caption only — keep the graphic",
+      },
+    ])
+    const p = batch.campaigns[0]!.posts[0]!
+    assert.equal(p.caption, "Brand new caption only — keep the graphic")
+    assert.equal(p.graphicStale, false)
+    assert.equal(p.imageUrl, "https://cdn.example/a.png")
   })
 
   it("reorders posts", () => {

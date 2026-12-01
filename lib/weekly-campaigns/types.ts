@@ -22,7 +22,10 @@ export type CampaignStatus =
   | "approved"
   | "rejected"
 
-export type CampaignLogoPlacement = "bottom-left" | "bottom-right"
+export type CampaignLogoPlacement = "bottom-left" | "bottom-right" | "auto"
+
+/** Programmatic SaferU logo scale. Medium (~16% visible width) is the default. */
+export type CampaignLogoSize = "small" | "medium" | "large"
 
 /**
  * Campaign-level creative direction passed into EVERY graphic generation path.
@@ -42,12 +45,18 @@ export type CampaignCreativeBrief = {
   include: string[]
   avoid: string[]
   brandingRequirements: string
+  /**
+   * Across-post style variety (photo, illustration, checklist, typography, etc.).
+   * Optional — planners should vary layouts while keeping campaign cohesion.
+   */
+  layoutVarietyNotes?: string
 }
 
 export type CampaignImageVersion = {
   imageUrl: string
   unbrandedImageUrl?: string | null
   logoPlacement: CampaignLogoPlacement
+  logoSize?: CampaignLogoSize
   createdAt: string
   note?: string
 }
@@ -74,6 +83,10 @@ export type WeeklyCampaignPost = {
   renderToken?: string
   /** Preferred SaferU logo corner after programmatic composite. */
   logoPlacement?: CampaignLogoPlacement
+  /** Preferred logo scale (visible-bounds fraction). Default medium. */
+  logoSize?: CampaignLogoSize
+  /** Resolved corner after auto placement (never "auto"). */
+  logoPlacementResolved?: "bottom-left" | "bottom-right"
   /** Base artwork before SaferU logo composite (when available). */
   unbrandedImageUrl?: string | null
   /** Bounded prior versions for recovery / compare. */
@@ -84,6 +97,28 @@ export type WeeklyCampaignPost = {
   graphicStale?: boolean
   /** Programmatic branding applied on the current imageUrl. */
   logoComposited?: boolean
+  /**
+   * Pending replacement proposal (entire post). Original stays until accept.
+   */
+  pendingReplacement?: {
+    topic: string
+    headline: string
+    message: string
+    messageFormat: "paragraph" | "callout" | "bullets"
+    visualConcept: string
+    importantVisualDetails: string[]
+    caption: string
+    proposedAt: string
+  } | null
+  /**
+   * Pending graphic preview URL (revise/upload/regen) awaiting accept.
+   */
+  pendingGraphicPreview?: {
+    imageUrl: string
+    unbrandedImageUrl?: string | null
+    note?: string
+    proposedAt: string
+  } | null
 }
 
 export type WeeklyCampaign = {
@@ -104,6 +139,20 @@ export type WeeklyCampaign = {
   deletedPostsDraft?: WeeklyCampaignPost[]
   /** Default logo corner for new / regenerating posts in this campaign. */
   defaultLogoPlacement?: CampaignLogoPlacement
+  /** Default logo size for new / regenerating posts in this campaign. */
+  defaultLogoSize?: CampaignLogoSize
+  /**
+   * Proposed posts from Add Posts (review step) — not yet appended.
+   */
+  pendingPostProposals?: Array<{
+    topic: string
+    headline: string
+    message: string
+    messageFormat: "paragraph" | "callout" | "bullets"
+    visualConcept: string
+    importantVisualDetails: string[]
+    caption: string
+  }> | null
 }
 
 export type WeeklyCampaignBatch = {
@@ -129,6 +178,7 @@ export type CampaignEditOp =
       importantVisualDetails?: string[]
     }
   | { op: "set_logo_placement"; postId?: string; placement: CampaignLogoPlacement }
+  | { op: "set_logo_size"; postId?: string; size: CampaignLogoSize }
   | { op: "delete_post"; postId: string }
   | { op: "reorder_posts"; postIds: string[] }
   | { op: "mark_graphic_stale"; postId: string }
@@ -136,4 +186,9 @@ export type CampaignEditOp =
   | {
       op: "update_creative_brief"
       patch: Partial<CampaignCreativeBrief>
+    }
+  | {
+      op: "update_post_caption"
+      postId: string
+      caption: string
     }

@@ -155,6 +155,7 @@ function mergeCreativeBrief(
         : base.avoid,
     brandingRequirements:
       partial.brandingRequirements?.trim() || base.brandingRequirements,
+    layoutVarietyNotes: base.layoutVarietyNotes,
   }
 }
 
@@ -201,6 +202,7 @@ Other rules:
 - Holiday year: use the upcoming holiday year implied by THIS week's publication window (see DATE CONTEXT). Do not use stale years (e.g. do not invent 2025 New Year's when the window is late 2026 → New Year's 2027). Prefer omitting year numerals on graphics unless the year clearly helps.
 - Every campaign MUST include a creativeBrief with holiday/seasonal context, visual identity, palette, setting, motifs, photo/illustration direction, typography, tone, include[], avoid[], brandingRequirements.
 - creativeBrief.avoid MUST include third-party commercial branding prohibitions.
+- Creative variety: across posts in a campaign, vary visualConcept layouts (realistic photography, illustration, checklist, bold typography, infographic, do/don't, split-image, minimalist) while keeping cohesive palette/motifs. Never sacrifice educational clarity.
 
 Return JSON only.`
 
@@ -259,7 +261,8 @@ For each post use EXACTLY these fields:
       caption: p.caption.trim(),
       imageUrl: null,
       status: "planned",
-      logoPlacement: "bottom-right",
+      logoPlacement: "auto",
+      logoSize: "medium",
       renderAttempts: 0,
     }))
     const theme = c.theme as CampaignTheme
@@ -279,7 +282,8 @@ For each post use EXACTLY these fields:
       ),
       posts,
       status: "pending_graphics",
-      defaultLogoPlacement: "bottom-right",
+      defaultLogoPlacement: "auto",
+      defaultLogoSize: "medium",
     }
   })
 
