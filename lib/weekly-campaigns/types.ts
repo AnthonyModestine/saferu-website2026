@@ -21,6 +21,16 @@ export type CampaignStatus =
   | "ready"
   | "approved"
   | "rejected"
+  /** Kept in library; never auto-publishes. Fully editable. */
+  | "saved"
+
+/** Optional intended publish window for Save for Later — never auto-publishes. */
+export type CampaignIntendedPublishPreset =
+  | "next_week"
+  | "two_weeks"
+  | "next_month"
+  | "custom"
+  | "none"
 
 export type CampaignLogoPlacement = "bottom-left" | "bottom-right" | "auto"
 
@@ -135,6 +145,12 @@ export type WeeklyCampaign = {
   status: CampaignStatus
   publishedArticleId?: string
   decidedAt?: string
+  /** When status is saved — never triggers auto-publish. */
+  savedAt?: string
+  /** Optional intended publish window (informational only). */
+  intendedPublishPreset?: CampaignIntendedPublishPreset
+  /** ISO date for custom intended window (date-only preferred). */
+  intendedPublishAt?: string | null
   /** Soft-deleted posts for undo (bounded). */
   deletedPostsDraft?: WeeklyCampaignPost[]
   /** Default logo corner for new / regenerating posts in this campaign. */
@@ -162,8 +178,20 @@ export type WeeklyCampaignBatch = {
   updatedAt: string
   status: "open" | "closed"
   campaigns: WeeklyCampaign[]
-  /** Campaign the admin selected for graphic generation (select-then-generate). */
+  /**
+   * Campaign last focused for editing / generation progress.
+   * Auto-generate-all no longer requires selecting one first.
+   */
   selectedCampaignId?: string | null
+  /**
+   * Soft lock so only one graphic render runs at a time for this batch
+   * (cost control — no duplicate concurrent gens).
+   */
+  generationLock?: {
+    campaignId: string
+    postId: string
+    startedAt: string
+  } | null
 }
 
 /** Structured ops for natural-language campaign editing. */

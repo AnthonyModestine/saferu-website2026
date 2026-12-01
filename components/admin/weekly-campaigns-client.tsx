@@ -1,7 +1,6 @@
 "use client"
 
 import { useCallback, useEffect, useRef, useState } from "react"
-import Image from "next/image"
 import Link from "next/link"
 import { Button } from "@/components/ui/button"
 import { Badge } from "@/components/ui/badge"
@@ -38,8 +37,11 @@ import {
   ImageIcon,
   MessageSquare,
   Wand2,
+  MoreHorizontal,
+  Maximize2,
 } from "lucide-react"
 import type {
+  CampaignIntendedPublishPreset,
   CampaignLogoPlacement,
   CampaignLogoSize,
   WeeklyCampaign,
@@ -47,6 +49,7 @@ import type {
   WeeklyCampaignPost,
 } from "@/lib/weekly-campaigns/types"
 import { MAX_CAMPAIGN_POSTS } from "@/lib/weekly-campaigns/types"
+import type { CampaignTimelinessReport } from "@/lib/weekly-campaigns/timeliness"
 
 const THEME_LABEL: Record<string, string> = {
   seasonal: "Seasonal",
@@ -98,11 +101,21 @@ const ADD_INTENT_OPTIONS = [
 
 type AddIntent = (typeof ADD_INTENT_OPTIONS)[number]["id"]
 
+type LibrarySection = "current" | "saved" | "published"
+
 export function WeeklyCampaignsClient() {
   const [batch, setBatch] = useState<WeeklyCampaignBatch | null>(null)
+  const [batches, setBatches] = useState<WeeklyCampaignBatch[]>([])
+  const [timeliness, setTimeliness] = useState<CampaignTimelinessReport[]>([])
   const [loading, setLoading] = useState(true)
   const [planning, setPlanning] = useState(false)
   const [renderingId, setRenderingId] = useState<string | null>(null)
+  const [autoGenerating, setAutoGenerating] = useState(false)
+  const [genProgress, setGenProgress] = useState<{
+    overallReady: number
+    overallTotal: number
+    perCampaign: Array<{ id: string; title: string; ready: number; total: number }>
+  } | null>(null)
   const [decidingId, setDecidingId] = useState<string | null>(null)
   const [expandingId, setExpandingId] = useState<string | null>(null)
   const [busyPostId, setBusyPostId] = useState<string | null>(null)
@@ -112,6 +125,12 @@ export function WeeklyCampaignsClient() {
   const [previewCampaignId, setPreviewCampaignId] = useState<string | null>(null)
   const [error, setError] = useState<string | null>(null)
   const [notice, setNotice] = useState<string | null>(null)
+  const [librarySection, setLibrarySection] = useState<LibrarySection>("current")
+  const [saveDialogCampaign, setSaveDialogCampaign] = useState<WeeklyCampaign | null>(null)
+  const [saveDialogBatchId, setSaveDialogBatchId] = useState<string | null>(null)
+  const [savePreset, setSavePreset] = useState<CampaignIntendedPublishPreset>("none")
+  const [saveCustomDate, setSaveCustomDate] = useState("")
+  const autoResumeRef = useRef(false)
 
   // Add Posts dialog
   const [addPostsCampaign, setAddPostsCampaign] = useState<WeeklyCampaign | null>(null)
@@ -150,6 +169,42 @@ export function WeeklyCampaignsClient() {
     campaign: WeeklyCampaign
     post: WeeklyCampaignPost
   } | null>(null)
+  const [lightbox, setLightbox] = useState<{
+    src: string
+    headline: string
+    editable: boolean
+    campaignId: string
+    postId: string
+  } | null>(null)
+  const [moreOpenId, setMoreOpenId] = useState<string | null>(null)
+  const [duplicatingDraftId, setDuplicatingDraftId] = useState<string | null>(null)
+
+  const progressFromBatch = useCallback((b: WeeklyCampaignBatch) => {
+    const active = b.campaigns.filter(
+      (c) => c.status !== "approved" && c.status !== "rejected"
+    )
+    const perCampaign = active.map((c) => ({
+      id: c.id,
+      title: c.title,
+      ready: c.posts.filter((p) => p.status === "ready" && p.imageUrl).length,
+      total: c.posts.length,
+    }))
+    return {
+      overallReady: perCampaign.reduce((s, c) => s + c.ready, 0),
+      overallTotal: perCampaign.reduce((s, c) => s + c.total, 0),
+      perCampaign,
+    }
+  }, [])
+
+  const pendingInBatch = useCallback((b: WeeklyCampaignBatch) => {
+    return b.campaigns.reduce((sum, c) => {
+      if (c.status === "approved" || c.status === "rejected") return sum
+      return (
+        sum +
+        c.posts.filter((p) => p.status === "planned" || p.status === "failed").length
+      )
+    }, 0)
+  }, [])
 
   const load = useCallback(async () => {
     setError(null)
@@ -157,17 +212,96 @@ export function WeeklyCampaignsClient() {
       const res = await fetch("/api/admin/weekly-campaigns", { credentials: "same-origin" })
       const data = await res.json().catch(() => ({}))
       if (!res.ok) throw new Error(data.error || "Could not load campaigns")
-      setBatch((data.latest as WeeklyCampaignBatch | null) || null)
+      const latest = (data.latest as WeeklyCampaignBatch | null) || null
+      setBatch(latest)
+      setBatches(Array.isArray(data.batches) ? (data.batches as WeeklyCampaignBatch[]) : [])
+      setTimeliness(
+        Array.isArray(data.timeliness) ? (data.timeliness as CampaignTimelinessReport[]) : []
+      )
+      return latest
     } catch (err) {
       setError(err instanceof Error ? err.message : "Could not load campaigns")
+      return null
     } finally {
       setLoading(false)
     }
   }, [])
 
+  const generateAllGraphics = useCallback(
+    async (startBatch: WeeklyCampaignBatch) => {
+      setAutoGenerating(true)
+      setRenderingId("__all__")
+      setError(null)
+      let current = startBatch
+      setGenProgress(progressFromBatch(current))
+      setNotice(
+        "Generating every campaign graphic + caption. Keep this browser tab open — progress is saved and can resume if you return."
+      )
+      try {
+        let guard = 0
+        while (pendingInBatch(current) > 0 && guard < 200) {
+          guard += 1
+          const res = await fetch("/api/admin/weekly-campaigns/render", {
+            method: "POST",
+            credentials: "same-origin",
+            headers: { "Content-Type": "application/json" },
+            body: JSON.stringify({ batchId: current.id, scope: "all" }),
+          })
+          const data = await res.json().catch(() => ({}))
+          if (!res.ok) {
+            // Isolated failure — reload and continue siblings when possible.
+            setError(data.error || "A graphic failed; retrying remaining…")
+            const refreshed = await load()
+            if (!refreshed) break
+            current = refreshed
+            setGenProgress(progressFromBatch(current))
+            if (pendingInBatch(current) === 0) break
+            continue
+          }
+          current = data.batch as WeeklyCampaignBatch
+          setBatch(current)
+          setGenProgress(progressFromBatch(current))
+          if (data.busy) {
+            await new Promise((r) => setTimeout(r, 2500))
+            continue
+          }
+          if (!data.rendered) break
+        }
+        const failed = current.campaigns.reduce(
+          (s, c) => s + c.posts.filter((p) => p.status === "failed").length,
+          0
+        )
+        setNotice(
+          failed
+            ? `Batch graphics finished with ${failed} failed post(s). Retry Failed on those posts — siblings were preserved.`
+            : `All campaign graphics ready (${progressFromBatch(current).overallReady}/${progressFromBatch(current).overallTotal}).`
+        )
+      } catch (err) {
+        setError(err instanceof Error ? err.message : "Graphic generation failed")
+        await load()
+      } finally {
+        setAutoGenerating(false)
+        setRenderingId(null)
+      }
+    },
+    [load, pendingInBatch, progressFromBatch]
+  )
+
   useEffect(() => {
     void load()
   }, [load])
+
+  // Resume unfinished generation when returning to the page.
+  useEffect(() => {
+    if (loading || autoResumeRef.current || autoGenerating || !batch) return
+    if (pendingInBatch(batch) > 0 && batch.status === "open") {
+      autoResumeRef.current = true
+      setNotice(
+        "Unfinished graphics found — resuming automatic generation. Keep this tab open; progress is saved."
+      )
+      void generateAllGraphics(batch)
+    }
+  }, [loading, batch, autoGenerating, pendingInBatch, generateAllGraphics])
 
   const planWeek = async () => {
     setPlanning(true)
@@ -180,10 +314,15 @@ export function WeeklyCampaignsClient() {
       })
       const data = await res.json().catch(() => ({}))
       if (!res.ok) throw new Error(data.error || "Could not plan campaigns")
-      setBatch(data.batch as WeeklyCampaignBatch)
+      const next = data.batch as WeeklyCampaignBatch
+      setBatch(next)
+      setBatches((prev) => [next, ...prev.filter((b) => b.id !== next.id)])
+      setLibrarySection("current")
       setNotice(
-        "Campaign options ready (copy + creative brief only). Select one campaign, then generate its graphics."
+        "Campaign options planned — automatically generating every graphic + caption for all campaigns. Keep this tab open."
       )
+      autoResumeRef.current = true
+      void generateAllGraphics(next)
     } catch (err) {
       setError(err instanceof Error ? err.message : "Could not plan campaigns")
     } finally {
@@ -469,10 +608,12 @@ export function WeeklyCampaignsClient() {
 
   const buildGraphics = async (
     campaign: WeeklyCampaign,
-    only?: "missing" | "failed" | "stale"
+    only?: "missing" | "failed" | "stale",
+    batchOverride?: WeeklyCampaignBatch
   ) => {
-    if (!batch) return
-    await selectCampaign(campaign)
+    const start = batchOverride || batch
+    if (!start) return
+    setBatch(start)
     setRenderingId(campaign.id)
     setError(null)
     const filter = (p: WeeklyCampaignPost) => {
@@ -481,29 +622,24 @@ export function WeeklyCampaignsClient() {
       if (only === "missing") return p.status === "planned" || p.status === "failed"
       return p.status === "planned" || p.status === "failed" || Boolean(p.graphicStale)
     }
-    // Mark stale as planned for regen via retry loop
     let remaining = campaign.posts.filter(filter).length
     if (remaining === 0) {
       setNotice(`Nothing to generate for “${campaign.title}”.`)
       setRenderingId(null)
       return
     }
-    setNotice(`Generating SaferU graphics for “${campaign.title}”…`)
+    setNotice(
+      `Generating SaferU graphics for “${campaign.title}”… Keep this tab open — progress is saved.`
+    )
     try {
-      // For stale ready posts, retry individually
-      let current = batch
+      let current = start
       const live = current.campaigns.find((c) => c.id === campaign.id)
       if (live) {
         for (const post of live.posts) {
           if (post.graphicStale && post.status === "ready") {
             await retryPost(live, post, post.revisionInstructions || undefined)
-            current = (await (async () => {
-              const r = await fetch("/api/admin/weekly-campaigns", {
-                credentials: "same-origin",
-              })
-              const d = await r.json()
-              return (d.latest as WeeklyCampaignBatch) || current
-            })())
+            const refreshed = await load()
+            if (refreshed) current = refreshed
           }
         }
       }
@@ -521,7 +657,12 @@ export function WeeklyCampaignsClient() {
         if (!res.ok) throw new Error(data.error || "Graphic render failed")
         current = data.batch as WeeklyCampaignBatch
         setBatch(current)
+        setGenProgress(progressFromBatch(current))
         remaining = Number(data.remaining ?? 0)
+        if (data.busy) {
+          await new Promise((r) => setTimeout(r, 2000))
+          continue
+        }
         if (!data.rendered) break
       }
       setNotice(`Graphics ready for “${campaign.title}”.`)
@@ -533,8 +674,17 @@ export function WeeklyCampaignsClient() {
     }
   }
 
-  const decide = async (campaign: WeeklyCampaign, decision: "approve" | "reject") => {
-    if (!batch) return
+  const decide = async (
+    campaign: WeeklyCampaign,
+    decision: "approve" | "reject" | "save",
+    extras?: {
+      intendedPublishPreset?: CampaignIntendedPublishPreset
+      intendedPublishAt?: string | null
+      batchId?: string
+    }
+  ) => {
+    const batchId = extras?.batchId || batch?.id
+    if (!batchId) return
     setDecidingId(campaign.id)
     setError(null)
     setNotice(null)
@@ -544,24 +694,73 @@ export function WeeklyCampaignsClient() {
         credentials: "same-origin",
         headers: { "Content-Type": "application/json" },
         body: JSON.stringify({
-          batchId: batch.id,
+          batchId,
           campaignId: campaign.id,
           decision,
+          intendedPublishPreset: extras?.intendedPublishPreset,
+          intendedPublishAt: extras?.intendedPublishAt,
         }),
       })
       const data = await res.json().catch(() => ({}))
       if (!res.ok) throw new Error(data.error || "Could not save decision")
-      setBatch(data.batch)
+      const next = data.batch as WeeklyCampaignBatch
+      setBatch(next)
+      setBatches((prev) => prev.map((b) => (b.id === next.id ? next : b)))
       if (decision === "approve" && data.articlePath) {
-        setNotice(`Published to What's New.`)
+        setNotice(
+          "Published to What's New. Sibling campaigns were NOT rejected — Save for Later or edit them anytime."
+        )
+      } else if (decision === "save") {
+        setNotice(
+          "Saved for later — will not auto-publish. Find it under Saved Campaigns."
+        )
+        setLibrarySection("saved")
+        setSaveDialogCampaign(null)
       } else {
-        setNotice("Campaign rejected.")
+        setNotice("Campaign discarded. You can recover it as a draft from Published/Discarded history.")
       }
     } catch (err) {
       setError(err instanceof Error ? err.message : "Could not save decision")
     } finally {
       setDecidingId(null)
     }
+  }
+
+  const recoverCampaign = async (campaign: WeeklyCampaign, batchId: string) => {
+    setDecidingId(campaign.id)
+    setError(null)
+    try {
+      const res = await fetch("/api/admin/weekly-campaigns/decide", {
+        method: "POST",
+        credentials: "same-origin",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({
+          action: "recover",
+          batchId,
+          campaignId: campaign.id,
+        }),
+      })
+      const data = await res.json().catch(() => ({}))
+      if (!res.ok) throw new Error(data.error || "Could not recover campaign")
+      const next = data.batch as WeeklyCampaignBatch
+      setBatch(next)
+      setBatches((prev) => prev.map((b) => (b.id === next.id ? next : b)))
+      setLibrarySection("current")
+      setNotice("Recovered as editable draft. Publishing one still won’t discard the others.")
+    } catch (err) {
+      setError(err instanceof Error ? err.message : "Could not recover campaign")
+    } finally {
+      setDecidingId(null)
+    }
+  }
+
+  const confirmSaveForLater = async () => {
+    if (!saveDialogCampaign || !saveDialogBatchId) return
+    await decide(saveDialogCampaign, "save", {
+      batchId: saveDialogBatchId,
+      intendedPublishPreset: savePreset,
+      intendedPublishAt: savePreset === "custom" ? saveCustomDate || null : null,
+    })
   }
 
   const saveMessageEdit = async (campaign: WeeklyCampaign, postId: string) => {
@@ -926,6 +1125,35 @@ export function WeeklyCampaignsClient() {
     }
   }
 
+  const duplicateAsEditableDraft = async (campaign: WeeklyCampaign) => {
+    if (!batch) return
+    setDuplicatingDraftId(campaign.id)
+    setError(null)
+    try {
+      const res = await fetch("/api/admin/weekly-campaigns/edit", {
+        method: "POST",
+        credentials: "same-origin",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({
+          action: "duplicate-as-draft",
+          batchId: batch.id,
+          campaignId: campaign.id,
+        }),
+      })
+      const data = await res.json().catch(() => ({}))
+      if (!res.ok) throw new Error(data.error || "Could not create editable draft")
+      setBatch(data.batch as WeeklyCampaignBatch)
+      setPreviewCampaignId(null)
+      setNotice(
+        "Editable draft created in a new open batch. Published article is unchanged — edit freely, then Approve and Publish when ready."
+      )
+    } catch (err) {
+      setError(err instanceof Error ? err.message : "Could not create editable draft")
+    } finally {
+      setDuplicatingDraftId(null)
+    }
+  }
+
   if (loading) {
     return (
       <div className="flex items-center gap-2 text-sm text-muted-foreground">
@@ -952,26 +1180,29 @@ export function WeeklyCampaignsClient() {
         <div>
           <h1 className="text-3xl font-bold text-gray-900">Weekly Safety Campaigns</h1>
           <p className="mt-1 text-sm text-muted-foreground">
-            Internal editor: plan options, edit every post, brand with SaferU logo, then publish
-            to What&apos;s New.
+            Plan 2–3 options, auto-generate every graphic, edit freely, then Approve and Publish,
+            Save for Later, or Discard — siblings stay available.
           </p>
         </div>
         <div className="flex gap-2">
           <Button
             variant="outline"
             onClick={() => void load()}
-            disabled={planning || Boolean(renderingId)}
+            disabled={planning || autoGenerating || Boolean(renderingId)}
           >
             <RefreshCw className="mr-2 h-4 w-4" />
             Refresh
           </Button>
-          <Button onClick={() => void planWeek()} disabled={planning || Boolean(renderingId)}>
+          <Button
+            onClick={() => void planWeek()}
+            disabled={planning || autoGenerating || Boolean(renderingId)}
+          >
             {planning ? (
               <Loader2 className="mr-2 h-4 w-4 animate-spin" />
             ) : (
               <Sparkles className="mr-2 h-4 w-4" />
             )}
-            Plan this week&apos;s options
+            Generate Weekly Campaigns
           </Button>
         </div>
       </div>
@@ -987,25 +1218,108 @@ export function WeeklyCampaignsClient() {
         </div>
       )}
 
-      {!batch ? (
+      {(autoGenerating || genProgress) && genProgress && (
+        <Card className="border-sky-200 bg-sky-50/70">
+          <CardHeader className="pb-2">
+            <CardTitle className="text-base">
+              Graphic generation {autoGenerating ? "in progress" : "status"}
+            </CardTitle>
+            <CardDescription>
+              Overall {genProgress.overallReady}/{genProgress.overallTotal}
+              {autoGenerating
+                ? " — keep this browser tab open. Progress is saved; return later to resume."
+                : "."}
+            </CardDescription>
+          </CardHeader>
+          <CardContent className="space-y-1 text-sm">
+            {genProgress.perCampaign.map((c) => (
+              <div key={c.id} className="flex justify-between gap-3">
+                <span className="truncate text-slate-700">{c.title}</span>
+                <span className="shrink-0 font-medium tabular-nums">
+                  {c.ready}/{c.total}
+                </span>
+              </div>
+            ))}
+          </CardContent>
+        </Card>
+      )}
+
+      {timeliness.some((t) => t.issues.length > 0) && (
+        <div className="rounded-lg border border-amber-200 bg-amber-50 px-4 py-3 text-sm text-amber-950">
+          <p className="font-semibold">Timeliness check</p>
+          <ul className="mt-1 list-disc space-y-1 pl-5">
+            {timeliness.flatMap((t) =>
+              t.issues.map((issue, i) => (
+                <li key={`${t.campaignId}-${issue.code}-${i}`}>{issue.message}</li>
+              ))
+            )}
+          </ul>
+          <p className="mt-2 text-xs text-amber-800">
+            Nothing was auto-regenerated or deleted. Use Edit / Generate Missing when you want an
+            update.
+          </p>
+        </div>
+      )}
+
+      <div className="flex flex-wrap gap-2">
+        {(
+          [
+            ["current", "Current Campaigns"],
+            ["saved", "Saved Campaigns"],
+            ["published", "Published Campaigns"],
+          ] as const
+        ).map(([id, label]) => (
+          <Button
+            key={id}
+            size="sm"
+            variant={librarySection === id ? "default" : "outline"}
+            onClick={() => setLibrarySection(id)}
+          >
+            {label}
+          </Button>
+        ))}
+      </div>
+
+      {!batch && librarySection === "current" ? (
         <Card>
           <CardHeader>
             <CardTitle>No campaigns yet</CardTitle>
             <CardDescription>
-              Click “Plan this week&apos;s options” to draft 2–3 campaign choices.
+              Click “Generate Weekly Campaigns” to plan 2–3 options and automatically generate
+              every graphic.
             </CardDescription>
           </CardHeader>
         </Card>
       ) : (
         <div className="space-y-4">
-          <div className="flex flex-wrap items-center gap-2 text-sm text-muted-foreground">
-            <span className="font-semibold text-gray-900">{batch.weekLabel}</span>
-            <Badge variant="secondary">{batch.status}</Badge>
-            <span>Created {new Date(batch.createdAt).toLocaleString()}</span>
-          </div>
+          {librarySection === "current" && batch && (
+            <div className="flex flex-wrap items-center gap-2 text-sm text-muted-foreground">
+              <span className="font-semibold text-gray-900">{batch.weekLabel}</span>
+              <Badge variant="secondary">{batch.status}</Badge>
+              <span>Created {new Date(batch.createdAt).toLocaleString()}</span>
+              {autoGenerating && (
+                <Badge className="bg-sky-600">Generating all graphics…</Badge>
+              )}
+            </div>
+          )}
 
           <div className="grid gap-5">
-            {batch.campaigns.map((campaign) => {
+            {(librarySection === "current"
+              ? (batch?.campaigns || [])
+                  .filter((c) => c.status !== "saved" && c.status !== "approved")
+                  .map((c) => ({ campaign: c, sourceBatch: batch! }))
+              : librarySection === "saved"
+                ? batches.flatMap((b) =>
+                    b.campaigns
+                      .filter((c) => c.status === "saved")
+                      .map((c) => ({ campaign: c, sourceBatch: b }))
+                  )
+                : batches.flatMap((b) =>
+                    b.campaigns
+                      .filter((c) => c.status === "approved" || c.status === "rejected")
+                      .map((c) => ({ campaign: c, sourceBatch: b }))
+                  )
+            ).map(({ campaign, sourceBatch }) => {
               const readyCount = campaign.posts.filter((p) => p.status === "ready").length
               const pendingCount = campaign.posts.filter(
                 (p) => p.status === "planned" || p.status === "failed"
@@ -1013,25 +1327,53 @@ export function WeeklyCampaignsClient() {
               const failedCount = campaign.posts.filter((p) => p.status === "failed").length
               const total = campaign.posts.length
               const remaining = Math.max(0, MAX_CAMPAIGN_POSTS - total)
-              const canApprove = campaign.status === "ready"
-              const selected = batch.selectedCampaignId === campaign.id
+              const canApprove =
+                (campaign.status === "ready" || campaign.status === "saved") &&
+                readyCount === total &&
+                total > 0
+              const selected = sourceBatch.selectedCampaignId === campaign.id
               const decided =
                 campaign.status === "approved" || campaign.status === "rejected"
               const editable = !decided
-              const busy =
+              const campaignBusy =
                 renderingId === campaign.id ||
+                renderingId === "__all__" ||
                 decidingId === campaign.id ||
                 expandingId === campaign.id ||
                 nlBusyId === campaign.id ||
                 logoBusyId === campaign.id ||
-                busyPostId !== null
+                duplicatingDraftId === campaign.id
+              const busy = campaignBusy || busyPostId !== null || autoGenerating
               const inPreview = previewCampaignId === campaign.id
               const brief = campaign.creativeBrief
+              const needsAttention = campaign.posts.filter(
+                (p) =>
+                  p.status === "failed" ||
+                  p.graphicStale ||
+                  !p.imageUrl ||
+                  !p.message?.trim() ||
+                  !p.caption?.trim()
+              ).length
+              const modeLabel = decided
+                ? campaign.status === "approved"
+                  ? "Published (locked)"
+                  : "Discarded (locked)"
+                : campaign.status === "saved"
+                  ? "Saved for Later (editable)"
+                  : inPreview
+                    ? "Preview Article (read-only)"
+                    : campaign.status === "ready"
+                      ? "Edit Campaign — Ready (not locked)"
+                      : "Edit Campaign"
+              // Ensure edits target the campaign's real batch (saved library rows).
+              const ensureActiveBatch = () => {
+                if (!batch || batch.id !== sourceBatch.id) setBatch(sourceBatch)
+              }
 
               return (
                 <Card
-                  key={campaign.id}
-                  className={`overflow-hidden ${selected ? "ring-2 ring-emerald-500" : ""}`}
+                  key={`${sourceBatch.id}-${campaign.id}`}
+                  className={selected ? "ring-2 ring-emerald-500" : ""}
                 >
                   <CardHeader className="space-y-3 border-b bg-slate-50/80">
                     <div className="flex flex-wrap items-start justify-between gap-3">
@@ -1045,7 +1387,28 @@ export function WeeklyCampaignsClient() {
                             {total}/{MAX_CAMPAIGN_POSTS} posts
                             {remaining > 0 ? ` · ${remaining} left` : " · full"}
                           </Badge>
+                          {needsAttention > 0 && editable && (
+                            <Badge className="bg-amber-500">
+                              {needsAttention} need attention
+                            </Badge>
+                          )}
                         </div>
+                        <p
+                          className={`text-xs font-semibold ${
+                            decided
+                              ? "text-slate-700"
+                              : inPreview
+                                ? "text-sky-800"
+                                : "text-emerald-800"
+                          }`}
+                        >
+                          Mode: {modeLabel}
+                          {inPreview
+                            ? " — does not publish or lock. Use Return to Editor to edit."
+                            : decided
+                              ? " — public article is locked. Duplicate as Editable Draft to keep working."
+                              : " — Ready ≠ locked. Only Approve and Publish locks the public article."}
+                        </p>
                         <CardDescription className="max-w-3xl text-sm leading-relaxed">
                           {campaign.summary}
                         </CardDescription>
@@ -1061,6 +1424,61 @@ export function WeeklyCampaignsClient() {
                         )}
                       </div>
                     </div>
+
+                    {decided && (
+                      <div className="rounded-lg border border-slate-300 bg-slate-100 px-3 py-2.5 text-sm text-slate-800">
+                        <p className="font-semibold">
+                          {campaign.status === "approved"
+                            ? "Published — editing is locked on this campaign."
+                            : "Rejected — editing is locked on this campaign."}
+                        </p>
+                        <p className="mt-1 text-xs text-slate-600">
+                          Preview Article is read-only and does not unlock edits. Create an
+                          editable draft to revise graphics/messages without changing the live
+                          article.
+                        </p>
+                        <div className="mt-2 flex flex-wrap gap-2">
+                          {campaign.status === "rejected" && (
+                            <Button
+                              size="sm"
+                              disabled={busy}
+                              onClick={() => {
+                                ensureActiveBatch()
+                                void recoverCampaign(campaign, sourceBatch.id)
+                              }}
+                            >
+                              Recover as Draft
+                            </Button>
+                          )}
+                          <Button
+                            size="sm"
+                            disabled={busy}
+                            onClick={() => {
+                              ensureActiveBatch()
+                              void duplicateAsEditableDraft(campaign)
+                            }}
+                          >
+                            {duplicatingDraftId === campaign.id ? (
+                              <Loader2 className="mr-1.5 h-4 w-4 animate-spin" />
+                            ) : (
+                              <Copy className="mr-1.5 h-4 w-4" />
+                            )}
+                            Duplicate as Editable Draft
+                          </Button>
+                          {campaign.publishedArticleId && (
+                            <Button asChild size="sm" variant="secondary">
+                              <Link
+                                href={`/whats-new/${campaign.publishedArticleId}`}
+                                target="_blank"
+                              >
+                                View published article{" "}
+                                <ExternalLink className="ml-1.5 h-3.5 w-3.5" />
+                              </Link>
+                            </Button>
+                          )}
+                        </div>
+                      </div>
+                    )}
 
                     {/* Campaign chrome */}
                     <div className="flex flex-wrap gap-2 border-t border-slate-200 pt-3">
@@ -1078,7 +1496,9 @@ export function WeeklyCampaignsClient() {
                             size="sm"
                             variant="outline"
                             disabled={busy || pendingCount === 0}
-                            onClick={() => void buildGraphics(campaign, "missing")}
+                            onClick={() =>
+                              void buildGraphics(campaign, "missing", sourceBatch)
+                            }
                           >
                             {renderingId === campaign.id ? (
                               <Loader2 className="mr-1.5 h-4 w-4 animate-spin" />
@@ -1091,7 +1511,9 @@ export function WeeklyCampaignsClient() {
                             size="sm"
                             variant="outline"
                             disabled={busy || failedCount === 0}
-                            onClick={() => void buildGraphics(campaign, "failed")}
+                            onClick={() =>
+                              void buildGraphics(campaign, "failed", sourceBatch)
+                            }
                           >
                             <RotateCcw className="mr-1.5 h-4 w-4" />
                             Retry Failed
@@ -1130,33 +1552,53 @@ export function WeeklyCampaignsClient() {
                           )}
                           <Button
                             size="sm"
-                            variant={selected ? "secondary" : "outline"}
-                            disabled={busy}
-                            onClick={() => void selectCampaign(campaign)}
-                          >
-                            {selected ? "Selected" : "Select"}
-                          </Button>
-                          <Button
-                            size="sm"
                             disabled={!canApprove || busy}
                             className="bg-emerald-600 hover:bg-emerald-700"
-                            onClick={() => void decide(campaign, "approve")}
+                            onClick={() => {
+                              ensureActiveBatch()
+                              void decide(campaign, "approve", {
+                                batchId: sourceBatch.id,
+                              })
+                            }}
                           >
                             {decidingId === campaign.id ? (
                               <Loader2 className="mr-1.5 h-4 w-4 animate-spin" />
                             ) : (
                               <Check className="mr-1.5 h-4 w-4" />
                             )}
-                            Approve / Publish
+                            Approve and Publish
+                          </Button>
+                          <Button
+                            size="sm"
+                            variant="secondary"
+                            disabled={busy}
+                            onClick={() => {
+                              ensureActiveBatch()
+                              setSavePreset(campaign.intendedPublishPreset || "none")
+                              setSaveCustomDate(
+                                campaign.intendedPublishAt
+                                  ? campaign.intendedPublishAt.slice(0, 10)
+                                  : ""
+                              )
+                              setSaveDialogBatchId(sourceBatch.id)
+                              setSaveDialogCampaign(campaign)
+                            }}
+                          >
+                            Save for Later
                           </Button>
                           <Button
                             size="sm"
                             variant="destructive"
                             disabled={busy}
-                            onClick={() => void decide(campaign, "reject")}
+                            onClick={() => {
+                              ensureActiveBatch()
+                              void decide(campaign, "reject", {
+                                batchId: sourceBatch.id,
+                              })
+                            }}
                           >
                             <X className="mr-1.5 h-4 w-4" />
-                            Reject
+                            Discard
                           </Button>
                         </>
                       )}
@@ -1173,7 +1615,7 @@ export function WeeklyCampaignsClient() {
                         {inPreview ? (
                           <>
                             <Pencil className="mr-1.5 h-4 w-4" />
-                            Edit Campaign
+                            Return to Editor
                           </>
                         ) : (
                           <>
@@ -1182,7 +1624,7 @@ export function WeeklyCampaignsClient() {
                           </>
                         )}
                       </Button>
-                      {campaign.publishedArticleId && (
+                      {campaign.publishedArticleId && !decided && (
                         <Button asChild size="sm" variant="secondary">
                           <Link
                             href={`/whats-new/${campaign.publishedArticleId}`}
@@ -1200,7 +1642,7 @@ export function WeeklyCampaignsClient() {
                       <div className="rounded-lg border border-sky-200 bg-sky-50/60 p-4">
                         <div className="mb-3 flex flex-wrap items-center justify-between gap-2">
                           <p className="text-xs font-semibold uppercase tracking-wide text-sky-800">
-                            Article preview (read-only) — not the editor
+                            Article preview (read-only) — does not publish or lock
                           </p>
                           <Button
                             size="sm"
@@ -1208,38 +1650,38 @@ export function WeeklyCampaignsClient() {
                             onClick={() => setPreviewCampaignId(null)}
                           >
                             <Pencil className="mr-1.5 h-4 w-4" />
-                            Back to Edit Campaign
+                            Return to Editor
                           </Button>
                         </div>
                         <h2 className="text-lg font-bold text-slate-900">{campaign.title}</h2>
                         <p className="mt-1 text-sm text-slate-600">
                           {campaign.summary} {campaign.whyThisWeek}
                         </p>
-                        <div className="mt-4 grid gap-3 sm:grid-cols-2">
+                        <div className="mt-4 grid grid-cols-1 gap-4 sm:grid-cols-2 xl:grid-cols-3">
                           {campaign.posts.map((post) => (
                             <div
                               key={`preview-${post.id}`}
-                              className="overflow-hidden rounded-lg border border-slate-200 bg-white"
+                              className="rounded-lg border border-slate-200 bg-white"
                             >
-                              <div className="relative aspect-video bg-slate-100">
+                              <div className="flex items-center justify-center bg-slate-50 p-2">
                                 {post.imageUrl ? (
-                                  <Image
+                                  // eslint-disable-next-line @next/next/no-img-element
+                                  <img
                                     src={post.imageUrl}
                                     alt={post.headline}
-                                    fill
-                                    className="object-cover"
-                                    unoptimized
+                                    className="h-auto w-full object-contain"
                                   />
                                 ) : (
-                                  <div className="flex h-full items-center justify-center text-[11px] text-muted-foreground">
+                                  <div className="flex min-h-[120px] items-center justify-center text-[11px] text-muted-foreground">
                                     No graphic yet
                                   </div>
                                 )}
                               </div>
                               <div className="space-y-1 p-2.5">
                                 <p className="text-sm font-semibold">{post.headline}</p>
-                                <p className="text-[11px] text-slate-600">
-                                  {post.caption || post.message}
+                                <p className="text-[11px] text-slate-600">{post.message}</p>
+                                <p className="text-[11px] text-slate-500">
+                                  Caption: {post.caption || "—"}
                                 </p>
                               </div>
                             </div>
@@ -1339,475 +1781,502 @@ export function WeeklyCampaignsClient() {
                         )}
 
                         {/* Post editors — visible for READY posts too */}
-                        <div className="grid gap-5">
+                        <div className="grid grid-cols-1 gap-4 md:grid-cols-2 xl:grid-cols-3">
                           {campaign.posts.map((post, postIndex) => {
                             const postBusy = busyPostId === post.id
+                            const moreOpen = moreOpenId === post.id
+                            const openLightbox = () => {
+                              if (!post.imageUrl) return
+                              setLightbox({
+                                src: post.imageUrl,
+                                headline: post.headline,
+                                editable,
+                                campaignId: campaign.id,
+                                postId: post.id,
+                              })
+                            }
                             return (
                               <div
                                 key={post.id}
-                                className="overflow-hidden rounded-xl border border-slate-200 bg-white shadow-sm"
+                                className="flex flex-col rounded-xl border border-slate-200 bg-white shadow-sm"
                               >
-                                <div className="grid gap-0 lg:grid-cols-[minmax(0,1.1fr)_minmax(0,1fr)]">
-                                  <div className="relative aspect-video bg-slate-100 lg:aspect-auto lg:min-h-[280px]">
-                                    {post.imageUrl ? (
-                                      <Image
-                                        src={post.imageUrl}
-                                        alt={post.headline}
-                                        fill
-                                        className="object-cover"
-                                        unoptimized
-                                      />
-                                    ) : (
-                                      <div className="flex h-full min-h-[200px] items-center justify-center text-xs text-muted-foreground">
-                                        {post.status === "rendering"
-                                          ? "Rendering…"
-                                          : post.status === "failed"
-                                            ? "Failed — use Retry"
-                                            : "Waiting for graphic"}
-                                      </div>
+                                {/* Graphic — full image, all four edges visible */}
+                                <div className="flex items-center justify-center bg-slate-50 p-2">
+                                  {post.imageUrl ? (
+                                    <div className="flex w-full flex-col items-center gap-1.5">
+                                      <button
+                                        type="button"
+                                        onClick={openLightbox}
+                                        className="block w-full cursor-zoom-in"
+                                        aria-label={`Open full preview: ${post.headline}`}
+                                      >
+                                        {/* eslint-disable-next-line @next/next/no-img-element */}
+                                        <img
+                                          src={post.imageUrl}
+                                          alt={post.headline}
+                                          className="h-auto w-full max-h-none object-contain"
+                                        />
+                                      </button>
+                                      <Button
+                                        type="button"
+                                        size="sm"
+                                        variant="ghost"
+                                        className="h-7 text-[11px]"
+                                        onClick={openLightbox}
+                                      >
+                                        <Maximize2 className="mr-1 h-3 w-3" />
+                                        Full preview
+                                      </Button>
+                                    </div>
+                                  ) : (
+                                    <div className="py-16 text-xs text-muted-foreground">
+                                      {post.status === "rendering"
+                                        ? "Rendering…"
+                                        : post.status === "failed"
+                                          ? "Failed — use Retry"
+                                          : "Waiting for graphic"}
+                                    </div>
+                                  )}
+                                </div>
+
+                                <div className="flex flex-1 flex-col space-y-3 p-4">
+                                  <div className="flex flex-wrap gap-1">
+                                    <Badge variant="outline">{post.status}</Badge>
+                                    {post.graphicStale && (
+                                      <Badge className="bg-amber-500">Needs graphic update</Badge>
+                                    )}
+                                    {post.logoComposited && (
+                                      <Badge variant="secondary">
+                                        Logo{" "}
+                                        {post.logoPlacementResolved ||
+                                          post.logoPlacement ||
+                                          "—"}{" "}
+                                        · {post.logoSize || "medium"}
+                                      </Badge>
                                     )}
                                   </div>
 
-                                  <div className="space-y-3 p-4">
-                                    <div className="flex flex-wrap items-start justify-between gap-2">
-                                      <div>
-                                        <p className="text-base font-semibold text-slate-900">
-                                          {postIndex + 1}. {post.headline}
-                                        </p>
-                                        <p className="text-xs text-muted-foreground">
-                                          {post.topic}
-                                        </p>
-                                      </div>
-                                      <div className="flex flex-wrap gap-1">
-                                        <Badge variant="outline">{post.status}</Badge>
-                                        {post.graphicStale && (
-                                          <Badge className="bg-amber-500">Needs graphic update</Badge>
-                                        )}
-                                        {post.logoComposited && (
-                                          <Badge variant="secondary">
-                                            Logo{" "}
-                                            {post.logoPlacementResolved ||
-                                              post.logoPlacement ||
-                                              "—"}{" "}
-                                            · {post.logoSize || "medium"}
-                                          </Badge>
-                                        )}
-                                      </div>
-                                    </div>
-
-                                    <p className="text-sm text-slate-700">{post.message}</p>
-                                    <p className="border-t pt-2 text-xs text-slate-500">
-                                      <span className="font-semibold text-slate-700">
-                                        Caption:
-                                      </span>{" "}
-                                      {post.caption}
+                                  <div>
+                                    <p className="text-base font-semibold text-slate-900">
+                                      {postIndex + 1}. {post.headline}
                                     </p>
-                                    {(post.failureReason || post.error) && (
-                                      <p className="text-xs text-red-600">
-                                        {post.failureReason || post.error}
+                                    <p className="text-xs text-muted-foreground">{post.topic}</p>
+                                  </div>
+
+                                  <p className="text-sm text-slate-700">{post.message}</p>
+                                  <p className="border-t pt-2 text-xs text-slate-500">
+                                    <span className="font-semibold text-slate-700">Caption:</span>{" "}
+                                    {post.caption}
+                                  </p>
+                                  {(post.failureReason || post.error) && (
+                                    <p className="text-xs text-red-600">
+                                      {post.failureReason || post.error}
+                                    </p>
+                                  )}
+
+                                  {post.pendingGraphicPreview && (
+                                    <div className="rounded border border-sky-200 bg-sky-50 p-2">
+                                      <p className="mb-2 text-xs font-semibold text-sky-900">
+                                        Graphic preview — accept or reject
                                       </p>
-                                    )}
-
-                                    {post.pendingGraphicPreview && (
-                                      <div className="rounded border border-sky-200 bg-sky-50 p-2">
-                                        <p className="mb-2 text-xs font-semibold text-sky-900">
-                                          Graphic preview — accept or reject
-                                        </p>
-                                        <div className="grid grid-cols-2 gap-2">
-                                          <div>
-                                            <p className="mb-1 text-[10px] uppercase text-slate-500">
-                                              Current
-                                            </p>
-                                            <div className="relative aspect-video overflow-hidden rounded bg-slate-100">
-                                              {post.imageUrl && (
-                                                <Image
-                                                  src={post.imageUrl}
-                                                  alt="Current"
-                                                  fill
-                                                  className="object-cover"
-                                                  unoptimized
-                                                />
-                                              )}
-                                            </div>
-                                          </div>
-                                          <div>
-                                            <p className="mb-1 text-[10px] uppercase text-slate-500">
-                                              Proposed
-                                            </p>
-                                            <div className="relative aspect-video overflow-hidden rounded bg-slate-100">
-                                              <Image
-                                                src={post.pendingGraphicPreview.imageUrl}
-                                                alt="Proposed"
-                                                fill
-                                                className="object-cover"
-                                                unoptimized
-                                              />
-                                            </div>
-                                          </div>
-                                        </div>
-                                        <div className="mt-2 flex gap-2">
-                                          <Button
-                                            size="sm"
-                                            disabled={busy}
-                                            onClick={() =>
-                                              void acceptGraphicPreview(campaign, post, true)
-                                            }
-                                          >
-                                            Accept
-                                          </Button>
-                                          <Button
-                                            size="sm"
-                                            variant="outline"
-                                            disabled={busy}
-                                            onClick={() =>
-                                              void acceptGraphicPreview(campaign, post, false)
-                                            }
-                                          >
-                                            Reject
-                                          </Button>
-                                        </div>
-                                      </div>
-                                    )}
-
-                                    {post.pendingReplacement && (
-                                      <div className="rounded border border-amber-200 bg-amber-50 p-2 text-xs">
-                                        <p className="font-semibold text-amber-900">
-                                          Proposed replacement (original kept until accept)
-                                        </p>
-                                        <p className="mt-1 font-medium">
-                                          {post.pendingReplacement.headline}
-                                        </p>
-                                        <p className="text-slate-600">
-                                          {post.pendingReplacement.topic}
-                                        </p>
-                                        <p className="mt-1">{post.pendingReplacement.message}</p>
-                                        <div className="mt-2 flex gap-2">
-                                          <Button
-                                            size="sm"
-                                            disabled={busy}
-                                            onClick={() =>
-                                              void acceptReplace(campaign, post, true)
-                                            }
-                                          >
-                                            Accept replacement
-                                          </Button>
-                                          <Button
-                                            size="sm"
-                                            variant="outline"
-                                            disabled={busy}
-                                            onClick={() =>
-                                              void acceptReplace(campaign, post, false)
-                                            }
-                                          >
-                                            Keep original
-                                          </Button>
-                                        </div>
-                                      </div>
-                                    )}
-
-                                    {editable && (
-                                      <div className="space-y-3 border-t pt-3">
-                                        {/* A. Graphic only */}
+                                      <div className="grid grid-cols-1 gap-2 sm:grid-cols-2">
                                         <div>
-                                          <p className="mb-1.5 text-[11px] font-semibold uppercase tracking-wide text-slate-500">
-                                            Graphic only
+                                          <p className="mb-1 text-[10px] uppercase text-slate-500">
+                                            Current
                                           </p>
-                                          <div className="flex flex-wrap gap-1.5">
-                                            <Button
-                                              size="sm"
-                                              variant="outline"
-                                              className="h-8 text-xs"
-                                              disabled={busy}
-                                              onClick={() => void retryPost(campaign, post)}
-                                            >
-                                              {postBusy ? (
-                                                <Loader2 className="mr-1 h-3 w-3 animate-spin" />
-                                              ) : (
-                                                <RotateCcw className="mr-1 h-3 w-3" />
-                                              )}
-                                              Regenerate
-                                            </Button>
-                                            <Button
-                                              size="sm"
-                                              variant="outline"
-                                              className="h-8 text-xs"
-                                              disabled={busy}
-                                              onClick={() => {
-                                                setReviseOpenId(post.id)
-                                                setReviseInstructions("")
-                                              }}
-                                            >
-                                              <Wand2 className="mr-1 h-3 w-3" />
-                                              Revise
-                                            </Button>
-                                            <Button
-                                              size="sm"
-                                              variant="outline"
-                                              className="h-8 text-xs"
-                                              disabled={busy}
-                                              onClick={() => {
-                                                setUploadPostTarget({ campaign, post })
-                                                fileInputRef.current?.click()
-                                              }}
-                                            >
-                                              Upload Replacement
-                                            </Button>
+                                          <div className="flex items-center justify-center rounded bg-slate-100 p-1">
                                             {post.imageUrl && (
-                                              <Button asChild size="sm" variant="ghost" className="h-8 text-xs">
-                                                <a href={post.imageUrl} download target="_blank" rel="noreferrer">
-                                                  <Download className="mr-1 h-3 w-3" />
-                                                  Download
-                                                </a>
-                                              </Button>
+                                              // eslint-disable-next-line @next/next/no-img-element
+                                              <img
+                                                src={post.imageUrl}
+                                                alt="Current"
+                                                className="h-auto w-full max-h-none object-contain"
+                                              />
                                             )}
                                           </div>
-                                          <div className="mt-2 flex flex-wrap items-center gap-2">
-                                            <span className="text-[11px] text-slate-500">
-                                              Logo placement:
-                                            </span>
-                                            {(["auto", "bottom-left", "bottom-right"] as const).map(
-                                              (p) => (
+                                        </div>
+                                        <div>
+                                          <p className="mb-1 text-[10px] uppercase text-slate-500">
+                                            Proposed
+                                          </p>
+                                          <div className="flex items-center justify-center rounded bg-slate-100 p-1">
+                                            {/* eslint-disable-next-line @next/next/no-img-element */}
+                                            <img
+                                              src={post.pendingGraphicPreview.imageUrl}
+                                              alt="Proposed"
+                                              className="h-auto w-full max-h-none object-contain"
+                                            />
+                                          </div>
+                                        </div>
+                                      </div>
+                                      <div className="mt-2 flex gap-2">
+                                        <Button
+                                          size="sm"
+                                          disabled={busy}
+                                          onClick={() =>
+                                            void acceptGraphicPreview(campaign, post, true)
+                                          }
+                                        >
+                                          Accept
+                                        </Button>
+                                        <Button
+                                          size="sm"
+                                          variant="outline"
+                                          disabled={busy}
+                                          onClick={() =>
+                                            void acceptGraphicPreview(campaign, post, false)
+                                          }
+                                        >
+                                          Reject
+                                        </Button>
+                                      </div>
+                                    </div>
+                                  )}
+
+                                  {post.pendingReplacement && (
+                                    <div className="rounded border border-amber-200 bg-amber-50 p-2 text-xs">
+                                      <p className="font-semibold text-amber-900">
+                                        Proposed replacement (original kept until accept)
+                                      </p>
+                                      <p className="mt-1 font-medium">
+                                        {post.pendingReplacement.headline}
+                                      </p>
+                                      <p className="text-slate-600">
+                                        {post.pendingReplacement.topic}
+                                      </p>
+                                      <p className="mt-1">{post.pendingReplacement.message}</p>
+                                      <div className="mt-2 flex gap-2">
+                                        <Button
+                                          size="sm"
+                                          disabled={busy}
+                                          onClick={() => void acceptReplace(campaign, post, true)}
+                                        >
+                                          Accept replacement
+                                        </Button>
+                                        <Button
+                                          size="sm"
+                                          variant="outline"
+                                          disabled={busy}
+                                          onClick={() => void acceptReplace(campaign, post, false)}
+                                        >
+                                          Keep original
+                                        </Button>
+                                      </div>
+                                    </div>
+                                  )}
+
+                                  {editable && (
+                                    <div className="mt-auto space-y-3 border-t pt-3">
+                                      {/* PRIMARY controls — always visible */}
+                                      <div className="grid grid-cols-2 gap-2">
+                                        <Button
+                                          size="sm"
+                                          className="h-9 text-xs"
+                                          disabled={busy}
+                                          onClick={() => {
+                                            setReviseOpenId(post.id)
+                                            setReviseInstructions("")
+                                          }}
+                                        >
+                                          <Wand2 className="mr-1 h-3.5 w-3.5" />
+                                          Revise Graphic
+                                        </Button>
+                                        <Button
+                                          size="sm"
+                                          className="h-9 text-xs"
+                                          disabled={busy}
+                                          onClick={() => {
+                                            setMessageEditId(post.id)
+                                            setMessageDraft({
+                                              headline: post.headline,
+                                              message: post.message,
+                                              caption: post.caption,
+                                            })
+                                          }}
+                                        >
+                                          <MessageSquare className="mr-1 h-3.5 w-3.5" />
+                                          Edit Message
+                                        </Button>
+                                        <Button
+                                          size="sm"
+                                          className="h-9 text-xs"
+                                          disabled={busy}
+                                          onClick={() => {
+                                            setReplaceOpenId(post.id)
+                                            setReplaceMode("suggest")
+                                            setReplaceTopic("")
+                                            setReplaceInstructions("")
+                                          }}
+                                        >
+                                          <Replace className="mr-1 h-3.5 w-3.5" />
+                                          Replace Entire Post
+                                        </Button>
+                                        <Button
+                                          size="sm"
+                                          variant="destructive"
+                                          className="h-9 text-xs"
+                                          disabled={busy || campaign.posts.length <= 1}
+                                          onClick={() => void deletePost(campaign, post.id)}
+                                        >
+                                          <Trash2 className="mr-1 h-3.5 w-3.5" />
+                                          Delete Post
+                                        </Button>
+                                      </div>
+
+                                      {messageEditId === post.id && (
+                                        <div className="space-y-2 rounded border bg-slate-50 p-2">
+                                          <div>
+                                            <Label className="text-[11px]">
+                                              Headline (on graphic)
+                                            </Label>
+                                            <Input
+                                              value={messageDraft.headline}
+                                              onChange={(e) =>
+                                                setMessageDraft((d) => ({
+                                                  ...d,
+                                                  headline: e.target.value,
+                                                }))
+                                              }
+                                              className="h-8 text-sm"
+                                            />
+                                          </div>
+                                          <div>
+                                            <Label className="text-[11px]">
+                                              Educational text (on graphic)
+                                            </Label>
+                                            <Textarea
+                                              value={messageDraft.message}
+                                              onChange={(e) =>
+                                                setMessageDraft((d) => ({
+                                                  ...d,
+                                                  message: e.target.value,
+                                                }))
+                                              }
+                                              rows={2}
+                                              className="text-sm"
+                                            />
+                                          </div>
+                                          <div>
+                                            <Label className="text-[11px]">
+                                              Social caption (no regen if only this changes)
+                                            </Label>
+                                            <Textarea
+                                              value={messageDraft.caption}
+                                              onChange={(e) =>
+                                                setMessageDraft((d) => ({
+                                                  ...d,
+                                                  caption: e.target.value,
+                                                }))
+                                              }
+                                              rows={2}
+                                              className="text-sm"
+                                            />
+                                          </div>
+                                          <div className="flex gap-2">
+                                            <Button
+                                              size="sm"
+                                              disabled={busy}
+                                              onClick={() =>
+                                                void saveMessageEdit(campaign, post.id)
+                                              }
+                                            >
+                                              Save
+                                            </Button>
+                                            <Button
+                                              size="sm"
+                                              variant="ghost"
+                                              onClick={() => setMessageEditId(null)}
+                                            >
+                                              Cancel
+                                            </Button>
+                                          </div>
+                                        </div>
+                                      )}
+
+                                      {/* SECONDARY controls — under More */}
+                                      <div>
+                                        <Button
+                                          type="button"
+                                          size="sm"
+                                          variant="outline"
+                                          className="h-8 w-full text-xs"
+                                          aria-expanded={moreOpen}
+                                          onClick={() => setMoreOpenId(moreOpen ? null : post.id)}
+                                        >
+                                          <MoreHorizontal className="mr-1 h-3.5 w-3.5" />
+                                          More
+                                        </Button>
+                                        {moreOpen && (
+                                          <div className="mt-2 space-y-3 rounded border border-slate-200 bg-slate-50 p-2">
+                                            <div className="flex flex-wrap gap-1.5">
+                                              <Button
+                                                size="sm"
+                                                variant="outline"
+                                                className="h-8 text-xs"
+                                                disabled={busy}
+                                                onClick={() => void retryPost(campaign, post)}
+                                              >
+                                                {postBusy ? (
+                                                  <Loader2 className="mr-1 h-3 w-3 animate-spin" />
+                                                ) : (
+                                                  <RotateCcw className="mr-1 h-3 w-3" />
+                                                )}
+                                                Regenerate
+                                              </Button>
+                                              <Button
+                                                size="sm"
+                                                variant="outline"
+                                                className="h-8 text-xs"
+                                                disabled={busy}
+                                                onClick={() => {
+                                                  setRewriteOpenId(post.id)
+                                                  setRewriteInstructions("")
+                                                  setRewriteFields([
+                                                    "headline",
+                                                    "message",
+                                                    "caption",
+                                                  ])
+                                                }}
+                                              >
+                                                Rewrite Message
+                                              </Button>
+                                              <Button
+                                                size="sm"
+                                                variant="outline"
+                                                className="h-8 text-xs"
+                                                disabled={busy}
+                                                onClick={() => {
+                                                  setUploadPostTarget({ campaign, post })
+                                                  fileInputRef.current?.click()
+                                                }}
+                                              >
+                                                Upload Replacement
+                                              </Button>
+                                              {post.imageUrl && (
                                                 <Button
-                                                  key={p}
+                                                  asChild
+                                                  size="sm"
+                                                  variant="outline"
+                                                  className="h-8 text-xs"
+                                                >
+                                                  <a
+                                                    href={post.imageUrl}
+                                                    download
+                                                    target="_blank"
+                                                    rel="noreferrer"
+                                                  >
+                                                    <Download className="mr-1 h-3 w-3" />
+                                                    Download
+                                                  </a>
+                                                </Button>
+                                              )}
+                                              <Button
+                                                size="sm"
+                                                variant="outline"
+                                                className="h-8 text-xs"
+                                                disabled={
+                                                  busy ||
+                                                  campaign.posts.length >= MAX_CAMPAIGN_POSTS
+                                                }
+                                                onClick={() => void duplicatePost(campaign, post)}
+                                              >
+                                                <Copy className="mr-1 h-3 w-3" />
+                                                Duplicate
+                                              </Button>
+                                              <Button
+                                                size="sm"
+                                                variant="outline"
+                                                className="h-8 px-2 text-xs"
+                                                disabled={busy || postIndex === 0}
+                                                onClick={() =>
+                                                  void movePost(campaign, post.id, "up")
+                                                }
+                                                title="Move up"
+                                              >
+                                                <ChevronUp className="mr-1 h-4 w-4" />
+                                                Move up
+                                              </Button>
+                                              <Button
+                                                size="sm"
+                                                variant="outline"
+                                                className="h-8 px-2 text-xs"
+                                                disabled={
+                                                  busy || postIndex >= campaign.posts.length - 1
+                                                }
+                                                onClick={() =>
+                                                  void movePost(campaign, post.id, "down")
+                                                }
+                                                title="Move down"
+                                              >
+                                                <ChevronDown className="mr-1 h-4 w-4" />
+                                                Move down
+                                              </Button>
+                                            </div>
+
+                                            <div className="flex flex-wrap items-center gap-2">
+                                              <span className="text-[11px] text-slate-500">
+                                                Logo placement:
+                                              </span>
+                                              {(["auto", "bottom-left", "bottom-right"] as const).map(
+                                                (p) => (
+                                                  <Button
+                                                    key={p}
+                                                    size="sm"
+                                                    variant={
+                                                      (post.logoPlacement || "auto") === p
+                                                        ? "default"
+                                                        : "outline"
+                                                    }
+                                                    className="h-7 text-[11px]"
+                                                    disabled={busy || !post.unbrandedImageUrl}
+                                                    title={
+                                                      post.unbrandedImageUrl
+                                                        ? "Recompose without AI"
+                                                        : "Needs unbranded base"
+                                                    }
+                                                    onClick={() =>
+                                                      void setLogo(campaign, post, {
+                                                        placement: p,
+                                                      })
+                                                    }
+                                                  >
+                                                    {p === "auto"
+                                                      ? "Auto"
+                                                      : p === "bottom-left"
+                                                        ? "Bottom left"
+                                                        : "Bottom right"}
+                                                  </Button>
+                                                )
+                                              )}
+                                            </div>
+                                            <div className="flex flex-wrap items-center gap-2">
+                                              <span className="text-[11px] text-slate-500">
+                                                Logo size:
+                                              </span>
+                                              {(["small", "medium", "large"] as const).map((s) => (
+                                                <Button
+                                                  key={s}
                                                   size="sm"
                                                   variant={
-                                                    (post.logoPlacement || "auto") === p
+                                                    (post.logoSize || "medium") === s
                                                       ? "default"
                                                       : "outline"
                                                   }
-                                                  className="h-7 text-[11px]"
+                                                  className="h-7 text-[11px] capitalize"
                                                   disabled={busy || !post.unbrandedImageUrl}
-                                                  title={
-                                                    post.unbrandedImageUrl
-                                                      ? "Recompose without AI"
-                                                      : "Needs unbranded base"
-                                                  }
                                                   onClick={() =>
-                                                    void setLogo(campaign, post, {
-                                                      placement: p,
-                                                    })
+                                                    void setLogo(campaign, post, { size: s })
                                                   }
                                                 >
-                                                  {p === "auto"
-                                                    ? "Auto"
-                                                    : p === "bottom-left"
-                                                      ? "Bottom left"
-                                                      : "Bottom right"}
+                                                  {s}
                                                 </Button>
-                                              )
-                                            )}
-                                          </div>
-                                          <div className="mt-1.5 flex flex-wrap items-center gap-2">
-                                            <span className="text-[11px] text-slate-500">
-                                              Logo size:
-                                            </span>
-                                            {(["small", "medium", "large"] as const).map((s) => (
-                                              <Button
-                                                key={s}
-                                                size="sm"
-                                                variant={
-                                                  (post.logoSize || "medium") === s
-                                                    ? "default"
-                                                    : "outline"
-                                                }
-                                                className="h-7 text-[11px] capitalize"
-                                                disabled={busy || !post.unbrandedImageUrl}
-                                                onClick={() =>
-                                                  void setLogo(campaign, post, { size: s })
-                                                }
-                                              >
-                                                {s}
-                                              </Button>
-                                            ))}
-                                          </div>
-                                        </div>
-
-                                        {/* B. Message only */}
-                                        <div>
-                                          <p className="mb-1.5 text-[11px] font-semibold uppercase tracking-wide text-slate-500">
-                                            Message only
-                                          </p>
-                                          <div className="flex flex-wrap gap-1.5">
-                                            <Button
-                                              size="sm"
-                                              variant="outline"
-                                              className="h-8 text-xs"
-                                              disabled={busy}
-                                              onClick={() => {
-                                                setMessageEditId(post.id)
-                                                setMessageDraft({
-                                                  headline: post.headline,
-                                                  message: post.message,
-                                                  caption: post.caption,
-                                                })
-                                              }}
-                                            >
-                                              <MessageSquare className="mr-1 h-3 w-3" />
-                                              Edit Message
-                                            </Button>
-                                            <Button
-                                              size="sm"
-                                              variant="outline"
-                                              className="h-8 text-xs"
-                                              disabled={busy}
-                                              onClick={() => {
-                                                setRewriteOpenId(post.id)
-                                                setRewriteInstructions("")
-                                                setRewriteFields([
-                                                  "headline",
-                                                  "message",
-                                                  "caption",
-                                                ])
-                                              }}
-                                            >
-                                              Rewrite Message
-                                            </Button>
-                                          </div>
-                                          {messageEditId === post.id && (
-                                            <div className="mt-2 space-y-2 rounded border bg-slate-50 p-2">
-                                              <div>
-                                                <Label className="text-[11px]">
-                                                  Headline (on graphic)
-                                                </Label>
-                                                <Input
-                                                  value={messageDraft.headline}
-                                                  onChange={(e) =>
-                                                    setMessageDraft((d) => ({
-                                                      ...d,
-                                                      headline: e.target.value,
-                                                    }))
-                                                  }
-                                                  className="h-8 text-sm"
-                                                />
-                                              </div>
-                                              <div>
-                                                <Label className="text-[11px]">
-                                                  Educational text (on graphic)
-                                                </Label>
-                                                <Textarea
-                                                  value={messageDraft.message}
-                                                  onChange={(e) =>
-                                                    setMessageDraft((d) => ({
-                                                      ...d,
-                                                      message: e.target.value,
-                                                    }))
-                                                  }
-                                                  rows={2}
-                                                  className="text-sm"
-                                                />
-                                              </div>
-                                              <div>
-                                                <Label className="text-[11px]">
-                                                  Social caption (no regen if only this changes)
-                                                </Label>
-                                                <Textarea
-                                                  value={messageDraft.caption}
-                                                  onChange={(e) =>
-                                                    setMessageDraft((d) => ({
-                                                      ...d,
-                                                      caption: e.target.value,
-                                                    }))
-                                                  }
-                                                  rows={2}
-                                                  className="text-sm"
-                                                />
-                                              </div>
-                                              <div className="flex gap-2">
-                                                <Button
-                                                  size="sm"
-                                                  disabled={busy}
-                                                  onClick={() =>
-                                                    void saveMessageEdit(campaign, post.id)
-                                                  }
-                                                >
-                                                  Save
-                                                </Button>
-                                                <Button
-                                                  size="sm"
-                                                  variant="ghost"
-                                                  onClick={() => setMessageEditId(null)}
-                                                >
-                                                  Cancel
-                                                </Button>
-                                              </div>
+                                              ))}
                                             </div>
-                                          )}
-                                        </div>
-
-                                        {/* C. Entire post */}
-                                        <div>
-                                          <p className="mb-1.5 text-[11px] font-semibold uppercase tracking-wide text-slate-500">
-                                            Entire post
-                                          </p>
-                                          <div className="flex flex-wrap gap-1.5">
-                                            <Button
-                                              size="sm"
-                                              variant="outline"
-                                              className="h-8 text-xs"
-                                              disabled={busy}
-                                              onClick={() => {
-                                                setReplaceOpenId(post.id)
-                                                setReplaceMode("suggest")
-                                                setReplaceTopic("")
-                                                setReplaceInstructions("")
-                                              }}
-                                            >
-                                              <Replace className="mr-1 h-3 w-3" />
-                                              Replace Post
-                                            </Button>
-                                            <Button
-                                              size="sm"
-                                              variant="destructive"
-                                              className="h-8 text-xs"
-                                              disabled={busy || campaign.posts.length <= 1}
-                                              onClick={() => void deletePost(campaign, post.id)}
-                                            >
-                                              <Trash2 className="mr-1 h-3 w-3" />
-                                              Delete Post
-                                            </Button>
-                                            <Button
-                                              size="sm"
-                                              variant="ghost"
-                                              className="h-8 text-xs"
-                                              disabled={
-                                                busy || campaign.posts.length >= MAX_CAMPAIGN_POSTS
-                                              }
-                                              onClick={() => void duplicatePost(campaign, post)}
-                                            >
-                                              <Copy className="mr-1 h-3 w-3" />
-                                              Duplicate
-                                            </Button>
-                                            <Button
-                                              size="sm"
-                                              variant="ghost"
-                                              className="h-8 px-2"
-                                              disabled={busy || postIndex === 0}
-                                              onClick={() =>
-                                                void movePost(campaign, post.id, "up")
-                                              }
-                                              title="Move up"
-                                            >
-                                              <ChevronUp className="h-4 w-4" />
-                                            </Button>
-                                            <Button
-                                              size="sm"
-                                              variant="ghost"
-                                              className="h-8 px-2"
-                                              disabled={
-                                                busy || postIndex >= campaign.posts.length - 1
-                                              }
-                                              onClick={() =>
-                                                void movePost(campaign, post.id, "down")
-                                              }
-                                              title="Move down"
-                                            >
-                                              <ChevronDown className="h-4 w-4" />
-                                            </Button>
                                           </div>
-                                        </div>
+                                        )}
                                       </div>
-                                    )}
-                                  </div>
+                                    </div>
+                                  )}
                                 </div>
                               </div>
                             )
@@ -1834,6 +2303,59 @@ export function WeeklyCampaignsClient() {
           </div>
         </div>
       )}
+
+      <Dialog
+        open={Boolean(saveDialogCampaign)}
+        onOpenChange={(open) => {
+          if (!open) setSaveDialogCampaign(null)
+        }}
+      >
+        <DialogContent>
+          <DialogHeader>
+            <DialogTitle>Save for Later</DialogTitle>
+            <DialogDescription>
+              Keeps the full campaign editable. Never auto-publishes — set an optional intended
+              date as a reminder only.
+            </DialogDescription>
+          </DialogHeader>
+          <div className="space-y-3">
+            <Label>Intended publish window</Label>
+            <div className="flex flex-wrap gap-2">
+              {(
+                [
+                  ["none", "No date"],
+                  ["next_week", "Next week"],
+                  ["two_weeks", "In 2 weeks"],
+                  ["next_month", "Next month"],
+                  ["custom", "Custom"],
+                ] as const
+              ).map(([id, label]) => (
+                <Button
+                  key={id}
+                  size="sm"
+                  variant={savePreset === id ? "default" : "outline"}
+                  onClick={() => setSavePreset(id)}
+                >
+                  {label}
+                </Button>
+              ))}
+            </div>
+            {savePreset === "custom" && (
+              <Input
+                type="date"
+                value={saveCustomDate}
+                onChange={(e) => setSaveCustomDate(e.target.value)}
+              />
+            )}
+          </div>
+          <DialogFooter>
+            <Button variant="outline" onClick={() => setSaveDialogCampaign(null)}>
+              Cancel
+            </Button>
+            <Button onClick={() => void confirmSaveForLater()}>Save for Later</Button>
+          </DialogFooter>
+        </DialogContent>
+      </Dialog>
 
       {/* Add Posts dialog */}
       <Dialog
@@ -2120,6 +2642,58 @@ export function WeeklyCampaignsClient() {
               }}
             >
               Propose replacement
+            </Button>
+          </DialogFooter>
+        </DialogContent>
+      </Dialog>
+
+      {/* Graphic lightbox */}
+      <Dialog
+        open={Boolean(lightbox)}
+        onOpenChange={(open) => {
+          if (!open) setLightbox(null)
+        }}
+      >
+        <DialogContent className="max-h-[95vh] max-w-5xl overflow-y-auto">
+          <DialogHeader>
+            <DialogTitle>{lightbox?.headline || "Graphic preview"}</DialogTitle>
+            <DialogDescription>Full graphic preview</DialogDescription>
+          </DialogHeader>
+          {lightbox?.src && (
+            <div className="flex items-center justify-center rounded bg-slate-50 p-2">
+              {/* eslint-disable-next-line @next/next/no-img-element */}
+              <img
+                src={lightbox.src}
+                alt={lightbox.headline}
+                className="h-auto max-h-[75vh] w-full object-contain"
+              />
+            </div>
+          )}
+          <DialogFooter className="gap-2 sm:justify-between">
+            <div className="flex flex-wrap gap-2">
+              {lightbox?.src && (
+                <Button asChild variant="outline">
+                  <a href={lightbox.src} download target="_blank" rel="noreferrer">
+                    <Download className="mr-2 h-4 w-4" />
+                    Download
+                  </a>
+                </Button>
+              )}
+              {lightbox?.editable && (
+                <Button
+                  onClick={() => {
+                    setReviseOpenId(lightbox.postId)
+                    setReviseInstructions("")
+                    setLightbox(null)
+                  }}
+                >
+                  <Wand2 className="mr-2 h-4 w-4" />
+                  Revise Graphic
+                </Button>
+              )}
+            </div>
+            <Button variant="outline" onClick={() => setLightbox(null)}>
+              Close
             </Button>
           </DialogFooter>
         </DialogContent>

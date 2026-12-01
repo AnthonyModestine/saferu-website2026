@@ -185,11 +185,22 @@ headline, message, message_format, visual_concept, important_visual_details, sou
 
 function logoInstruction(
   hasLogoReference: boolean,
-  reserveBrandCorner?: "bottom-left" | "bottom-right" | null
+  reserveBrandCorner?: "bottom-left" | "bottom-right" | null,
+  /**
+   * When a logo reference is attached, preferred corner.
+   * Customer Graphic Studio leaves this unset → bottom-right (unchanged default).
+   */
+  logoCorner?: "bottom-left" | "bottom-right" | null
 ): string {
   if (hasLogoReference) {
+    const corner = logoCorner === "bottom-left" ? "bottom-left" : "bottom-right"
+    const cornerLabel = corner === "bottom-left" ? "BOTTOM-LEFT" : "BOTTOM-RIGHT"
     return `AGENCY BRANDING
-Second attached image = REAL official logo. Place that exact logo bottom-right (~14–18% canvas width). Do not redraw/recolor/invent a badge. No empty logo placeholder box. One logo only.`
+Second attached image = REAL official logo. Place that exact logo in the ${cornerLabel} corner (~14–18% canvas width).
+Keep it clearly visible with strong contrast against the background (subtle dark/light plate behind the logo is OK if needed).
+Preserve proportions — scale only; never stretch, skew, redraw, recolor, or invent a badge.
+Reserve clear space so headline/message text and critical subjects do not cover the logo.
+One logo only. No empty logo placeholder box.`
   }
   if (reserveBrandCorner === "bottom-left" || reserveBrandCorner === "bottom-right") {
     const corner =
@@ -251,6 +262,7 @@ export function buildOriginalSaferuImagePrompt(opts: {
   style: string
   hasLogoReference: boolean
   reserveBrandCorner?: "bottom-left" | "bottom-right" | null
+  logoCorner?: "bottom-left" | "bottom-right" | null
 }): string {
   const details =
     opts.importantVisualDetails.length > 0
@@ -300,7 +312,7 @@ You have creative freedom for composition, lighting, and hierarchy. Keep the sce
 VISUAL ACCURACY
 Do not depict unsafe behavior as recommended. Avoid gore and fearmongering.
 
-${logoInstruction(opts.hasLogoReference, opts.reserveBrandCorner)}
+${logoInstruction(opts.hasLogoReference, opts.reserveBrandCorner, opts.logoCorner)}
 
 FINAL INTERNAL CHECK
 Verify exact approved text, phone readability, teaching relevance, and official credibility before finalizing.`
@@ -320,6 +332,7 @@ export function buildOptimizedImagePrompt(opts: {
   audience?: string
   creativeStrategy?: CreativeStrategy | null
   reserveBrandCorner?: "bottom-left" | "bottom-right" | null
+  logoCorner?: "bottom-left" | "bottom-right" | null
 }): string {
   const details =
     opts.importantVisualDetails.length > 0
@@ -370,7 +383,7 @@ TECHNICAL
 - Visual must teach the lesson; never depict unsafe behavior as recommended.
 - No gore, fearmongering, or stereotypical "criminal" caricatures.
 
-${logoInstruction(opts.hasLogoReference, opts.reserveBrandCorner)}
+${logoInstruction(opts.hasLogoReference, opts.reserveBrandCorner, opts.logoCorner)}
 
 Execute the selected creative concept with professional restraint. Do not collapse into a generic centered stock template unless that concept was deliberately selected.`
 }
@@ -394,6 +407,11 @@ export function buildImagePrompt(opts: {
    * for programmatic branding. Customer Graphic Studio leaves this unset.
    */
   reserveBrandCorner?: "bottom-left" | "bottom-right" | null
+  /**
+   * Preferred corner when hasLogoReference is true.
+   * Customer Graphic Studio leaves this unset (bottom-right default).
+   */
+  logoCorner?: "bottom-left" | "bottom-right" | null
 }): string {
   const promptMode = process.env.SAFERU_AI_PROMPT_MODE?.trim().toLowerCase() || ""
 
@@ -444,6 +462,7 @@ export function buildImagePrompt(opts: {
       hasLogoReference: opts.hasLogoReference,
       importantVisualDetails: opts.importantVisualDetails,
       reserveBrandCorner: opts.reserveBrandCorner,
+      logoCorner: opts.logoCorner,
     })
   }
 
@@ -479,7 +498,11 @@ export function buildImagePrompt(opts: {
 
   const formatBlock = messageFormatBlock(opts.messageFormat)
 
-  const logoBlock = logoInstruction(opts.hasLogoReference, opts.reserveBrandCorner)
+  const logoBlock = logoInstruction(
+    opts.hasLogoReference,
+    opts.reserveBrandCorner,
+    opts.logoCorner
+  )
 
   const creativeBlock = shouldAttachCreativeBrief()
     ? creativeBriefToPromptBlock(

@@ -7,6 +7,7 @@ import {
   undoDeleteCampaignPost,
   reorderCampaignPosts,
   duplicateCampaignPost,
+  duplicateCampaignAsEditableDraft,
   updateCampaignPostMessage,
   flagStaleYearPosts,
 } from "@/lib/weekly-campaigns/edit"
@@ -50,6 +51,11 @@ export async function POST(request: Request) {
         return NextResponse.json({ error: "postId required" }, { status: 400 })
       }
       const batch = await duplicateCampaignPost({ batchId, campaignId, postId })
+      return NextResponse.json({ ok: true, batch })
+    }
+
+    if (action === "duplicate-as-draft") {
+      const batch = await duplicateCampaignAsEditableDraft({ batchId, campaignId })
       return NextResponse.json({ ok: true, batch })
     }
 

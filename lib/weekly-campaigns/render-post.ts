@@ -17,16 +17,32 @@ import {
 function refreshCampaignStatus(batch: WeeklyCampaignBatch, campaignId: string): void {
   const campaign = batch.campaigns.find((c) => c.id === campaignId)
   if (!campaign) return
-  if (campaign.status === "approved" || campaign.status === "rejected") return
+  // Saved / published / discarded stay put until an explicit decide action.
+  if (
+    campaign.status === "approved" ||
+    campaign.status === "rejected" ||
+    campaign.status === "saved"
+  ) {
+    return
+  }
   if (campaign.posts.length === 0) {
     campaign.status = "pending_graphics"
     return
   }
   const allReady = campaign.posts.every((p) => p.status === "ready" && p.imageUrl)
-  const anyFailed = campaign.posts.some((p) => p.status === "failed")
   if (allReady) campaign.status = "ready"
-  else if (anyFailed) campaign.status = "pending_graphics"
   else campaign.status = "pending_graphics"
+}
+
+const GENERATION_LOCK_STALE_MS = 6 * 60 * 1000
+
+function clearStaleGenerationLock(batch: WeeklyCampaignBatch): void {
+  const lock = batch.generationLock
+  if (!lock) return
+  const started = Date.parse(lock.startedAt)
+  if (!Number.isFinite(started) || Date.now() - started > GENERATION_LOCK_STALE_MS) {
+    batch.generationLock = null
+  }
 }
 
 function pushImageVersion(
@@ -67,6 +83,19 @@ export async function renderWeeklyCampaignPost(opts: {
     throw new Error("Stale render ignored — a newer render is in progress")
   }
 
+  clearStaleGenerationLock(batch)
+  if (
+    batch.generationLock &&
+    !(
+      batch.generationLock.campaignId === opts.campaignId &&
+      batch.generationLock.postId === opts.postId
+    )
+  ) {
+    throw new Error(
+      "Another graphic is already generating for this batch. Wait for it to finish (cost control — no concurrent gens)."
+    )
+  }
+
   const renderToken = `${Date.now().toString(36)}_${Math.random().toString(36).slice(2, 8)}`
   post.status = "rendering"
   post.error = undefined
@@ -81,6 +110,15 @@ export async function renderWeeklyCampaignPost(opts: {
     post.logoPlacement = opts.logoPlacement
   }
   batch.selectedCampaignId = campaign.id
+  batch.generationLock = {
+    campaignId: opts.campaignId,
+    postId: opts.postId,
+    startedAt: new Date().toISOString(),
+  }
+  // Saved campaigns stay editable; bump back to pending while regenerating.
+  if (campaign.status === "saved" || campaign.status === "ready") {
+    campaign.status = "pending_graphics"
+  }
   await saveWeeklyCampaignBatch(batch)
 
   try {
@@ -105,6 +143,8 @@ export async function renderWeeklyCampaignPost(opts: {
       return latest
     }
     if (latestCampaign.status === "approved" || latestCampaign.status === "rejected") {
+      latest.generationLock = null
+      await saveWeeklyCampaignBatch(latest)
       return latest
     }
 
@@ -114,6 +154,7 @@ export async function renderWeeklyCampaignPost(opts: {
       latestPost.error = detail
       latestPost.failureReason = detail
       latestPost.renderCompletedAt = new Date().toISOString()
+      latest.generationLock = null
       refreshCampaignStatus(latest, latestCampaign.id)
       await saveWeeklyCampaignBatch(latest)
       throw new Error(detail)
@@ -155,6 +196,7 @@ export async function renderWeeklyCampaignPost(opts: {
     latestPost.status = "ready"
     latestPost.error = undefined
     latestPost.failureReason = undefined
+    latest.generationLock = null
     refreshCampaignStatus(latest, latestCampaign.id)
     await saveWeeklyCampaignBatch(latest)
     return latest
@@ -170,7 +212,11 @@ export async function renderWeeklyCampaignPost(opts: {
         p.error = message
         p.failureReason = message
         p.renderCompletedAt = new Date().toISOString()
+        after.generationLock = null
         if (c) refreshCampaignStatus(after, c.id)
+        await saveWeeklyCampaignBatch(after)
+      } else if (after.generationLock?.postId === opts.postId) {
+        after.generationLock = null
         await saveWeeklyCampaignBatch(after)
       }
       if (p?.status === "failed") throw new Error(p.failureReason || message)
@@ -182,14 +228,33 @@ export async function renderWeeklyCampaignPost(opts: {
 export async function renderNextPendingPost(
   batchId: string,
   campaignId: string
-): Promise<{ batch: WeeklyCampaignBatch; rendered: boolean; remaining: number }> {
+): Promise<{
+  batch: WeeklyCampaignBatch
+  rendered: boolean
+  remaining: number
+  busy?: boolean
+}> {
   const batch = await getWeeklyCampaignBatch(batchId)
   if (!batch) throw new Error("Campaign batch not found")
   const campaign = batch.campaigns.find((c) => c.id === campaignId)
   if (!campaign) throw new Error("Campaign not found")
 
+  clearStaleGenerationLock(batch)
   batch.selectedCampaignId = campaignId
-  await saveWeeklyCampaignBatch(batch)
+
+  const remainingCount = () =>
+    campaign.posts.filter((p) => p.status === "planned" || p.status === "failed").length
+
+  // Cost control: never start a second concurrent gen for this batch.
+  if (batch.generationLock) {
+    await saveWeeklyCampaignBatch(batch)
+    return {
+      batch,
+      rendered: false,
+      remaining: remainingCount(),
+      busy: true,
+    }
+  }
 
   const next = campaign.posts.find((p) => p.status === "planned" || p.status === "failed")
   if (!next) {
@@ -212,6 +277,62 @@ export async function renderNextPendingPost(
       .find((c) => c.id === campaignId)
       ?.posts.filter((p) => p.status === "planned" || p.status === "failed").length ?? 0
   return { batch: updated, rendered: true, remaining }
+}
+
+/** Next unfinished post across ALL campaigns in a batch (auto-generate-all). */
+export async function renderNextPendingPostInBatch(
+  batchId: string
+): Promise<{
+  batch: WeeklyCampaignBatch
+  rendered: boolean
+  remaining: number
+  campaignId?: string
+  busy?: boolean
+}> {
+  const batch = await getWeeklyCampaignBatch(batchId)
+  if (!batch) throw new Error("Campaign batch not found")
+  clearStaleGenerationLock(batch)
+
+  if (batch.generationLock) {
+    const remaining = batch.campaigns.reduce((sum, c) => {
+      if (c.status === "approved" || c.status === "rejected") return sum
+      return (
+        sum +
+        c.posts.filter((p) => p.status === "planned" || p.status === "failed").length
+      )
+    }, 0)
+    return { batch, rendered: false, remaining, busy: true }
+  }
+
+  for (const campaign of batch.campaigns) {
+    if (campaign.status === "approved" || campaign.status === "rejected") continue
+    const next = campaign.posts.find((p) => p.status === "planned" || p.status === "failed")
+    if (!next) {
+      refreshCampaignStatus(batch, campaign.id)
+      continue
+    }
+    const updated = await renderWeeklyCampaignPost({
+      batchId,
+      campaignId: campaign.id,
+      postId: next.id,
+    })
+    const remaining = updated.campaigns.reduce((sum, c) => {
+      if (c.status === "approved" || c.status === "rejected") return sum
+      return (
+        sum +
+        c.posts.filter((p) => p.status === "planned" || p.status === "failed").length
+      )
+    }, 0)
+    return {
+      batch: updated,
+      rendered: true,
+      remaining,
+      campaignId: campaign.id,
+    }
+  }
+
+  await saveWeeklyCampaignBatch(batch)
+  return { batch, rendered: false, remaining: 0 }
 }
 
 export async function retryCampaignPost(opts: {

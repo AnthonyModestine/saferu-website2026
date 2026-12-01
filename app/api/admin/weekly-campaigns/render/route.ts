@@ -2,6 +2,7 @@ import { NextResponse } from "next/server"
 import { unauthorizedIfNotAdmin } from "@/lib/require-admin-api"
 import {
   renderNextPendingPost,
+  renderNextPendingPostInBatch,
   renderWeeklyCampaignPost,
 } from "@/lib/weekly-campaigns/render-post"
 import type { CampaignLogoPlacement } from "@/lib/weekly-campaigns/types"
@@ -16,7 +17,19 @@ export async function POST(request: Request) {
     const batchId = String(body.batchId || "").trim()
     const campaignId = String(body.campaignId || "").trim()
     const postId = body.postId !== undefined ? String(body.postId || "").trim() : ""
-    if (!batchId || !campaignId) {
+    const scopeAll = body.scope === "all" || body.allCampaigns === true
+
+    if (!batchId) {
+      return NextResponse.json({ error: "batchId required" }, { status: 400 })
+    }
+
+    // Auto-generate across every campaign in the batch (one post per call).
+    if (scopeAll && !postId) {
+      const result = await renderNextPendingPostInBatch(batchId)
+      return NextResponse.json({ ok: true, ...result })
+    }
+
+    if (!campaignId) {
       return NextResponse.json({ error: "batchId and campaignId required" }, { status: 400 })
     }
 

@@ -16,6 +16,7 @@ import {
   type CampaignEditOp,
   type CampaignLogoPlacement,
   type CampaignLogoSize,
+  type WeeklyCampaign,
   type WeeklyCampaignBatch,
   type WeeklyCampaignPost,
 } from "@/lib/weekly-campaigns/types"
@@ -665,6 +666,52 @@ export async function duplicateCampaignPost(opts: {
   const idx = campaign.posts.findIndex((p) => p.id === opts.postId)
   campaign.posts.splice(idx + 1, 0, copy)
   campaign.status = "pending_graphics"
+  await saveWeeklyCampaignBatch(batch)
+  return batch
+}
+
+/**
+ * Copy an approved/rejected (or any) campaign into a new open batch so admins
+ * can keep editing without mutating the published article.
+ */
+export async function duplicateCampaignAsEditableDraft(opts: {
+  batchId: string
+  campaignId: string
+}): Promise<WeeklyCampaignBatch> {
+  const source = await getWeeklyCampaignBatch(opts.batchId)
+  if (!source) throw new Error("Campaign batch not found")
+  const campaign = source.campaigns.find((c) => c.id === opts.campaignId)
+  if (!campaign) throw new Error("Campaign not found")
+
+  const now = new Date().toISOString()
+  const newCampaignId = id("camp")
+  const posts: WeeklyCampaignPost[] = campaign.posts.map((p) => ({
+    ...structuredClone(p),
+    id: id("post"),
+    pendingReplacement: null,
+    pendingGraphicPreview: null,
+  }))
+  const allReady = posts.every((p) => p.status === "ready" && Boolean(p.imageUrl))
+  const draft = {
+    ...structuredClone(campaign),
+    id: newCampaignId,
+    title: campaign.title.replace(/\s*\(editable draft\)\s*$/i, "").trim() + " (editable draft)",
+    status: (allReady ? "ready" : "pending_graphics") as WeeklyCampaign["status"],
+    publishedArticleId: undefined,
+    decidedAt: undefined,
+    deletedPostsDraft: [],
+    pendingPostProposals: null,
+    posts,
+  }
+  const batch: WeeklyCampaignBatch = {
+    id: id("week"),
+    weekLabel: `${source.weekLabel} · editable draft`,
+    createdAt: now,
+    updatedAt: now,
+    status: "open",
+    campaigns: [draft],
+    selectedCampaignId: newCampaignId,
+  }
   await saveWeeklyCampaignBatch(batch)
   return batch
 }

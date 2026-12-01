@@ -81,6 +81,11 @@ export async function generateSafetyGraphic(opts: {
    * programmatic branding. Customer Graphic Studio does not pass this.
    */
   reserveBrandCorner?: "bottom-left" | "bottom-right" | null
+  /**
+   * Preferred corner when agencyLogoUrl is set.
+   * Customer Graphic Studio leaves unset → bottom-right (unchanged).
+   */
+  logoCorner?: "bottom-left" | "bottom-right" | null
 }): Promise<AiResult<GeneratedSafetyGraphic>> {
   const logo = await loadLogoAsset(opts.agencyLogoUrl)
   let lastIssues: string[] = []
@@ -110,6 +115,7 @@ export async function generateSafetyGraphic(opts: {
       audience: opts.audience,
       creativeStrategy: opts.creativeStrategy,
       reserveBrandCorner: logo ? null : opts.reserveBrandCorner ?? null,
+      logoCorner: logo ? opts.logoCorner ?? null : null,
     })
     if (!artworkResult.ok) return artworkResult
 

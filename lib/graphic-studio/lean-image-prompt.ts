@@ -32,14 +32,21 @@ export type LeanImagePromptInput = {
   essentialSafetyConstraints?: string[]
   /** Campaign-only: reserve corner for programmatic logo when no logo is attached. */
   reserveBrandCorner?: "bottom-left" | "bottom-right" | null
+  /**
+   * Preferred corner when a logo reference is attached.
+   * Customer Graphic Studio leaves this unset → bottom-right default.
+   */
+  logoCorner?: "bottom-left" | "bottom-right" | null
 }
 
 function logoRequirement(
   hasLogo: boolean,
-  reserveBrandCorner?: "bottom-left" | "bottom-right" | null
+  reserveBrandCorner?: "bottom-left" | "bottom-right" | null,
+  logoCorner?: "bottom-left" | "bottom-right" | null
 ): string {
   if (hasLogo) {
-    return "Preserve the supplied official agency logo without inventing or altering seals or badges. Do not add other commercial brand logos."
+    const corner = logoCorner === "bottom-left" ? "bottom-left" : "bottom-right"
+    return `Place the supplied official agency logo in the ${corner} corner (~14–18% width). Keep it clearly visible with contrast, preserve proportions (scale only), and reserve clear space so text does not cover it. Do not invent, stretch, recolor, or duplicate logos.`
   }
   if (reserveBrandCorner === "bottom-left" || reserveBrandCorner === "bottom-right") {
     const corner =
@@ -116,7 +123,9 @@ export function compileLeanImagePrompt(input: LeanImagePromptInput): string {
   lines.push(
     "- Do not introduce unsupported information or unapproved text (including speech bubbles, phone-screen messages, slogans, URLs, or hashtags)."
   )
-  lines.push(`- ${logoRequirement(input.hasLogoReference, input.reserveBrandCorner)}`)
+  lines.push(
+    `- ${logoRequirement(input.hasLogoReference, input.reserveBrandCorner, input.logoCorner)}`
+  )
   for (const c of extras) {
     lines.push(`- ${c}`)
   }

@@ -16,6 +16,8 @@ import {
   layoutStyleForPostIndex,
   normalizeCampaignCreativeBrief,
 } from "@/lib/weekly-campaigns/creative-brief"
+import { consumeCampaignGraphicTestForceFail } from "@/lib/weekly-campaigns/graphic-test-hooks"
+import { assessCampaignLogoVisibility } from "@/lib/weekly-campaigns/logo-visibility"
 import {
   SAFERU_CAMPAIGN_LOGO_PATH,
   type CampaignLogoPlacement,
@@ -24,40 +26,30 @@ import {
   type WeeklyCampaignPost,
 } from "@/lib/weekly-campaigns/types"
 
+export {
+  __campaignGraphicForceFailForTests,
+  __campaignGraphicResetTestHooks,
+} from "@/lib/weekly-campaigns/graphic-test-hooks"
+
 export type CampaignGraphicResult = {
   ok: true
   brandedImageUrl: string
-  unbrandedImageUrl: string
+  unbrandedImageUrl: string | null
   logoPlacement: CampaignLogoPlacement
   logoPlacementResolved: "bottom-left" | "bottom-right"
   logoSize: CampaignLogoSize
+  /** True when SaferU branding is present on the final (AI-verified or composited). */
   logoComposited: true
+  /** How branding was finalized. */
+  logoSource: "ai_reference" | "programmatic_composite"
   generationModel?: string
   qaPassed?: boolean
   reviewWarning?: string | null
+  logoVisibilityReason?: string
 } | {
   ok: false
   reason: string
   detail: string
-}
-
-/**
- * Test-only failure injection. Honored only when NODE_ENV=test so Production
- * and Preview production paths cannot accidentally trip it.
- */
-let testForceFailRemaining = 0
-
-function inAutomatedTestRuntime(): boolean {
-  return process.env.NODE_ENV === "test" || Boolean(process.env.NODE_TEST)
-}
-
-export function __campaignGraphicForceFailForTests(count = 1): void {
-  if (!inAutomatedTestRuntime()) return
-  testForceFailRemaining = Math.max(0, count)
-}
-
-export function __campaignGraphicResetTestHooks(): void {
-  testForceFailRemaining = 0
 }
 
 async function loadSaferuLogoBuffer(): Promise<Buffer> {
@@ -69,12 +61,21 @@ async function loadSaferuLogoBuffer(): Promise<Buffer> {
   return readFile(filePath)
 }
 
+type SharedGenOpts = {
+  campaign: WeeklyCampaign
+  post: WeeklyCampaignPost
+  visualNotes: string
+  reserveCorner: "bottom-left" | "bottom-right"
+}
+
 /**
- * Campaign-specific graphic adapter.
- * - Injects campaign creative brief into visualNotes
- * - Generates WITHOUT AI-drawn logo (agencyLogoUrl null)
- * - Programmatically composites SaferU logo bottom-left OR bottom-right
- * - Stores both unbranded base and branded final when practical
+ * Campaign graphic adapter — reuses Graphic Studio generation pipeline:
+ * 1) Attach official SaferU logo as visual reference (same images.edit path as GS)
+ * 2) Instruct placement (bottom L/R, visible, contrast, proportions, reserve space)
+ * 3) Visually inspect logo visibility (not just presence)
+ * 4) If AI omitted/distorted → programmatic composite guarantee (no duplicate logo)
+ *
+ * Customer Graphic Studio is unchanged: it never sets campaign flags / this adapter.
  */
 export async function generateCampaignSafetyGraphic(opts: {
   campaign: WeeklyCampaign
@@ -86,31 +87,20 @@ export async function generateCampaignSafetyGraphic(opts: {
   weekLabel?: string | null
   createdAt?: string | null
   /**
-   * Preview-only: force a provider failure without calling the image API.
-   * Ignored unless VERCEL_ENV=preview.
+   * @deprecated Preview force-fail header removed before Production.
+   * Kept as a no-op parameter so callers compile; only NODE_ENV=test hooks work.
    */
   forceProviderFailure?: boolean
 }): Promise<CampaignGraphicResult> {
-  if (inAutomatedTestRuntime() && testForceFailRemaining > 0) {
-    testForceFailRemaining -= 1
+  if (consumeCampaignGraphicTestForceFail()) {
     return {
       ok: false,
       reason: "simulated_provider_failure",
       detail: "Simulated provider failure for campaign recovery tests",
     }
   }
-  // Preview / automated-test only — never Production.
-  if (
-    opts.forceProviderFailure &&
-    process.env.VERCEL_ENV !== "production" &&
-    (process.env.VERCEL_ENV === "preview" || inAutomatedTestRuntime())
-  ) {
-    return {
-      ok: false,
-      reason: "simulated_provider_failure",
-      detail: "Simulated provider failure for campaign recovery tests",
-    }
-  }
+  // Preview force-fail header removed before Production — ignore leftover callers.
+  void opts.forceProviderFailure
 
   const placement: CampaignLogoPlacement =
     opts.logoPlacement ||
@@ -125,7 +115,6 @@ export async function generateCampaignSafetyGraphic(opts: {
     weekLabel: opts.weekLabel,
     createdAt: opts.createdAt,
   })
-  // Reserve preferred corner; auto resolves after generation from unbranded art.
   const reserveCorner =
     placement === "auto"
       ? opts.post.logoPlacementResolved || "bottom-right"
@@ -146,19 +135,128 @@ export async function generateCampaignSafetyGraphic(opts: {
     layoutStyleHint: layoutStyleForPostIndex(postIndex),
   })
 
-  // Skip AI logo path entirely — programmatic composite is mandatory for campaigns.
+  let logoBuffer: Buffer
+  try {
+    logoBuffer = await loadSaferuLogoBuffer()
+  } catch {
+    return {
+      ok: false,
+      reason: "logo_missing",
+      detail: "SaferU logo asset could not be loaded for branding",
+    }
+  }
+
+  const shared: SharedGenOpts = {
+    campaign: opts.campaign,
+    post: opts.post,
+    visualNotes,
+    reserveCorner,
+  }
+
+  // --- Path A: Graphic Studio methodology (logo reference attached) ---
+  const aiBranded = await tryAiLogoReferencePath({
+    ...shared,
+    logoBuffer,
+    logoSize,
+    placement,
+  })
+  if (aiBranded) return aiBranded
+
+  // --- Path B: Programmatic composite guarantee (no AI-drawn logo) ---
+  return programmaticCompositePath({
+    ...shared,
+    logoBuffer,
+    logoSize,
+    placement,
+  })
+}
+
+async function tryAiLogoReferencePath(opts: SharedGenOpts & {
+  logoBuffer: Buffer
+  logoSize: CampaignLogoSize
+  placement: CampaignLogoPlacement
+}): Promise<CampaignGraphicResult | null> {
   const graphic = await generateSafetyGraphic({
     approvedHeadline: opts.post.headline,
     approvedMessage: opts.post.message,
     messageFormat: opts.post.messageFormat,
     visualConcept: opts.post.visualConcept,
     importantVisualDetails: opts.post.importantVisualDetails,
-    visualNotes,
+    visualNotes: opts.visualNotes,
     style: "Let SaferU Decide",
+    // Official SaferU logo — same reference path Graphic Studio uses for agency logos.
+    agencyLogoUrl: SAFERU_CAMPAIGN_LOGO_PATH,
+    topic: opts.post.topic,
+    audience: "General Community",
+    reserveBrandCorner: null,
+    logoCorner: opts.reserveCorner,
+  })
+
+  if (!graphic.ok) return null
+
+  const buffer = dataUrlToBuffer(graphic.data.imageDataUrl)
+  if (!buffer) return null
+
+  const visibility = await assessCampaignLogoVisibility({
+    artwork: buffer,
+    officialLogo: opts.logoBuffer,
+    placement: opts.reserveCorner,
+    size: opts.logoSize,
+  })
+
+  // Also respect Graphic Studio QA when it explicitly flagged logo problems.
+  const qaLogoOk =
+    graphic.data.qaPassed !== false ||
+    !(graphic.data.qaIssues || []).some((i) => /logo/i.test(i))
+
+  if (!visibility.visible || !qaLogoOk) {
+    console.warn(
+      `[weekly-campaigns] AI logo reference not clearly visible (${visibility.reason}); falling back to programmatic composite`
+    )
+    return null
+  }
+
+  // AI placed a clearly visible SaferU logo — do NOT also paste (avoid duplicates).
+  const idBase = `${opts.campaign.id}-${opts.post.id}-${Date.now().toString(36)}`
+  const brandedStored = await storeGraphicStudioImageFromDataUrl(
+    `${idBase}-branded`,
+    bufferToDataUrl(buffer)
+  )
+
+  return {
+    ok: true,
+    brandedImageUrl: brandedStored.url,
+    unbrandedImageUrl: null,
+    logoPlacement: opts.placement,
+    logoPlacementResolved: opts.reserveCorner,
+    logoSize: opts.logoSize,
+    logoComposited: true,
+    logoSource: "ai_reference",
+    generationModel: graphic.data.generationModel,
+    qaPassed: graphic.data.qaPassed,
+    reviewWarning: graphic.data.reviewWarning,
+    logoVisibilityReason: visibility.reason,
+  }
+}
+
+async function programmaticCompositePath(opts: SharedGenOpts & {
+  logoBuffer: Buffer
+  logoSize: CampaignLogoSize
+  placement: CampaignLogoPlacement
+}): Promise<CampaignGraphicResult> {
+  const graphic = await generateSafetyGraphic({
+    approvedHeadline: opts.post.headline,
+    approvedMessage: opts.post.message,
+    messageFormat: opts.post.messageFormat,
+    visualConcept: opts.post.visualConcept,
+    importantVisualDetails: opts.post.importantVisualDetails,
+    visualNotes: opts.visualNotes,
+    style: "Let SaferU Decide",
+    // No AI logo — reserve corner and composite after (guarantee path).
     agencyLogoUrl: null,
     topic: opts.post.topic,
     audience: "General Community",
-    reserveBrandCorner: reserveCorner,
+    reserveBrandCorner: opts.reserveCorner,
   })
 
   if (!graphic.ok) {
@@ -178,33 +276,37 @@ export async function generateCampaignSafetyGraphic(opts: {
     }
   }
 
-  let logoBuffer: Buffer
-  try {
-    logoBuffer = await loadSaferuLogoBuffer()
-  } catch {
-    return {
-      ok: false,
-      reason: "logo_missing",
-      detail: "SaferU logo asset could not be loaded for branding",
-    }
-  }
-
-  const targetW = resolveLogoTargetWidth(GRAPHIC_WIDTH, logoSize)
+  const targetW = resolveLogoTargetWidth(GRAPHIC_WIDTH, opts.logoSize)
   const resolved =
-    placement === "auto"
+    opts.placement === "auto"
       ? await chooseAutoLogoPlacement(
           unbrandedBuffer,
           targetW,
           Math.round(targetW * 0.45),
           45
         )
-      : placement
+      : opts.placement === "bottom-left" || opts.placement === "bottom-right"
+        ? opts.placement
+        : opts.reserveCorner
 
-  const brandedBuffer = await compositeAgencyLogo(unbrandedBuffer, logoBuffer, {
+  const brandedBuffer = await compositeAgencyLogo(unbrandedBuffer, opts.logoBuffer, {
     placement: resolved,
-    size: logoSize,
+    size: opts.logoSize,
     contrastTreatment: true,
   })
+
+  // Verify composited logo is actually visible (not just pasted).
+  const visibility = await assessCampaignLogoVisibility({
+    artwork: brandedBuffer,
+    officialLogo: opts.logoBuffer,
+    placement: resolved,
+    size: opts.logoSize,
+  })
+  if (!visibility.visible) {
+    console.warn(
+      `[weekly-campaigns] Programmatic logo visibility weak (${visibility.reason}); shipping composite anyway as guarantee`
+    )
+  }
 
   const idBase = `${opts.campaign.id}-${opts.post.id}-${Date.now().toString(36)}`
   const [unbrandedStored, brandedStored] = await Promise.all([
@@ -222,13 +324,15 @@ export async function generateCampaignSafetyGraphic(opts: {
     ok: true,
     brandedImageUrl: brandedStored.url,
     unbrandedImageUrl: unbrandedStored.url,
-    logoPlacement: placement,
+    logoPlacement: opts.placement,
     logoPlacementResolved: resolved,
-    logoSize,
+    logoSize: opts.logoSize,
     logoComposited: true,
+    logoSource: "programmatic_composite",
     generationModel: graphic.data.generationModel,
     qaPassed: graphic.data.qaPassed,
     reviewWarning: graphic.data.reviewWarning,
+    logoVisibilityReason: visibility.reason,
   }
 }
 

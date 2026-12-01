@@ -11,34 +11,98 @@ import {
   getWeeklyCampaignBatch,
   saveWeeklyCampaignBatch,
 } from "@/lib/weekly-campaigns/store"
-import type { WeeklyCampaignBatch } from "@/lib/weekly-campaigns/types"
+import type {
+  CampaignIntendedPublishPreset,
+  WeeklyCampaignBatch,
+} from "@/lib/weekly-campaigns/types"
 
 const CATEGORY_ID = "whats-new"
 const SUBCATEGORY_ID = "latest"
 
+function resolveIntendedPublishAt(
+  preset: CampaignIntendedPublishPreset | undefined,
+  customIso: string | null | undefined,
+  now = new Date()
+): string | null {
+  if (!preset || preset === "none") return null
+  if (preset === "custom") {
+    if (!customIso?.trim()) return null
+    const d = new Date(customIso)
+    return Number.isNaN(d.getTime()) ? null : d.toISOString()
+  }
+  const d = new Date(now)
+  if (preset === "next_week") d.setDate(d.getDate() + 7)
+  else if (preset === "two_weeks") d.setDate(d.getDate() + 14)
+  else if (preset === "next_month") d.setMonth(d.getMonth() + 1)
+  return d.toISOString()
+}
+
+function refreshBatchOpenClosed(batch: WeeklyCampaignBatch): void {
+  // Keep batch open while any campaign is still editable / saved.
+  const anyActive = batch.campaigns.some(
+    (c) =>
+      c.status === "planning" ||
+      c.status === "pending_graphics" ||
+      c.status === "ready" ||
+      c.status === "saved"
+  )
+  batch.status = anyActive ? "open" : "closed"
+}
+
 export async function decideWeeklyCampaign(opts: {
   batchId: string
   campaignId: string
-  decision: "approve" | "reject"
+  decision: "approve" | "reject" | "save"
+  intendedPublishPreset?: CampaignIntendedPublishPreset
+  intendedPublishAt?: string | null
 }): Promise<{ batch: WeeklyCampaignBatch; articleId?: string; articlePath?: string }> {
   const batch = await getWeeklyCampaignBatch(opts.batchId)
   if (!batch) throw new Error("Campaign batch not found")
 
   const campaign = batch.campaigns.find((c) => c.id === opts.campaignId)
   if (!campaign) throw new Error("Campaign not found")
-  if (campaign.status === "approved" || campaign.status === "rejected") {
-    throw new Error("This campaign was already decided")
+
+  if (opts.decision === "save") {
+    if (campaign.status === "approved") {
+      throw new Error("Published campaigns cannot be moved to Saved — duplicate as draft first")
+    }
+    campaign.status = "saved"
+    campaign.savedAt = new Date().toISOString()
+    campaign.decidedAt = undefined
+    campaign.intendedPublishPreset = opts.intendedPublishPreset || "none"
+    campaign.intendedPublishAt = resolveIntendedPublishAt(
+      campaign.intendedPublishPreset,
+      opts.intendedPublishAt
+    )
+    refreshBatchOpenClosed(batch)
+    await saveWeeklyCampaignBatch(batch)
+    return { batch }
+  }
+
+  if (campaign.status === "approved") {
+    throw new Error("This campaign was already published")
   }
 
   if (opts.decision === "reject") {
     campaign.status = "rejected"
     campaign.decidedAt = new Date().toISOString()
+    // Discard only this campaign — siblings stay untouched.
+    refreshBatchOpenClosed(batch)
     await saveWeeklyCampaignBatch(batch)
     return { batch }
   }
 
-  if (campaign.status !== "ready") {
+  // approve — ready or saved drafts with every post ready; never auto-pick siblings.
+  const allReady = campaign.posts.every((p) => p.status === "ready" && p.imageUrl)
+  if (!allReady) {
     throw new Error("Finish building all graphics before approving this campaign")
+  }
+  if (
+    campaign.status !== "ready" &&
+    campaign.status !== "saved" &&
+    campaign.status !== "pending_graphics"
+  ) {
+    throw new Error("This campaign cannot be published from its current state")
   }
 
   // See publish-gate.ts for NEW vs LEGACY branding rules.
@@ -90,14 +154,10 @@ export async function decideWeeklyCampaign(opts: {
   campaign.status = "approved"
   campaign.publishedArticleId = articleId
   campaign.decidedAt = new Date().toISOString()
+  campaign.savedAt = undefined
 
-  for (const other of batch.campaigns) {
-    if (other.id === campaign.id) continue
-    if (other.status === "approved" || other.status === "rejected") continue
-    other.status = "rejected"
-    other.decidedAt = campaign.decidedAt
-  }
-  batch.status = "closed"
+  // Publishing one campaign must NOT reject/delete/lock siblings.
+  refreshBatchOpenClosed(batch)
 
   await saveWeeklyCampaignBatch(batch)
   return {
@@ -105,4 +165,25 @@ export async function decideWeeklyCampaign(opts: {
     articleId,
     articlePath: `/whats-new/${articleId}`,
   }
+}
+
+/** Recover a discarded (rejected) campaign back to an editable draft. */
+export async function recoverRejectedCampaign(opts: {
+  batchId: string
+  campaignId: string
+}): Promise<WeeklyCampaignBatch> {
+  const batch = await getWeeklyCampaignBatch(opts.batchId)
+  if (!batch) throw new Error("Campaign batch not found")
+  const campaign = batch.campaigns.find((c) => c.id === opts.campaignId)
+  if (!campaign) throw new Error("Campaign not found")
+  if (campaign.status !== "rejected") {
+    throw new Error("Only discarded campaigns can be recovered as drafts")
+  }
+  const allReady = campaign.posts.every((p) => p.status === "ready" && p.imageUrl)
+  campaign.status = allReady ? "ready" : "pending_graphics"
+  campaign.decidedAt = undefined
+  campaign.publishedArticleId = undefined
+  refreshBatchOpenClosed(batch)
+  await saveWeeklyCampaignBatch(batch)
+  return batch
 }

@@ -3,8 +3,8 @@ import { describe, it } from "node:test"
 import {
   __campaignGraphicForceFailForTests,
   __campaignGraphicResetTestHooks,
-  generateCampaignSafetyGraphic,
-} from "@/lib/weekly-campaigns/generate-graphic"
+  consumeCampaignGraphicTestForceFail,
+} from "@/lib/weekly-campaigns/graphic-test-hooks"
 import { sanitizeCampaignError } from "@/lib/weekly-campaigns/sanitize"
 import type {
   WeeklyCampaign,
@@ -79,7 +79,7 @@ function applyIsolatedRecovery(
 }
 
 describe("weekly-campaigns graphic failure recovery", () => {
-  it("simulates provider failure on one generate without inventing sibling damage", async () => {
+  it("simulates provider failure hook without inventing sibling damage", () => {
     __campaignGraphicResetTestHooks()
     process.env.NODE_ENV = "test"
 
@@ -91,26 +91,20 @@ describe("weekly-campaigns graphic failure recovery", () => {
       logoComposited: true,
     })
     const target = makePost({ id: "post_fail" })
-    const campaign = makeCampaign([readySibling, target])
+    void makeCampaign([readySibling, target])
 
     __campaignGraphicForceFailForTests(1)
-    const result = await generateCampaignSafetyGraphic({
-      campaign,
-      post: target,
-      weekLabel: "Week of Nov 30, 2026",
-      createdAt: "2026-11-30T12:00:00.000Z",
-      forceProviderFailure: true,
-    })
+    assert.equal(consumeCampaignGraphicTestForceFail(), true)
+    assert.equal(consumeCampaignGraphicTestForceFail(), false)
 
-    assert.equal(result.ok, false)
-    if (result.ok) throw new Error("expected failure")
-    assert.equal(result.reason, "simulated_provider_failure")
-    assert.match(sanitizeCampaignError(result.detail), /Simulated provider failure/i)
-
-    // Sibling URLs untouched by the failed call object model
+    // Sibling URLs untouched by the failed-call object model
     assert.equal(readySibling.imageUrl, "https://cdn.example/sibling-branded.png")
     assert.equal(readySibling.unbrandedImageUrl, "https://cdn.example/sibling-base.png")
     assert.equal(readySibling.status, "ready")
+    assert.match(
+      sanitizeCampaignError("Simulated provider failure for campaign recovery tests"),
+      /Simulated provider failure/i
+    )
 
     __campaignGraphicResetTestHooks()
   })

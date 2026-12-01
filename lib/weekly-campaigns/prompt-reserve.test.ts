@@ -45,4 +45,48 @@ describe("campaign brand corner reservation", () => {
       else process.env.SAFERU_AI_PROMPT_MODE = prev
     }
   })
+
+  it("places attached logo bottom-left when campaign logoCorner is set", () => {
+    const prev = process.env.SAFERU_AI_PROMPT_MODE
+    process.env.SAFERU_AI_PROMPT_MODE = "original"
+    try {
+      const prompt = buildImagePrompt({
+        approvedHeadline: "Watch Tree Lights",
+        approvedMessage: "Turn lights off when you leave.",
+        visualConcept: "Living room with Christmas tree",
+        importantVisualDetails: [],
+        visualNotes: "Campaign branding",
+        style: "Let SaferU Decide",
+        hasLogoReference: true,
+        logoCorner: "bottom-left",
+      })
+      assert.match(prompt, /BOTTOM-LEFT/i)
+      assert.match(prompt, /Preserve proportions/i)
+      assert.match(prompt, /clearly visible/i)
+    } finally {
+      if (prev === undefined) delete process.env.SAFERU_AI_PROMPT_MODE
+      else process.env.SAFERU_AI_PROMPT_MODE = prev
+    }
+  })
+
+  it("customer logo reference still defaults to bottom-right", () => {
+    const prev = process.env.SAFERU_AI_PROMPT_MODE
+    process.env.SAFERU_AI_PROMPT_MODE = "original"
+    try {
+      const prompt = buildImagePrompt({
+        approvedHeadline: "Lock Your Doors",
+        approvedMessage: "Check locks before bedtime.",
+        visualConcept: "Front door at night",
+        importantVisualDetails: [],
+        visualNotes: "",
+        style: "Let SaferU Decide",
+        hasLogoReference: true,
+      })
+      assert.match(prompt, /BOTTOM-RIGHT/i)
+      assert.doesNotMatch(prompt, /BOTTOM-LEFT/i)
+    } finally {
+      if (prev === undefined) delete process.env.SAFERU_AI_PROMPT_MODE
+      else process.env.SAFERU_AI_PROMPT_MODE = prev
+    }
+  })
 })
