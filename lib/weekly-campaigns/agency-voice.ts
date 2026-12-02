@@ -1,3 +1,10 @@
+/**
+ * The article can name a real place. The graphic cannot, because departments in
+ * other states post the same picture.
+ */
+export const SHARED_GRAPHIC_PLACE_RULE =
+  'Agencies in different states post the same graphic. whyThisWeek, the summary, and the email to agencies may name a real place from the source, such as Arizona and California seeing flash flooding. The title, headline, words on the graphic, social message, and any lettering in the picture must not name a state, city, county, or region. Say "our area" instead, such as "Our area is getting hit hard. Stay out of flood water."'
+
 /** How a department should sound when it posts a campaign graphic. */
 
 export function agencyVoiceName(audience: string | null | undefined): string {
@@ -37,5 +44,6 @@ A couple of tips can read like this: lock your doors, turn your lights on, bring
 When the reason helps, say it in a few words. Example: keep the tree three feet from the fireplace so a spark does not start a fire. A short action with no explanation is also fine.
 Sometimes, not on every post, leave the literal placeholder [agency name] so the department can type its own name. Example: "[agency name] wishes you a happy New Year." Do not invent a city or department name, and do not put the placeholder on every graphic.
 The headline and the words on the graphic must serve the goal of this article. A holiday article needs a holiday message, not a generic tip that leaves the occasion out. Do not add a different lesson.
+${SHARED_GRAPHIC_PLACE_RULE}
 The social message is what that department pastes under the picture. Sound spoken and specific, not like a press release or a template. No stock openings such as "We encourage everyone" or "This holiday season". No SaferU promotion, no hashtags, and no invented facts.`
 }

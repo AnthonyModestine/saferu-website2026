@@ -1,5 +1,6 @@
 import "server-only"
 
+import { SHARED_GRAPHIC_PLACE_RULE } from "@/lib/weekly-campaigns/agency-voice"
 import { CONCISE_MESSAGING_TARGETS } from "@/lib/weekly-campaigns/creative-brief"
 import {
   campaignChatParams,
@@ -83,6 +84,7 @@ ARTICLE GOAL
 Each campaign has one goal, stated in its title, summary, and whyThisWeek.
 Every headline and on-graphic message must be recognizable as that article. A holiday cooking article needs a holiday cooking message. Do not write a generic tip that could run any week and leave the article's situation out.
 Do not add a side lesson the article is not about.
+${SHARED_GRAPHIC_PLACE_RULE}
 
 VOICE
 Write so the agency who posts it feels like they wrote it.

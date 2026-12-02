@@ -2,7 +2,7 @@ import "server-only"
 
 import { z } from "zod"
 import { researchModel } from "@/lib/graphic-studio/constants"
-import { articleGoalLines } from "@/lib/weekly-campaigns/agency-voice"
+import { articleGoalLines, SHARED_GRAPHIC_PLACE_RULE } from "@/lib/weekly-campaigns/agency-voice"
 import { normalizeMessageFormat } from "@/lib/weekly-campaigns/draft-normalize"
 import { defaultCreativeBrief } from "@/lib/weekly-campaigns/creative-brief"
 import { CONCISE_MESSAGING_TARGETS } from "@/lib/weekly-campaigns/creative-brief"
@@ -227,6 +227,7 @@ export async function expandCampaignFromNotes(opts: {
   const system = `You are SaferU's weekly public-safety content strategist.
 An admin already has a campaign with posts. They want ADDITIONAL posts only — do not rewrite or replace existing ones.
 Write as that department, and every new headline and on-graphic message must serve the goal of this article.
+${SHARED_GRAPHIC_PLACE_RULE}
 ${CONCISE_RULES}
 Captions: Facebook/Instagram ready for a PD/FD.
 Visual concepts must teach the lesson and follow the campaign creative brief (holiday/seasonal cues when relevant).
@@ -315,6 +316,7 @@ export async function replaceCampaignPost(opts: {
   const system = `You are SaferU's weekly public-safety content strategist.
 Replace ONE campaign post with a better version. Follow the campaign creative brief (holiday/seasonal visuals when relevant).
 The new headline and on-graphic message must serve the goal of this article, in that department's voice.
+${SHARED_GRAPHIC_PLACE_RULE}
 ${CONCISE_RULES}
 No third-party commercial logos/brand marks; SaferU logo is AI-embedded from the official logo reference.
 ${dateCtx.promptBlock}

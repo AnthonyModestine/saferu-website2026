@@ -101,6 +101,7 @@ export function formatCurrentEventsBrief(events: NationalCurrentEvent[]): string
     "These were verified for this week. At least one article must teach one of them, name it, and cite its source.",
     "Do not invent a different hurricane, warning, take-back day, or awareness week.",
     "Do not say the whole country is under a local forecast unless the source says that.",
+    "The article may name the states in a source, such as Arizona and California. Graphics must say our area, not those place names.",
     ...lines,
   ].join("\n")
 }
