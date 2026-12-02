@@ -2,6 +2,7 @@ import assert from "node:assert/strict"
 import { describe, it } from "node:test"
 import {
   buildCampaignVisualNotes,
+  campaignPictureLean,
   CAMPAIGN_THIRD_PARTY_BRAND_AVOID,
   defaultCreativeBrief,
   mergeCampaignAvoidList,
@@ -99,8 +100,14 @@ describe("weekly-campaigns creative brief", () => {
       title: "Package safety",
       whyThisWeek: "Holiday deliveries",
     })
-    assert.match(brief.layoutVarietyNotes, /image model chooses/i)
-    assert.doesNotMatch(brief.layoutVarietyNotes, /in order/i)
+    assert.match(brief.layoutVarietyNotes || "", /image model chooses/i)
+    assert.match(brief.layoutVarietyNotes || "", /elf getting pulled over/i)
+    assert.doesNotMatch(brief.layoutVarietyNotes || "", /in order/i)
+    const leans = ["post_a", "post_b", "post_c", "post_d", "post_e", "post_f"].map((id) =>
+      campaignPictureLean(id)
+    )
+    assert.ok(leans.some((lean) => /elf getting pulled over/i.test(lean)))
+    assert.ok(leans.some((lean) => /real scene/i.test(lean)))
   })
 
   it("exposes flexible educational messaging targets for planners", () => {

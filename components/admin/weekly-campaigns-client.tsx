@@ -23,7 +23,8 @@ import {
   Maximize2,
   ImageIcon,
 } from "lucide-react"
-import { isChoosableCampaign } from "@/lib/weekly-campaigns/campaign-choices"
+import { CampaignShareEmail } from "@/components/admin/campaign-share-email"
+import { weekSlotShortfall } from "@/lib/weekly-campaigns/campaign-choices"
 import {
   CAPTION_ADJUSTMENTS,
   type CaptionAdjustmentId,
@@ -243,15 +244,15 @@ export function WeeklyCampaignsClient() {
   }, [load, loadAutomation])
 
   const fillAttempt = useRef<string | null>(null)
-  const choiceCount = batch
-    ? batch.campaigns.filter((campaign) => isChoosableCampaign(campaign.status)).length
+  const slotShortfall = batch
+    ? weekSlotShortfall(batch.campaigns.map((campaign) => campaign.status))
     : 0
 
   useEffect(() => {
     if (loading || !batch || decidingId || planning) return
     if (currentWeekKey && batch.weekKey && batch.weekKey !== currentWeekKey) return
-    if (choiceCount === 0 || choiceCount >= 3) return
-    const key = `${batch.id}:${choiceCount}`
+    if (slotShortfall === 0) return
+    const key = `${batch.id}:${slotShortfall}`
     if (fillAttempt.current === key) return
     fillAttempt.current = key
     const batchId = batch.id
@@ -267,14 +268,14 @@ export function WeeklyCampaignsClient() {
         })
         const data = await res.json().catch(() => ({}))
         if (!res.ok) throw new Error(data.error || "Could not add the missing article")
-        setNotice(data.message || "You have three articles to choose from.")
+        setNotice(data.message || "A new article is ready. Its pictures will be made on Monday.")
         await load()
         await loadAutomation()
       } catch (err) {
         setError(err instanceof Error ? err.message : "Could not add the missing article")
       }
     })()
-  }, [batch, choiceCount, currentWeekKey, decidingId, planning, loading, load, loadAutomation])
+  }, [batch, slotShortfall, currentWeekKey, decidingId, planning, loading, load, loadAutomation])
 
   const serverBusy =
     automation?.state?.phase === "planning" ||
@@ -602,7 +603,7 @@ export function WeeklyCampaignsClient() {
       setBatches((prev) => prev.map((b) => (b.id === next.id ? next : b)))
       if (decision === "approve") {
         setNotice(
-          "Published to What’s New. Sibling campaigns were kept — Save for Later or edit them anytime."
+          "Published to What’s New. It stays on this week, grayed out, until Monday. The email below is ready to send."
         )
       } else if (decision === "save") {
         setNotice("Saved. Only articles you choose appear under Saved.")
@@ -806,7 +807,7 @@ export function WeeklyCampaignsClient() {
     if (
       typeof window !== "undefined" &&
       !window.confirm(
-        `Delete “${post.headline}”? A new post will take its place and its image will start.`
+        `Delete “${post.headline}”? A new post will take its place. Its picture will be made on Monday.`
       )
     ) {
       return
@@ -829,7 +830,7 @@ export function WeeklyCampaignsClient() {
       const data = await res.json().catch(() => ({}))
       if (!res.ok) throw new Error(data.error || "Could not replace the post")
       if (data.batch) setBatch(data.batch as WeeklyCampaignBatch)
-      setNotice(data.message || "A new post is in its place and its image is starting.")
+      setNotice(data.message || "A new post is in its place. Its picture will be made on Monday.")
       await loadAutomation()
     } catch (err) {
       setError(err instanceof Error ? err.message : "Could not replace the post")
@@ -838,33 +839,38 @@ export function WeeklyCampaignsClient() {
     }
   }
 
-  const replaceArticle = async (campaign: WeeklyCampaign, sourceBatch: WeeklyCampaignBatch) => {
+  const deleteArticle = async (campaign: WeeklyCampaign, sourceBatch: WeeklyCampaignBatch) => {
     if (
       typeof window !== "undefined" &&
       !window.confirm(
-        `Delete “${campaign.title}”? A new article will take its place so you still have three to choose from. Its images will start.`
+        `Delete “${campaign.title}”? It leaves this week. A new article will be written in its place. Pictures are made on Monday, not now.`
       )
     ) {
       return
     }
     setDecidingId(campaign.id)
     setError(null)
-    setNotice("Writing a new article…")
+    setNotice("Removing this article…")
     try {
-      const res = await fetch("/api/admin/weekly-campaigns/replace-article", {
+      const res = await fetch("/api/admin/weekly-campaigns/decide", {
         method: "POST",
         credentials: "same-origin",
         headers: { "Content-Type": "application/json" },
-        body: JSON.stringify({ batchId: sourceBatch.id, campaignId: campaign.id }),
+        body: JSON.stringify({
+          batchId: sourceBatch.id,
+          campaignId: campaign.id,
+          decision: "reject",
+        }),
       })
       const data = await res.json().catch(() => ({}))
-      if (!res.ok) throw new Error(data.error || "Could not replace the article")
+      if (!res.ok) throw new Error(data.error || "Could not delete the article")
+      const next = data.batch as WeeklyCampaignBatch
+      setBatch(next)
+      setBatches((prev) => prev.map((item) => (item.id === next.id ? next : item)))
       setLibrarySection("current")
-      setNotice(data.message || "A new article is in its place. Its images are starting.")
-      await load()
-      await loadAutomation()
+      setNotice("Article removed. A replacement will be written. Pictures are made on Monday.")
     } catch (err) {
-      setError(err instanceof Error ? err.message : "Could not replace the article")
+      setError(err instanceof Error ? err.message : "Could not delete the article")
     } finally {
       setDecidingId(null)
     }
@@ -989,7 +995,7 @@ export function WeeklyCampaignsClient() {
       .map((c) => ({ campaign: c, sourceBatch: b }))
   )
   const currentRows = (batch?.campaigns || [])
-    .filter((c) => c.status !== "saved" && c.status !== "approved" && c.status !== "rejected")
+    .filter((c) => c.status !== "saved" && c.status !== "rejected")
     .map((c) => ({ campaign: c, sourceBatch: batch! }))
   const rows =
     librarySection === "current"
@@ -1005,8 +1011,8 @@ export function WeeklyCampaignsClient() {
         <div>
           <h1 className="text-3xl font-bold text-gray-900">Weekly Safety Campaigns</h1>
           <p className="mt-1 max-w-2xl text-sm text-muted-foreground">
-            Three articles are ready each week. Publish the one you want. Redo image makes a new
-            picture. Say more, Say less, and More like us change the words under it.
+            Three articles are ready each week. Publish the one you want and it stays here, grayed
+            out, until Monday brings a new set. Each article includes an email for your Contacts list.
           </p>
         </div>
         <div className="flex gap-2">
@@ -1158,11 +1164,16 @@ export function WeeklyCampaignsClient() {
             const campaignActionBusy =
               decidingId === campaign.id || addingId === campaign.id || redoingId === campaign.id
             const generatingThisCampaign = renderingId === campaign.id
+            const publishedHere = librarySection === "current" && campaign.status === "approved"
 
             return (
               <section
                 key={`${sourceBatch.id}-${campaign.id}`}
-                className="rounded-2xl border border-slate-200 bg-white shadow-sm"
+                className={`rounded-2xl border shadow-sm ${
+                  publishedHere
+                    ? "border-slate-300 bg-slate-100"
+                    : "border-slate-200 bg-white"
+                }`}
               >
                 <header className="space-y-4 border-b border-slate-100 px-6 py-5">
                   <div className="flex flex-wrap items-start justify-between gap-3">
@@ -1264,9 +1275,13 @@ export function WeeklyCampaignsClient() {
                         size="sm"
                         variant="destructive"
                         disabled={campaignActionBusy}
-                        onClick={() => void replaceArticle(campaign, sourceBatch)}
+                        onClick={() => void deleteArticle(campaign, sourceBatch)}
                       >
-                        <Trash2 className="mr-1.5 h-4 w-4" />
+                        {decidingId === campaign.id ? (
+                          <Loader2 className="mr-1.5 h-4 w-4 animate-spin" />
+                        ) : (
+                          <Trash2 className="mr-1.5 h-4 w-4" />
+                        )}
                         Delete article
                       </Button>
                     </div>
@@ -1275,7 +1290,11 @@ export function WeeklyCampaignsClient() {
                   {decided && (
                     <div className="flex flex-wrap items-center gap-2 text-sm text-slate-700">
                       <span>
-                        {campaign.status === "approved" ? "Published" : "Discarded"}
+                        {campaign.status === "approved"
+                          ? publishedHere
+                            ? "Published. It stays here until Monday, when a new set arrives."
+                            : "Published"
+                          : "Discarded"}
                       </span>
                       {campaign.publishedArticleId && (
                         <Button asChild size="sm" variant="secondary">
@@ -1291,7 +1310,17 @@ export function WeeklyCampaignsClient() {
                   )}
                 </header>
 
-                <div className="grid grid-cols-1 gap-6 p-6 md:grid-cols-2 xl:grid-cols-3">
+                <CampaignShareEmail
+                  campaign={campaign}
+                  onNotice={setNotice}
+                  onError={setError}
+                />
+
+                <div
+                  className={`grid grid-cols-1 gap-6 p-6 md:grid-cols-2 xl:grid-cols-3 ${
+                    publishedHere ? "opacity-60" : ""
+                  }`}
+                >
                   {campaign.posts.map((post, postIndex) => {
                     const postBusy = busyPostId === post.id
                     const remaking =

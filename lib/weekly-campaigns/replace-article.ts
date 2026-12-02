@@ -12,7 +12,7 @@ import { gatherNationalCurrentEvents } from "@/lib/weekly-campaigns/current-even
 import { campaignTimingText, offSeasonReason } from "@/lib/weekly-campaigns/season-fit"
 import { agencyCopyRules } from "@/lib/weekly-campaigns/agency-voice"
 import { campaignFromModelJson, normalizeMessageFormat } from "@/lib/weekly-campaigns/draft-normalize"
-import { choosableShortfall, isChoosableCampaign } from "@/lib/weekly-campaigns/campaign-choices"
+import { weekSlotFilled, weekSlotShortfall } from "@/lib/weekly-campaigns/campaign-choices"
 import { weekKeyFor } from "@/lib/weekly-campaigns/schedule"
 import {
   getLatestOpenBatch,
@@ -62,6 +62,8 @@ const campaignSchema = z.object({
     .enum(["police", "fire", "emergency_management", "general"])
     .default("general"),
   posts: z.array(postSchema).min(1).max(6),
+  outreachSubject: z.string().optional().default(""),
+  outreachMessage: z.string().optional().default(""),
 })
 
 function id(prefix: string): string {
@@ -172,6 +174,8 @@ function campaignFromDraft(
     defaultLogoPlacement: "auto",
     defaultLogoSize: "medium",
     agencyAudience: draft.agencyAudience as CampaignAgencyAudience,
+    outreachSubject: draft.outreachSubject.trim() || undefined,
+    outreachMessage: draft.outreachMessage.trim() || undefined,
     publicationStart: start,
     publicationEnd: addDays(start, 6),
     timingReason: draft.whyThisWeek.trim(),
@@ -203,15 +207,16 @@ If one of those events is not already used below, write this article about it an
 
 ${agencyCopyRules("general")}
 Give the article one clear goal in the summary. Set agencyAudience and write every post in that department's voice. The words on each graphic must be recognizable as this article. A holiday article needs a holiday message, not a generic tip that leaves the occasion out. Keep each graphic short enough to read in a couple of seconds. One action, or a couple of tips. Do not overload it.
+Also write outreachSubject and outreachMessage. That email is from SaferU to the agencies on the mailing list. Start the message with Hi {{name}}. Say why this week matters, including the holiday or event when there is one. Tell them the article is ready and include the literal placeholder {{articleUrl}} once. Do not add a signature.
 
 Do not repeat these articles or lessons:
 ${avoidList(batch) || "(none)"}
 
-Write exactly 4 posts. Each post teaches a different action toward the same goal. Vary the writing style and how the words are laid out.
+Write exactly 4 posts. Each post teaches a different action toward the same goal. Vary the writing style and how the words are laid out. The words can be a bit more educational than a slogan, without overloading the graphic. Vary the picture ideas: a real scene, an illustration, and one cartoon with a light joke that still teaches the article, such as an elf getting pulled over. Do not make every post a cartoon.
 No invented statistics, crime trends, laws, phone numbers, or local incidents.
 The image model will design each graphic later. visualConcept is only a picture suggestion.
 
-Return JSON: { "campaign": { "title": "", "summary": "", "theme": "seasonal|weather|crime_trend|holiday|community_safety", "whyThisWeek": "", "agencyAudience": "police|fire|emergency_management|general", "posts": [ { "topic": "", "headline": "", "message": "", "messageFormat": "paragraph|callout|bullets", "visualConcept": "", "importantVisualDetails": [], "caption": "" } ] } }`
+Return JSON: { "campaign": { "title": "", "summary": "", "theme": "seasonal|weather|crime_trend|holiday|community_safety", "whyThisWeek": "", "agencyAudience": "police|fire|emergency_management|general", "outreachSubject": "", "outreachMessage": "Hi {{name}},\\n\\n...\\n\\n{{articleUrl}}", "posts": [ { "topic": "", "headline": "", "message": "", "messageFormat": "paragraph|callout|bullets", "visualConcept": "", "importantVisualDetails": [], "caption": "" } ] } }`
   let draft = await writeReplacement(prompt)
   const reason = offSeasonReason(campaignTimingText(draft), now)
   if (reason) {
@@ -225,10 +230,10 @@ Return JSON: { "campaign": { "title": "", "summary": "", "theme": "seasonal|weat
 }
 
 function choiceCount(batch: WeeklyCampaignBatch): number {
-  return batch.campaigns.filter((campaign) => isChoosableCampaign(campaign.status)).length
+  return batch.campaigns.filter((campaign) => weekSlotFilled(campaign.status)).length
 }
 
-/** Add articles until This week has three the editor can still choose. */
+/** Add articles until This week has three places filled. A published article keeps its place. */
 export async function ensureThreeCampaignChoices(batchId?: string): Promise<{
   batch: WeeklyCampaignBatch
   choices: number
@@ -238,13 +243,13 @@ export async function ensureThreeCampaignChoices(batchId?: string): Promise<{
   if (!batch) throw new Error("Campaign batch not found")
   let added = 0
   let guard = 0
-  while (choosableShortfall(batch.campaigns.map((campaign) => campaign.status)) > 0 && guard < 3) {
+  while (weekSlotShortfall(batch.campaigns.map((campaign) => campaign.status)) > 0 && guard < 3) {
     guard += 1
     try {
       const extra = await writeDifferentArticle(batch)
       const fresh = await getWeeklyCampaignBatch(batch.id)
       if (!fresh) break
-      if (choosableShortfall(fresh.campaigns.map((campaign) => campaign.status)) === 0) {
+      if (weekSlotShortfall(fresh.campaigns.map((campaign) => campaign.status)) === 0) {
         batch = fresh
         break
       }
@@ -274,6 +279,8 @@ export async function replaceCampaignWithNewArticle(opts: {
   if (current.status === "rejected") throw new Error("This article was already removed")
 
   current.status = "rejected"
+  current.decidedAt = new Date().toISOString()
+  await saveWeeklyCampaignBatch(batch)
   const replacement = await writeDifferentArticle(batch)
   const latest = await getWeeklyCampaignBatch(opts.batchId)
   if (!latest) throw new Error("Campaign batch not found")

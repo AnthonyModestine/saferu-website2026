@@ -10,7 +10,10 @@ import {
 } from "@/lib/graphic-studio/logo-composite"
 import { GRAPHIC_WIDTH } from "@/lib/graphic-studio/constants"
 import { bufferToDataUrl, dataUrlToBuffer, loadLogoAsset } from "@/lib/graphic-studio/logo-assets"
-import { normalizeCampaignCreativeBrief } from "@/lib/weekly-campaigns/creative-brief"
+import {
+  campaignPictureLean,
+  normalizeCampaignCreativeBrief,
+} from "@/lib/weekly-campaigns/creative-brief"
 import { campaignImageModel } from "@/lib/weekly-campaigns/campaign-models"
 import { storeGraphicStudioImageFromDataUrl } from "@/lib/graphic-studio/store-image"
 import { consumeCampaignGraphicTestForceFail } from "@/lib/weekly-campaigns/graphic-test-hooks"
@@ -132,14 +135,14 @@ export async function generateCampaignSafetyGraphic(opts: {
   const revision =
     opts.revisionInstructions?.trim() || opts.post.revisionInstructions?.trim() || ""
   const visualNotes = [
-    `DESIGN: You choose the layout, medium, and composition. Use whichever approach teaches this lesson best: photography, illustration, a checklist, a comparison, bold type, or another professional public-safety design.`,
+    `DESIGN: You choose the layout and composition. For this post, lean toward ${campaignPictureLean(opts.post.id)}. A cartoon or a light joke is welcome when it teaches the lesson, such as an elf getting pulled over. A straight scene is welcome when that teaches it better. Do not make every graphic in the campaign the same kind of picture.`,
     `Do not copy one template across the campaign. This post should look like its own graphic.`,
     `TYPE SIZE: The headline and the full safety message must be large enough to read on a phone. Do not shrink the message into small print.`,
     `SAFETY FOCUS: The picture and the words are about this article, not a generic version of the lesson.`,
     `ARTICLE: ${opts.campaign.title}`,
     `ARTICLE GOAL: ${opts.campaign.summary}`,
     `WHY THIS WEEK: ${opts.campaign.whyThisWeek}`,
-    `WORDS: Print the headline and message exactly. You choose how they sit. A resident has a couple of seconds. A couple of tips is fine. Do not overload the graphic. If the words include [agency name], print that placeholder. Do not replace it with a city or department.`,
+    `WORDS: Print the headline and message exactly. You choose how they sit. The words can teach a little more than a slogan, such as why the action matters. A resident has a couple of seconds. A couple of tips is fine. Do not overload the graphic or add tips that are not in the message. If the words include [agency name], print that placeholder. Do not replace it with a city or department.`,
     `SEASON: ${brief.holidaySeasonalContext}`,
     `AUDIENCE: ${opts.campaign.agencyAudience || "general public safety agencies"}`,
     `LOGO: place the attached SaferU wordmark once in the ${reserveCorner} corner. Recolor it — white, black, or another color that fits the picture — when that makes it easier to see. Do not put a white box or any plate behind it. Do not draw a second logo.`,

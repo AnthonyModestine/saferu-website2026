@@ -538,6 +538,25 @@ async function ensureSchemaInner(): Promise<void> {
   await db`CREATE INDEX IF NOT EXISTS idx_admin_contacts_created ON admin_contacts (created_at DESC)`
 
   await db`
+    CREATE TABLE IF NOT EXISTS admin_outreach_sends (
+      id TEXT PRIMARY KEY,
+      subject TEXT NOT NULL,
+      message TEXT NOT NULL,
+      send_all BOOLEAN NOT NULL DEFAULT FALSE,
+      contact_ids TEXT NOT NULL DEFAULT '[]',
+      send_at BIGINT NOT NULL,
+      status TEXT NOT NULL DEFAULT 'scheduled',
+      created_at BIGINT NOT NULL,
+      started_at BIGINT,
+      sent_at BIGINT,
+      sent_count INT NOT NULL DEFAULT 0,
+      failed_count INT NOT NULL DEFAULT 0,
+      error TEXT
+    )
+  `
+  await db`CREATE INDEX IF NOT EXISTS idx_admin_outreach_due ON admin_outreach_sends (status, send_at)`
+
+  await db`
     CREATE TABLE IF NOT EXISTS library_graphics (
       asset_id TEXT PRIMARY KEY,
       filename TEXT NOT NULL,

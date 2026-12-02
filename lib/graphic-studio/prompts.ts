@@ -623,8 +623,9 @@ ${
       ? `THE PICTURE AND THE WORDS
 
 The picture must show this article's situation, not a generic version of the lesson.
+Match the visual idea. Use a real scene, an illustration, or a cartoon. A light joke is welcome when it teaches the lesson, such as an elf getting pulled over. Do not turn every graphic into a cartoon, and do not turn every graphic into a photograph.
 Print the headline and message above. You choose how they are arranged.
-A resident has a couple of seconds. One line is enough when it teaches the action. A couple of tips is fine when the message has them. Do not fill the graphic with text, and do not add tips that are not in the message.
+The words can be a bit more educational than a slogan, such as why the action matters. A resident has a couple of seconds. One line is enough when it teaches the action. A couple of tips is fine when the message has them. Do not fill the graphic with text, and do not add tips that are not in the message.
 Keep the type large enough to read on a phone.`
       : `ONE GRAPHIC = ONE LESSON
 

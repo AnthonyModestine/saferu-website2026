@@ -16,7 +16,24 @@ import { Checkbox } from "@/components/ui/checkbox"
 import { Input } from "@/components/ui/input"
 import { Label } from "@/components/ui/label"
 import { Textarea } from "@/components/ui/textarea"
+import { OutreachSignaturePreview, PlaceholderButtons } from "@/components/admin/outreach-composer"
+import {
+  insertPlaceholder,
+  OUTREACH_DRAFT_STORAGE_KEY,
+} from "@/lib/outreach-email"
 import type { AdminContact } from "@/lib/contacts-store"
+
+type ScheduledJob = {
+  id: string
+  subject: string
+  sendAll: boolean
+  recipientCount: number | null
+  sendAt: number
+  status: "scheduled" | "sending" | "sent" | "failed"
+  sentCount: number
+  failedCount: number
+  error: string | null
+}
 
 export function AdminContactsClient() {
   const fileRef = useRef<HTMLInputElement>(null)
@@ -29,8 +46,13 @@ export function AdminContactsClient() {
   const [sending, setSending] = useState(false)
   const [subject, setSubject] = useState("")
   const [message, setMessage] = useState("")
+  const [sendAt, setSendAt] = useState("")
+  const [jobs, setJobs] = useState<ScheduledJob[]>([])
   const [status, setStatus] = useState<string | null>(null)
   const [error, setError] = useState<string | null>(null)
+  const subjectRef = useRef<HTMLInputElement>(null)
+  const messageRef = useRef<HTMLTextAreaElement>(null)
+  const focusField = useRef<"subject" | "message">("message")
 
   const load = useCallback(async (q = "") => {
     setLoading(true)
@@ -48,9 +70,48 @@ export function AdminContactsClient() {
     }
   }, [])
 
+  const loadJobs = useCallback(async () => {
+    try {
+      const res = await fetch("/api/admin/contacts/scheduled")
+      const data = await res.json()
+      if (res.ok) setJobs(data.jobs || [])
+    } catch {
+      /* the list is optional */
+    }
+  }, [])
+
   useEffect(() => {
     void load()
-  }, [load])
+    void loadJobs()
+    try {
+      const raw = sessionStorage.getItem(OUTREACH_DRAFT_STORAGE_KEY)
+      if (raw) {
+        const draft = JSON.parse(raw) as { subject?: string; message?: string }
+        if (draft.subject) setSubject(draft.subject)
+        if (draft.message) setMessage(draft.message)
+        sessionStorage.removeItem(OUTREACH_DRAFT_STORAGE_KEY)
+      }
+    } catch {
+      sessionStorage.removeItem(OUTREACH_DRAFT_STORAGE_KEY)
+    }
+    void fetch("/api/admin/contacts/scheduled/run", { method: "POST" }).finally(() => {
+      void loadJobs()
+    })
+  }, [load, loadJobs])
+
+  const insertToken = (token: string) => {
+    const field = focusField.current === "subject" ? subjectRef.current : messageRef.current
+    const current = focusField.current === "subject" ? subject : message
+    const start = field?.selectionStart ?? current.length
+    const end = field?.selectionEnd ?? current.length
+    const next = insertPlaceholder(current, start, end, token)
+    if (focusField.current === "subject") setSubject(next.value)
+    else setMessage(next.value)
+    requestAnimationFrame(() => {
+      field?.focus()
+      field?.setSelectionRange(next.cursor, next.cursor)
+    })
+  }
 
   const allSelected = useMemo(
     () => contacts.length > 0 && contacts.every((c) => selected.has(c.id)),
@@ -123,7 +184,7 @@ export function AdminContactsClient() {
     window.location.href = `/api/admin/contacts/export?q=${encodeURIComponent(search)}`
   }
 
-  const handleSend = async (sendAll: boolean) => {
+  const handleSend = async (sendAll: boolean, scheduled = false) => {
     if (!subject.trim() || !message.trim()) {
       setError("Subject and message are required")
       return
@@ -133,9 +194,16 @@ export function AdminContactsClient() {
       setError(sendAll ? "No contacts to email" : "Select at least one contact")
       return
     }
+    if (scheduled && !sendAt) {
+      setError("Pick a time to schedule the email.")
+      return
+    }
+    const when = sendAt ? new Date(sendAt).toLocaleString() : ""
     if (
       !confirm(
-        `Send this email to ${count} contact${count === 1 ? "" : "s"}? This uses Resend and cannot be undone.`
+        scheduled
+          ? `Schedule this email for ${count} contact${count === 1 ? "" : "s"} at ${when}?`
+          : `Send this email to ${count} contact${count === 1 ? "" : "s"} now? This uses Resend and cannot be undone.`
       )
     ) {
       return
@@ -152,21 +220,43 @@ export function AdminContactsClient() {
           message: message.trim(),
           sendAll,
           ids: sendAll ? undefined : [...selected],
+          sendAt: scheduled ? new Date(sendAt).toISOString() : undefined,
         }),
       })
       const data = await res.json()
       if (!res.ok) throw new Error(data.error || "Send failed")
-      setStatus(
-        `Sent ${data.sent} of ${data.total}` +
-          (data.failed ? ` (${data.failed} failed)` : "")
-      )
-      if (data.errors?.length) {
-        setError(data.errors.join(" · "))
+      if (data.scheduled) {
+        setStatus(`Scheduled for ${count} contact${count === 1 ? "" : "s"}. The signature is added when it sends.`)
+        setSendAt("")
+        await loadJobs()
+      } else {
+        setStatus(
+          `Sent ${data.sent} of ${data.total}` +
+            (data.failed ? ` (${data.failed} failed)` : "")
+        )
+        if (data.errors?.length) {
+          setError(data.errors.join(" · "))
+        }
       }
     } catch (e) {
       setError(e instanceof Error ? e.message : "Send failed")
     } finally {
       setSending(false)
+    }
+  }
+
+  const cancelJob = async (id: string) => {
+    setError(null)
+    try {
+      const res = await fetch(`/api/admin/contacts/scheduled?id=${encodeURIComponent(id)}`, {
+        method: "DELETE",
+      })
+      const data = await res.json().catch(() => ({}))
+      if (!res.ok) throw new Error(data.error || "Could not cancel")
+      setStatus("Scheduled email cancelled.")
+      await loadJobs()
+    } catch (e) {
+      setError(e instanceof Error ? e.message : "Could not cancel")
     }
   }
 
@@ -236,8 +326,8 @@ export function AdminContactsClient() {
               Send email
             </CardTitle>
             <CardDescription>
-              Optional placeholders: {"{{name}}"}, {"{{agency}}"}, {"{{email}}"}. Max 500 recipients per
-              send.
+              Use the buttons for {"{{name}}"}, {"{{agency}}"}, and {"{{email}}"}. The signature is added
+              to every email. Max 500 recipients per send.
             </CardDescription>
           </CardHeader>
           <CardContent className="space-y-3">
@@ -245,7 +335,11 @@ export function AdminContactsClient() {
               <Label htmlFor="contact-subject">Subject</Label>
               <Input
                 id="contact-subject"
+                ref={subjectRef}
                 value={subject}
+                onFocus={() => {
+                  focusField.current = "subject"
+                }}
                 onChange={(e) => setSubject(e.target.value)}
                 placeholder="SaferU update for {{agency}}"
               />
@@ -254,17 +348,36 @@ export function AdminContactsClient() {
               <Label htmlFor="contact-message">Message</Label>
               <Textarea
                 id="contact-message"
+                ref={messageRef}
                 value={message}
+                onFocus={() => {
+                  focusField.current = "message"
+                }}
                 onChange={(e) => setMessage(e.target.value)}
                 rows={6}
                 placeholder={"Hi {{name}},\n\n…"}
               />
             </div>
+            <PlaceholderButtons onInsert={insertToken} disabled={sending} />
+            <OutreachSignaturePreview />
+            <div className="space-y-1.5">
+              <Label htmlFor="contact-send-at">Send at</Label>
+              <Input
+                id="contact-send-at"
+                type="datetime-local"
+                value={sendAt}
+                onChange={(e) => setSendAt(e.target.value)}
+              />
+              <p className="text-xs text-muted-foreground">
+                Leave this blank to send now. A scheduled email goes out at that time, or within 15
+                minutes after.
+              </p>
+            </div>
             <div className="flex flex-wrap gap-2">
               <Button
                 type="button"
                 disabled={sending || selected.size === 0}
-                onClick={() => void handleSend(false)}
+                onClick={() => void handleSend(false, false)}
               >
                 {sending ? <Loader2 className="mr-2 h-4 w-4 animate-spin" /> : <Mail className="mr-2 h-4 w-4" />}
                 Send to selected ({selected.size})
@@ -273,11 +386,46 @@ export function AdminContactsClient() {
                 type="button"
                 variant="outline"
                 disabled={sending || contacts.length === 0}
-                onClick={() => void handleSend(true)}
+                onClick={() => void handleSend(true, false)}
               >
                 Send to all listed ({contacts.length})
               </Button>
+              <Button
+                type="button"
+                variant="secondary"
+                disabled={sending || !sendAt || (selected.size === 0 && contacts.length === 0)}
+                onClick={() => void handleSend(selected.size === 0, true)}
+              >
+                Schedule {selected.size > 0 ? "selected" : "all listed"}
+              </Button>
             </div>
+            {jobs.length > 0 ? (
+              <ul className="space-y-2 border-t pt-3 text-sm">
+                {jobs.map((job) => (
+                  <li key={job.id} className="flex flex-wrap items-center justify-between gap-2">
+                    <span>
+                      <span className="font-medium">{job.subject}</span>
+                      <span className="text-muted-foreground">
+                        {" "}
+                        · {job.status} ·{" "}
+                        {new Date(job.sendAt).toLocaleString("en-US", {
+                          timeZone: "America/New_York",
+                          dateStyle: "medium",
+                          timeStyle: "short",
+                        })}{" "}
+                        Eastern
+                        {job.status === "sent" ? ` · sent ${job.sentCount}` : ""}
+                      </span>
+                    </span>
+                    {job.status === "scheduled" ? (
+                      <Button type="button" size="sm" variant="ghost" onClick={() => void cancelJob(job.id)}>
+                        Cancel
+                      </Button>
+                    ) : null}
+                  </li>
+                ))}
+              </ul>
+            ) : null}
           </CardContent>
         </Card>
       </div>

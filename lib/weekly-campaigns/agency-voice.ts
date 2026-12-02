@@ -32,7 +32,7 @@ export function articleGoalLines(campaign: {
 export function agencyCopyRules(audience: string | null | undefined): string {
   const who = agencyVoiceName(audience)
   return `Write as ${who} posting on their own page. A reader should believe someone at that department wrote it.
-Vary the writing style and the layout of the words. Mix the length across the article: one short line, one line that says why the action matters, and one graphic with a couple of tips. A resident should get it in a couple of seconds. Do not overload it, and do not open two posts the same way.
+Vary the writing style and the layout of the words. Mix the length across the article: one short line, one line that teaches a little more by saying why the action matters, and one graphic with a couple of tips. A resident should get it in a couple of seconds. The words can be a bit more educational than a slogan, but do not overload the graphic or turn it into a lesson plan. Do not open two posts the same way.
 A couple of tips can read like this: lock your doors, turn your lights on, bring packages in.
 When the reason helps, say it in a few words. Example: keep the tree three feet from the fireplace so a spark does not start a fire. A short action with no explanation is also fine.
 Sometimes, not on every post, leave the literal placeholder [agency name] so the department can type its own name. Example: "[agency name] wishes you a happy New Year." Do not invent a city or department name, and do not put the placeholder on every graphic.

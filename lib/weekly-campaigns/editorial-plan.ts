@@ -95,10 +95,10 @@ ${CONCISE_MESSAGING_TARGETS.guidance}
 Headline: ${CONCISE_MESSAGING_TARGETS.headlineWords}.
 Words on the graphic: ${CONCISE_MESSAGING_TARGETS.supportingWords}.
 Together: ${CONCISE_MESSAGING_TARGETS.totalWords}.
-A resident only has a couple of seconds. Teach one action, or a couple of tips when that is clearer. Do not overload the graphic.
+A resident only has a couple of seconds. The words can teach a little more than a slogan when a short reason helps. Teach one action, or a couple of tips when that is clearer. Do not overload the graphic.
 Each post teaches a different action that still belongs to this article.
 messageFormat may be "paragraph", "callout", or "bullets". Use whichever fits. Do not treat that field as a layout order.
-visualConcept is only a picture suggestion. The image model chooses the design.
+visualConcept is a picture suggestion. Vary it across the posts: a real scene, an illustration, and at least one cartoon with a light joke that still teaches the article, such as an elf getting pulled over for drinking and driving. Do not make every post a cartoon or a joke. The image model chooses the final design.
 
 PAIRED SOCIAL MESSAGE
 ${CONCISE_MESSAGING_TARGETS.captionWords}.
@@ -114,11 +114,12 @@ whyThisWeek is required.
 Every post needs its own topic. Do not leave topic blank.
 creativeBrief.motifs, creativeBrief.include, and creativeBrief.avoid are arrays of short strings, not one paragraph.
 Include agencyAudience (police | fire | emergency_management | general), publicationStart and publicationEnd as YYYY-MM-DD, relevantEvent, timingReason, evergreen, and sources.
+Also include outreachSubject and outreachMessage for the email SaferU sends to its contact list about this article. Start outreachMessage with Hi {{name}}. Mention why this week, including the holiday or real event when there is one. Include the literal placeholder {{articleUrl}} once as the article link. Do not write a signature.
 Do not prescribe a layout sequence. The image model decides each graphic.
 SaferU's real logo is attached later at the bottom-left or bottom-right. Do not invent badges.
 
 Return JSON only in this shape:
-{"weekLabel":"","savedRecommendations":[{"campaignId":"","reason":""}],"campaigns":[{"title":"","summary":"the goal of this article","theme":"community_safety","whyThisWeek":"","agencyAudience":"police","publicationStart":"YYYY-MM-DD","publicationEnd":"YYYY-MM-DD","relevantEvent":"","timingReason":"","evergreen":false,"sources":[{"name":"","url":""}],"creativeBrief":{"holidaySeasonalContext":"","visualIdentity":"","palette":"","setting":"","motifs":[""],"photoIllustrationDirection":"","typography":"","tone":"","include":[""],"avoid":[""],"brandingRequirements":"","layoutVarietyNotes":""},"posts":[{"topic":"","headline":"","message":"words on the graphic that serve the article goal","messageFormat":"paragraph","visualConcept":"","importantVisualDetails":[""],"caption":"what the department posts under the graphic"}]}]}`
+{"weekLabel":"","savedRecommendations":[{"campaignId":"","reason":""}],"campaigns":[{"title":"","summary":"the goal of this article","theme":"community_safety","whyThisWeek":"","agencyAudience":"police","publicationStart":"YYYY-MM-DD","publicationEnd":"YYYY-MM-DD","relevantEvent":"","timingReason":"","evergreen":false,"sources":[{"name":"","url":""}],"outreachSubject":"","outreachMessage":"Hi {{name}},\\n\\n{{articleUrl}}","creativeBrief":{"holidaySeasonalContext":"","visualIdentity":"","palette":"","setting":"","motifs":[""],"photoIllustrationDirection":"","typography":"","tone":"","include":[""],"avoid":[""],"brandingRequirements":"","layoutVarietyNotes":""},"posts":[{"topic":"","headline":"","message":"words on the graphic that serve the article goal","messageFormat":"paragraph","visualConcept":"","importantVisualDetails":[""],"caption":"what the department posts under the graphic"}]}]}`
 }
 
 async function completeDraft(prompt: string): Promise<{ raw: string; model: string }> {

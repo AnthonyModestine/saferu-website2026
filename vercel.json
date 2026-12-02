@@ -14,6 +14,12 @@
       "timezone": "America/New_York",
       "path": "/api/cron/weekly-campaigns",
       "requestMethod": "GET"
+    },
+    "outreach-email": {
+      "schedule": "*/15 * * * *",
+      "timezone": "America/New_York",
+      "path": "/api/cron/outreach-email",
+      "requestMethod": "GET"
     }
   }
 }

@@ -25,6 +25,7 @@ describe("focus a graphic on its article", () => {
     assert.match(prompt, /couple of seconds/i)
     assert.match(prompt, /\[agency name\]/)
     assert.match(prompt, /why the action matters/i)
+    assert.match(prompt, /a bit more educational/i)
     assert.doesNotMatch(prompt, /15–35/)
     assert.doesNotMatch(prompt, /3–10/)
   })

@@ -29,6 +29,8 @@ export const campaignDraftSchema = z.object({
         relevantEvent: z.string().optional().default(""),
         timingReason: z.string().min(1),
         evergreen: z.boolean().optional().default(false),
+        outreachSubject: z.string().optional().default(""),
+        outreachMessage: z.string().optional().default(""),
         sources: z
           .array(
             z.object({

@@ -79,7 +79,7 @@ export function defaultCreativeBrief(opts: {
           ? ["weather cues", "protective action"]
           : ["clear hazard or safer action"],
     photoIllustrationDirection:
-      "Polished educational social graphic — photographic realism or clean illustration that teaches at a glance",
+      "Mix the look across the article. Some posts are a real scene, some a clean illustration, and some a cartoon with a light joke that still teaches the lesson, such as an elf getting pulled over for drinking and driving. Do not make every graphic a cartoon, and do not make every graphic a photograph.",
     typography: "Clean professional type; headline larger than support; phone-readable",
     tone: "Calm, helpful police/fire community voice — timely, not generic PSA slogans",
     include: [
@@ -91,7 +91,7 @@ export function defaultCreativeBrief(opts: {
     brandingRequirements:
       "SaferU logo is the ONLY intentional branding. When the official SaferU logo PNG is attached as a visual reference, you MUST incorporate THAT exact logo into the design at the chosen bottom corner (bottom-left OR bottom-right only): clearly visible, preserve proportions (scale only). Recolor the wordmark — white, black, or another fitting color — when that makes it easier to see. NEVER add a white box, colored square, rectangle, plate, pill, or backdrop behind the logo. Do not invent badges/seals, fake SaferU marks, or third-party logos.",
     layoutVarietyNotes:
-      "The image model chooses the layout, medium, and composition for each post. Do not assign a fixed template. Keep the headline and safety message large enough to read on a phone, show the specific safety action, and avoid making every graphic in the campaign look the same.",
+      "The image model chooses the layout and composition for each post. Vary the medium: a real scene, an illustration, or a cartoon with a light joke that still teaches the lesson, such as an elf getting pulled over. Do not assign a fixed template, and do not make every graphic the same kind of picture. Keep the headline and safety message large enough to read on a phone.",
   }
 }
 
@@ -193,6 +193,19 @@ export function buildCampaignVisualNotes(opts: {
  * Flexible educational messaging guidelines for planners — targets, not rigid locks.
  * Layout and length may vary per post; keep phone-readable and educational.
  */
+const PICTURE_LEANS = [
+  "a real scene residents recognize",
+  "a clean illustration",
+  "a cartoon with a light joke that still teaches the lesson, such as an elf getting pulled over for drinking and driving",
+] as const
+
+/** A different picture style for each post, so a campaign is not all photographs or all cartoons. */
+export function campaignPictureLean(postId: string): string {
+  let n = 0
+  for (let i = 0; i < postId.length; i++) n = (n + postId.charCodeAt(i)) % PICTURE_LEANS.length
+  return PICTURE_LEANS[n] || PICTURE_LEANS[0]
+}
+
 export const CONCISE_MESSAGING_TARGETS = {
   headlineWords: "short enough to read at a glance",
   supportingWords: "one clear thought, or a couple of tips when that teaches it better",
@@ -201,5 +214,5 @@ export const CONCISE_MESSAGING_TARGETS = {
   captionWords:
     "the social message under the picture; a little more than the graphic when that helps, still about this article",
   guidance:
-    "The headline and the words on the graphic must be about this article, not a generic version of the lesson. If the article is holiday cooking fire safety, the graphic should read as a holiday cooking message, not a year-round kitchen tip that never mentions the holiday. You choose the wording and the layout. Mix the length: one short line, one line that says why, and one set of a couple of tips. Sometimes say why, such as keeping the tree three feet from the fireplace so a spark does not start a fire. Sometimes, not always, leave the literal placeholder [agency name] so the department can type its own name. Do not overload the graphic. Do not pad copy to hit a word count.",
+    "The headline and the words on the graphic must be about this article, not a generic version of the lesson. If the article is holiday cooking fire safety, the graphic should read as a holiday cooking message, not a year-round kitchen tip that never mentions the holiday. You choose the wording and the layout. Mix the length: one short line, one line that says why, and one set of a couple of tips. The words can be a bit more educational than a slogan when a short reason helps, such as keeping the tree three feet from the fireplace so a spark does not start a fire. Do not overload the graphic or turn it into a lesson plan. Sometimes, not always, leave the literal placeholder [agency name] so the department can type its own name. Do not pad copy to hit a word count.",
 } as const

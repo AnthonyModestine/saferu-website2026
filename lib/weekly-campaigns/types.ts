@@ -185,6 +185,10 @@ export type WeeklyCampaign = {
   sources?: CampaignSource[]
   /** Unresolved editorial issues. Does not block saving. */
   reviewFlags?: string[]
+  /** Subject for the Contacts email about this article. Signature is added at send time. */
+  outreachSubject?: string
+  /** Body for the Contacts email. May include {{name}}, {{agency}}, {{email}}, and {{articleUrl}}. */
+  outreachMessage?: string
   /**
    * Proposed posts from Add Posts (review step) — not yet appended.
    */

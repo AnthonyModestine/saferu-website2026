@@ -218,6 +218,8 @@ export async function planWeeklyCampaignBatch(): Promise<WeeklyCampaignBatch> {
       timingReason: c.timingReason,
       evergreen: c.evergreen,
       sources: cleanSources(c.sources || []),
+      outreachSubject: c.outreachSubject.trim() || undefined,
+      outreachMessage: c.outreachMessage.trim() || undefined,
     }
   })
 
