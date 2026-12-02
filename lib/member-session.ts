@@ -198,7 +198,7 @@ async function clearSessionCookie(
 }
 
 /** Expire both the host-only cookie and the shared .saferu.com cookie. */
-export function memberSessionClearHeaders(host: string): string[] {
+export async function memberSessionClearHeaders(host: string): Promise<string[]> {
   const secure = process.env.NODE_ENV === "production" ? "; Secure" : ""
   const base = `${COOKIE_NAME}=; Path=/; Max-Age=0; HttpOnly; SameSite=Lax${secure}`
   const name = host.split(":")[0].toLowerCase()
