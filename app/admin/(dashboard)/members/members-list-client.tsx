@@ -1,6 +1,6 @@
 "use client"
 
-import React, { useState } from "react"
+import React, { useEffect, useState } from "react"
 import { useRouter } from "next/navigation"
 import { Card, CardContent, CardDescription, CardHeader, CardTitle } from "@/components/ui/card"
 import { Button } from "@/components/ui/button"
@@ -29,7 +29,7 @@ import {
   SelectTrigger,
   SelectValue,
 } from "@/components/ui/select"
-import { Download, Users, CreditCard, XCircle, Trash2, Plus, ChevronDown, Sparkles, Search, UserX, UserCheck, Filter, KeyRound } from "lucide-react"
+import { Download, CreditCard, XCircle, Trash2, Plus, ChevronDown, ChevronRight, Sparkles, Search, UserX, UserCheck, KeyRound } from "lucide-react"
 import type { MemberRow, MemberPaymentStatus } from "@/lib/admin-members"
 import { deleteMember, addMemberAdmin, grantPioTrial, grantGenerationPack, setMemberDisabled, setMemberTemporaryPassword } from "@/lib/admin-members"
 import { MemberTokenUsagePanel } from "@/components/admin/member-token-usage-panel"
@@ -49,11 +49,6 @@ function trialStatus(m: MemberRow): string | null {
   const daysLeft = Math.ceil((m.trialEndAt - now) / (24 * 60 * 60))
   const endDate = formatDate(m.trialEndAt)
   return daysLeft <= 1 ? `Press Center trial until ${endDate}` : `Press Center trial: ${daysLeft} days left (expires ${endDate})`
-}
-
-function isOnActiveTrial(m: MemberRow): boolean {
-  if (!m.trialEndAt) return false
-  return m.trialEndAt > Math.floor(Date.now() / 1000)
 }
 
 function tokenInfo(m: MemberRow) {
@@ -177,9 +172,10 @@ interface Props {
   initialMembers: MemberRow[]
   total: number
   error?: string
+  unseenIds?: string[]
 }
 
-export function MembersListClient({ initialMembers, total, error }: Props) {
+export function MembersListClient({ initialMembers, total, error, unseenIds = [] }: Props) {
   const router = useRouter()
   const [deletingId, setDeletingId] = useState<string | null>(null)
   const [deleteError, setDeleteError] = useState<string | null>(null)
@@ -202,12 +198,17 @@ export function MembersListClient({ initialMembers, total, error }: Props) {
   const [tempPasswordError, setTempPasswordError] = useState<string | null>(null)
   const [tempPasswordSuccess, setTempPasswordSuccess] = useState<string | null>(null)
   const [filterPaid, setFilterPaid] = useState<"all" | "active" | "past" | "never">("all")
-  const [filterTrial, setFilterTrial] = useState<"all" | "on_trial" | "not_on_trial">("all")
-  const [filterJoined, setFilterJoined] = useState<"newest" | "oldest">("newest")
-  const [filterDateRange, setFilterDateRange] = useState<"all" | "7d" | "30d" | "90d">("all")
   const [packGranting, setPackGranting] = useState<string | null>(null)
   const [packError, setPackError] = useState<string | null>(null)
-  const [usageExpandedId, setUsageExpandedId] = useState<string | null>(null)
+  const [expandedId, setExpandedId] = useState<string | null>(null)
+  const [historyId, setHistoryId] = useState<string | null>(null)
+  const unseen = new Set(unseenIds)
+  const unseenKey = unseenIds.join(",")
+
+  useEffect(() => {
+    if (!unseenKey) return
+    void fetch("/api/admin/members/seen", { method: "POST", credentials: "same-origin" })
+  }, [unseenKey])
 
   const handleAddMember = async (e: React.FormEvent) => {
     e.preventDefault()
@@ -374,54 +375,33 @@ export function MembersListClient({ initialMembers, total, error }: Props) {
   const isExample = total === 0
 
   const query = searchQuery.trim().toLowerCase()
-  const now = Math.floor(Date.now() / 1000)
-  const dateRangeCutoff =
-    filterDateRange === "7d" ? now - 7 * 24 * 3600
-    : filterDateRange === "30d" ? now - 30 * 24 * 3600
-    : filterDateRange === "90d" ? now - 90 * 24 * 3600
-    : 0
 
-  let filteredMembers = membersToShow.filter((m) => {
-    if (query) {
-      const email = (m.email ?? "").toLowerCase()
-      const name = (m.name ?? "").toLowerCase()
-      const id = (m.id ?? "").toLowerCase()
-      if (!email.includes(query) && !name.includes(query) && !id.includes(query)) return false
-    }
-    if (filterPaid === "active" && m.paymentStatus !== "active") return false
-    if (filterPaid === "past" && m.paymentStatus !== "past") return false
-    if (filterPaid === "never" && m.paymentStatus !== "never") return false
-    if (filterTrial === "on_trial" && !isOnActiveTrial(m)) return false
-    if (filterTrial === "not_on_trial" && isOnActiveTrial(m)) return false
-    if (dateRangeCutoff > 0 && m.createdAt < dateRangeCutoff) return false
-    return true
-  })
-
-  filteredMembers = [...filteredMembers].sort((a, b) =>
-    filterJoined === "newest" ? b.createdAt - a.createdAt : a.createdAt - b.createdAt
-  )
+  const filteredMembers = membersToShow
+    .filter((m) => {
+      if (query) {
+        const email = (m.email ?? "").toLowerCase()
+        const name = (m.name ?? "").toLowerCase()
+        const id = (m.id ?? "").toLowerCase()
+        if (!email.includes(query) && !name.includes(query) && !id.includes(query)) return false
+      }
+      if (filterPaid === "active" && m.paymentStatus !== "active") return false
+      if (filterPaid === "past" && m.paymentStatus !== "past") return false
+      if (filterPaid === "never" && m.paymentStatus !== "never") return false
+      return true
+    })
+    .sort((a, b) => b.createdAt - a.createdAt)
 
   return (
     <Card>
       <CardHeader className="flex flex-row items-center justify-between space-y-0">
         <div>
           <CardTitle>
-            All members {total > 0 ? `(${total})` : ""}
-            {isExample && (
-              <span className="ml-2 rounded bg-amber-100 px-2 py-0.5 text-xs font-normal text-amber-800">
-                Example data
-              </span>
-            )}
+            {isExample ? "Example members" : "People"}
           </CardTitle>
           <CardDescription>
-            {total > 0 && (
-              <>
-                {initialMembers.filter((m) => m.paymentStatus === "active").length} currently paying ·{" "}
-                {initialMembers.filter((m) => m.paymentStatus === "past").length} paid in the past.{" "}
-              </>
-            )}
-            {isExample && "Showing example rows. Real members appear when people sign up or pay. "}
-            Delete members with the row action. Export downloads all members to CSV (email, name, customer ID, payment status, access, join date). No passwords or card details.
+            {isExample
+              ? "Real members show up here when someone signs up."
+              : "Open a person to see tokens and account actions."}
           </CardDescription>
         </div>
         <div className="flex shrink-0 gap-2">
@@ -621,51 +601,18 @@ export function MembersListClient({ initialMembers, total, error }: Props) {
               className="pl-9"
             />
           </div>
-          <div className="flex flex-wrap items-center gap-2">
-            <Filter className="h-4 w-4 text-muted-foreground shrink-0" />
-            <Select value={filterPaid} onValueChange={(v) => setFilterPaid(v as "all" | "active" | "past" | "never")}>
-              <SelectTrigger className="w-[160px]" size="sm">
-                <SelectValue placeholder="Payment" />
-              </SelectTrigger>
-              <SelectContent>
-                <SelectItem value="all">All payments</SelectItem>
-                <SelectItem value="active">Currently paying</SelectItem>
-                <SelectItem value="past">Paid (past)</SelectItem>
-                <SelectItem value="never">Never paid</SelectItem>
-              </SelectContent>
-            </Select>
-            <Select value={filterTrial} onValueChange={(v) => setFilterTrial(v as "all" | "on_trial" | "not_on_trial")}>
-              <SelectTrigger className="w-[130px]" size="sm">
-                <SelectValue placeholder="Trial" />
-              </SelectTrigger>
-              <SelectContent>
-                <SelectItem value="all">All</SelectItem>
-                <SelectItem value="on_trial">On trial</SelectItem>
-                <SelectItem value="not_on_trial">Not on trial</SelectItem>
-              </SelectContent>
-            </Select>
-            <Select value={filterJoined} onValueChange={(v) => setFilterJoined(v as "newest" | "oldest")}>
-              <SelectTrigger className="w-[140px]" size="sm">
-                <SelectValue placeholder="Date joined" />
-              </SelectTrigger>
-              <SelectContent>
-                <SelectItem value="newest">Newest first</SelectItem>
-                <SelectItem value="oldest">Oldest first</SelectItem>
-              </SelectContent>
-            </Select>
-            <Select value={filterDateRange} onValueChange={(v) => setFilterDateRange(v as "all" | "7d" | "30d" | "90d")}>
-              <SelectTrigger className="w-[120px]" size="sm">
-                <SelectValue placeholder="Joined" />
-              </SelectTrigger>
-              <SelectContent>
-                <SelectItem value="all">All time</SelectItem>
-                <SelectItem value="7d">Last 7 days</SelectItem>
-                <SelectItem value="30d">Last 30 days</SelectItem>
-                <SelectItem value="90d">Last 90 days</SelectItem>
-              </SelectContent>
-            </Select>
-          </div>
-          {(query || filterPaid !== "all" || filterTrial !== "all" || filterDateRange !== "all") && (
+          <Select value={filterPaid} onValueChange={(v) => setFilterPaid(v as "all" | "active" | "past" | "never")}>
+            <SelectTrigger className="w-[160px]" size="sm">
+              <SelectValue placeholder="Payment" />
+            </SelectTrigger>
+            <SelectContent>
+              <SelectItem value="all">All payments</SelectItem>
+              <SelectItem value="active">Currently paying</SelectItem>
+              <SelectItem value="past">Paid (past)</SelectItem>
+              <SelectItem value="never">Never paid</SelectItem>
+            </SelectContent>
+          </Select>
+          {(query || filterPaid !== "all") && (
             <span className="text-sm text-muted-foreground">
               Showing {filteredMembers.length} of {membersToShow.length} members
             </span>
@@ -675,65 +622,63 @@ export function MembersListClient({ initialMembers, total, error }: Props) {
           <table className="w-full text-sm">
             <thead>
               <tr className="border-b border-gray-200 text-left text-gray-500">
-                <th className="pb-3 pr-4 font-medium">Email</th>
+                <th className="w-8 pb-3 pr-2 font-medium" />
                 <th className="pb-3 pr-4 font-medium">Name</th>
+                <th className="pb-3 pr-4 font-medium">Email</th>
                 <th className="pb-3 pr-4 font-medium">Payment</th>
-                <th className="pb-3 pr-4 font-medium">Access</th>
-                <th className="pb-3 pr-4 font-medium">AI tokens</th>
-                <th className="pb-3 pr-4 font-medium">Joined</th>
-                <th className="pb-3 pr-4 font-medium">Last login</th>
-                <th className="pb-3 pr-4 font-medium">Status</th>
-                <th className="pb-3 pr-4 font-medium text-right">Actions</th>
+                <th className="pb-3 font-medium">Joined</th>
               </tr>
             </thead>
             <tbody>
               {filteredMembers.length === 0 ? (
                 <tr>
-                  <td colSpan={9} className="py-12 text-center text-muted-foreground">
-                    {filteredMembers.length === 0 && membersToShow.length > 0
-                      ? "No members match the current filters. Try changing Payment, Trial, or Date joined."
-                      : query
-                        ? "No members match your search. Try a different email, name, or customer ID."
-                        : "No members yet."}
+                  <td colSpan={5} className="py-12 text-center text-muted-foreground">
+                    {membersToShow.length > 0
+                      ? "No members match this search."
+                      : "No members yet."}
                   </td>
                 </tr>
               ) : (
-                filteredMembers.map((m) => (
+                filteredMembers.map((m) => {
+                const open = expandedId === m.id
+                return (
                 <React.Fragment key={m.id}>
                 <tr
-                  className={`border-b border-gray-100 ${isExample && m.id.startsWith("example_") ? "bg-amber-50/50" : ""}`}
+                  className={`cursor-pointer border-b border-gray-100 hover:bg-slate-50 ${open ? "bg-slate-50" : ""} ${isExample && m.id.startsWith("example_") ? "bg-amber-50/50" : ""}`}
+                  onClick={() => setExpandedId(open ? null : m.id)}
                 >
-                  <td className="py-3 pr-4 text-gray-900">{m.email ?? "—"}</td>
-                  <td className="py-3 pr-4 text-gray-700">{m.name ?? "—"}</td>
+                  <td className="py-3 pr-2 text-gray-400">
+                    {open ? <ChevronDown className="h-4 w-4" /> : <ChevronRight className="h-4 w-4" />}
+                  </td>
+                  <td className="py-3 pr-4 font-medium text-gray-900">
+                    <span className="inline-flex items-center gap-2">
+                      {unseen.has(m.id) && (
+                        <span className="h-2 w-2 shrink-0 rounded-full bg-red-500" aria-label="New member" />
+                      )}
+                      {m.name ?? "—"}
+                    </span>
+                  </td>
+                  <td className="py-3 pr-4 text-gray-700">{m.email ?? "—"}</td>
                   <td className="py-3 pr-4">
                     <PaymentBadge status={m.paymentStatus} />
                   </td>
-                  <td className="py-3 pr-4 text-gray-700">{m.access}</td>
-                  <td className="py-3 pr-4">
-                    <TokensCell m={m} />
-                  </td>
-                  <td className="py-3 pr-4 text-gray-500">{formatDate(m.createdAt)}</td>
-                  <td className="py-3 pr-4 text-gray-500">
-                    {m.lastLoginAt ? formatDate(m.lastLoginAt) : "—"}
-                  </td>
-                  <td className="py-3 pr-4 text-gray-600">
-                    <div className="flex flex-wrap items-center gap-1.5">
-                      {m.disabled && (
-                        <span className="inline-flex items-center gap-1 rounded-full bg-red-100 px-2 py-0.5 text-xs text-red-800">
-                          <UserX className="h-3.5 w-3.5" />
-                          Disabled
-                        </span>
-                      )}
-                      {trialStatus(m) && (
-                        <span className="inline-flex items-center gap-1 rounded-full bg-violet-100 px-2 py-0.5 text-xs text-violet-800">
-                          <Sparkles className="h-3.5 w-3.5" />
-                          {trialStatus(m)}
-                        </span>
-                      )}
-                      {!m.disabled && !trialStatus(m) && <span className="text-muted-foreground">—</span>}
-                    </div>
-                  </td>
-                  <td className="py-3 pl-4 text-right">
+                  <td className="py-3 text-gray-500">{formatDate(m.createdAt)}</td>
+                </tr>
+                {open && (
+                  <tr className="border-b border-gray-100 bg-slate-50">
+                    <td colSpan={5} className="px-4 py-4">
+                      <div className="grid gap-4 sm:grid-cols-2" onClick={(event) => event.stopPropagation()}>
+                        <div className="space-y-2 text-sm text-gray-700">
+                          <p><span className="text-gray-500">Access:</span> {m.access}</p>
+                          <p><span className="text-gray-500">Last login:</span> {m.lastLoginAt ? formatDate(m.lastLoginAt) : "—"}</p>
+                          {m.disabled && <p className="text-red-700">Disabled</p>}
+                          {trialStatus(m) && <p>{trialStatus(m)}</p>}
+                          <div>
+                            <p className="mb-1 text-gray-500">Tokens</p>
+                            <TokensCell m={m} />
+                          </div>
+                        </div>
+                        <div className="flex justify-start sm:justify-end">
                     <DropdownMenu>
                       <DropdownMenuTrigger asChild>
                         <Button
@@ -750,11 +695,6 @@ export function MembersListClient({ initialMembers, total, error }: Props) {
                       <DropdownMenuContent align="end">
                         {m.email && !m.id.startsWith("example_") && (
                           <>
-                            <DropdownMenuItem onClick={() => setUsageExpandedId((prev) => (prev === m.id ? null : m.id))}>
-                              <Sparkles className="mr-2 h-4 w-4" />
-                              {usageExpandedId === m.id ? "Hide token usage" : "Token usage history"}
-                            </DropdownMenuItem>
-                            <DropdownMenuSeparator />
                             <DropdownMenuItem
                               onClick={() => handleGrantTrial(m, 7)}
                               disabled={trialGranting === `${m.id}-7`}
@@ -833,21 +773,23 @@ export function MembersListClient({ initialMembers, total, error }: Props) {
                         </DropdownMenuItem>
                       </DropdownMenuContent>
                     </DropdownMenu>
-                  </td>
-                </tr>
-                {m.email && !m.id.startsWith("example_") && (
-                  <tr className="border-b border-gray-100">
-                    <td colSpan={9} className="pb-3 pt-0">
-                      <MemberTokenUsagePanel
-                        email={m.email}
-                        open={usageExpandedId === m.id}
-                        onToggle={() => setUsageExpandedId((prev) => (prev === m.id ? null : m.id))}
-                      />
+                        </div>
+                      </div>
+                      {m.email && !m.id.startsWith("example_") && (
+                        <div className="mt-4" onClick={(event) => event.stopPropagation()}>
+                          <MemberTokenUsagePanel
+                            email={m.email}
+                            open={historyId === m.id}
+                            onToggle={() => setHistoryId((current) => (current === m.id ? null : m.id))}
+                          />
+                        </div>
+                      )}
                     </td>
                   </tr>
                 )}
                 </React.Fragment>
-              ))
+                )
+              })
               )}
             </tbody>
           </table>

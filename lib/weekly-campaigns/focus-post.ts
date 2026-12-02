@@ -28,7 +28,7 @@ Current social message: ${post.caption || "(none)"}
 
 The headline and the words on the graphic must be about this article.
 If the article is "Holiday Cooking Fire Safety", the graphic needs a holiday cooking message. "Stay in the kitchen" with no holiday is the wrong message.
-You choose the wording and how the words are arranged. One clear action is enough. A couple of tips is fine. A resident only has a couple of seconds, so do not overload the graphic.
+You choose the wording and how the words are arranged. One clear action is enough. A couple of tips is fine, such as lock your doors, turn your lights on, and bring packages in. Sometimes add why the action matters, such as keeping the tree three feet from the fireplace so a spark does not start a fire. Sometimes, not always, leave the literal placeholder [agency name] so the department can type its own name. Do not invent a city or department name. A resident only has a couple of seconds, so do not overload the graphic.
 The social message is what the department posts under the picture. It can say a little more, and it stays on this article.
 ${agencyCopyRules(campaign.agencyAudience)}
 Do not invent statistics, laws, phone numbers, or local incidents.

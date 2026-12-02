@@ -387,6 +387,15 @@ async function ensureSchemaInner(): Promise<void> {
   await db`CREATE INDEX IF NOT EXISTS idx_contact_tickets_unread ON contact_tickets (read_at) WHERE read_at IS NULL`
 
   await db`
+    CREATE TABLE IF NOT EXISTS admin_member_alerts (
+      member_id TEXT PRIMARY KEY,
+      created_at BIGINT NOT NULL,
+      seen_at BIGINT
+    )
+  `
+  await db`CREATE INDEX IF NOT EXISTS idx_admin_member_alerts_unseen ON admin_member_alerts (seen_at) WHERE seen_at IS NULL`
+
+  await db`
     CREATE TABLE IF NOT EXISTS pio_token_balances (
       email TEXT PRIMARY KEY,
       month_key TEXT NOT NULL,

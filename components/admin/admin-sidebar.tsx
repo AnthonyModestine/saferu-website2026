@@ -37,7 +37,7 @@ import { cn } from "@/lib/utils"
 
 const navigation = [
   { name: "Dashboard", href: "/admin", icon: LayoutDashboard },
-  { name: "Members", href: "/admin/members", icon: Users },
+  { name: "Members", href: "/admin/members", icon: Users, badgeKey: "members" as const },
   { name: "Contacts", href: "/admin/contacts", icon: ContactRound },
   { name: "Email", href: "/admin/email", icon: Mail },
   { name: "Tickets", href: "/admin/tickets", icon: MessageSquare, badgeKey: "tickets" as const },
@@ -49,11 +49,13 @@ const navigation = [
   { name: "Posts", href: "/admin/posts", icon: Images },
   { name: "Drafts", href: "/admin/unpublished", icon: Archive },
   { name: "Media Library", href: "/admin/media", icon: ImageIcon },
+  { name: "Safety Graphics", href: "/admin/library-graphics", icon: Images },
   { name: "Metrics", href: "/admin/metrics", icon: BarChart3 },
 ]
 
 type NavBadges = {
   tickets?: number
+  members?: number
 }
 
 function getPageTitle(pathname: string): string {
@@ -142,7 +144,11 @@ export function AdminSidebarNav({
             pathname === item.href ||
             (item.href !== "/admin" && pathname.startsWith(item.href))
           const badgeCount =
-            "badgeKey" in item && item.badgeKey === "tickets" ? (badges?.tickets ?? 0) : 0
+            "badgeKey" in item && item.badgeKey === "tickets"
+              ? (badges?.tickets ?? 0)
+              : "badgeKey" in item && item.badgeKey === "members"
+                ? (badges?.members ?? 0)
+                : 0
 
           return (
             <Link
@@ -196,9 +202,11 @@ export function AdminMobileHeader({ badges }: { badges?: NavBadges }) {
             aria-label="Open admin menu"
           >
             <Menu className="h-5 w-5" />
-            {(badges?.tickets ?? 0) > 0 && (
+            {(badges?.tickets ?? 0) + (badges?.members ?? 0) > 0 && (
               <span className="absolute -right-1 -top-1 flex h-4 min-w-4 items-center justify-center rounded-full bg-red-500 px-1 text-[10px] font-bold text-white">
-                {(badges?.tickets ?? 0) > 99 ? "99+" : badges?.tickets}
+                {(badges?.tickets ?? 0) + (badges?.members ?? 0) > 99
+                  ? "99+"
+                  : (badges?.tickets ?? 0) + (badges?.members ?? 0)}
               </span>
             )}
           </Button>

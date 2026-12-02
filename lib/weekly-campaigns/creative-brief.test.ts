@@ -108,5 +108,6 @@ describe("weekly-campaigns creative brief", () => {
     assert.match(CONCISE_MESSAGING_TARGETS.guidance, /holiday cooking/i)
     assert.ok(CONCISE_MESSAGING_TARGETS.hardMaxMessageWords >= 40)
     assert.match(CONCISE_MESSAGING_TARGETS.guidance, /layout/i)
+    assert.match(CONCISE_MESSAGING_TARGETS.guidance, /\[agency name\]/)
   })
 })

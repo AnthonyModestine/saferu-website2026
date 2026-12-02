@@ -194,6 +194,12 @@ export function WeeklyCampaignsClient() {
   const [editMessage, setEditMessage] = useState("")
   const [editCaption, setEditCaption] = useState("")
   const [editVisual, setEditVisual] = useState("")
+  const [messageChange, setMessageChange] = useState<{
+    campaign: WeeklyCampaign
+    post: WeeklyCampaignPost
+    batchId: string
+  } | null>(null)
+  const [messageChangeNote, setMessageChangeNote] = useState("")
 
   const [lightbox, setLightbox] = useState<{
     src: string
@@ -658,6 +664,62 @@ export function WeeklyCampaignsClient() {
       setError(err instanceof Error ? err.message : "Could not add posts")
     } finally {
       setAddingId(null)
+    }
+  }
+
+  const submitMessageChange = async () => {
+    if (!messageChange) return
+    const note = messageChangeNote.trim()
+    if (!note) {
+      setError("Say what needs to change.")
+      return
+    }
+    const { campaign, post, batchId } = messageChange
+    setBusyPostId(post.id)
+    setError(null)
+    setNotice("Updating the message…")
+    try {
+      const res = await fetch("/api/admin/weekly-campaigns/edit", {
+        method: "POST",
+        credentials: "same-origin",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({
+          action: "update-message",
+          batchId,
+          campaignId: campaign.id,
+          postId: post.id,
+          rewrite: true,
+          fields: ["headline", "message", "caption"],
+          instructions: note,
+        }),
+      })
+      const data = await res.json().catch(() => ({}))
+      if (!res.ok) throw new Error(data.error || "Could not change the message")
+      if (data.batch) setBatch(data.batch as WeeklyCampaignBatch)
+      const retry = await fetch("/api/admin/weekly-campaigns/retry", {
+        method: "POST",
+        credentials: "same-origin",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({
+          batchId,
+          campaignId: campaign.id,
+          postId: post.id,
+          revisionInstructions:
+            "Print the updated headline and safety message. Keep the lesson this article is about.",
+        }),
+      })
+      const retryData = await retry.json().catch(() => ({}))
+      if (!retry.ok) throw new Error(retryData.error || "Could not update the picture")
+      if (retryData.batch) setBatch(retryData.batch as WeeklyCampaignBatch)
+      setMessageChange(null)
+      setMessageChangeNote("")
+      setNotice("The message is updated. The picture will catch up.")
+      await loadAutomation()
+    } catch (err) {
+      setError(err instanceof Error ? err.message : "Could not change the message")
+      await load()
+    } finally {
+      setBusyPostId(null)
     }
   }
 
@@ -1303,6 +1365,24 @@ export function WeeklyCampaignsClient() {
                                     {item.label}
                                   </Button>
                                 ))}
+                                <Button
+                                  type="button"
+                                  size="sm"
+                                  variant="secondary"
+                                  className="h-7 px-2 text-xs"
+                                  disabled={busyPostId === post.id}
+                                  onClick={() => {
+                                    setMessageChange({
+                                      campaign,
+                                      post,
+                                      batchId: sourceBatch.id,
+                                    })
+                                    setMessageChangeNote("")
+                                    setError(null)
+                                  }}
+                                >
+                                  Change the message
+                                </Button>
                               </div>
                             ) : null}
                           </div>
@@ -1429,6 +1509,42 @@ export function WeeklyCampaignsClient() {
             <Button disabled={addingId !== null} onClick={() => void submitAddPosts()}>
               {addingId ? <Loader2 className="mr-2 h-4 w-4 animate-spin" /> : null}
               Add posts
+            </Button>
+          </DialogFooter>
+        </DialogContent>
+      </Dialog>
+
+      <Dialog
+        open={Boolean(messageChange)}
+        onOpenChange={(open) => {
+          if (!open && busyPostId === null) setMessageChange(null)
+        }}
+      >
+        <DialogContent>
+          <DialogHeader>
+            <DialogTitle>Change the message</DialogTitle>
+            <DialogDescription>
+              Say what needs to change. The AI rewrites the words on the graphic and the social
+              message, then updates the picture.
+            </DialogDescription>
+          </DialogHeader>
+          <Textarea
+            value={messageChangeNote}
+            onChange={(e) => setMessageChangeNote(e.target.value)}
+            placeholder="What needs to change? For example: explain why the tree stays three feet from the fireplace, and keep it to two short tips."
+            rows={5}
+          />
+          <DialogFooter>
+            <Button
+              variant="outline"
+              onClick={() => setMessageChange(null)}
+              disabled={busyPostId !== null}
+            >
+              Cancel
+            </Button>
+            <Button disabled={busyPostId !== null} onClick={() => void submitMessageChange()}>
+              {busyPostId ? <Loader2 className="mr-2 h-4 w-4 animate-spin" /> : null}
+              Update message
             </Button>
           </DialogFooter>
         </DialogContent>

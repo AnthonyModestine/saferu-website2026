@@ -139,7 +139,7 @@ export async function generateCampaignSafetyGraphic(opts: {
     `ARTICLE: ${opts.campaign.title}`,
     `ARTICLE GOAL: ${opts.campaign.summary}`,
     `WHY THIS WEEK: ${opts.campaign.whyThisWeek}`,
-    `WORDS: Print the headline and message. You choose how they sit. A resident has a couple of seconds. A couple of tips is fine. Do not overload the graphic.`,
+    `WORDS: Print the headline and message exactly. You choose how they sit. A resident has a couple of seconds. A couple of tips is fine. Do not overload the graphic. If the words include [agency name], print that placeholder. Do not replace it with a city or department.`,
     `SEASON: ${brief.holidaySeasonalContext}`,
     `AUDIENCE: ${opts.campaign.agencyAudience || "general public safety agencies"}`,
     `LOGO: place the attached SaferU wordmark once in the ${reserveCorner} corner. Recolor it — white, black, or another color that fits the picture — when that makes it easier to see. Do not put a white box or any plate behind it. Do not draw a second logo.`,

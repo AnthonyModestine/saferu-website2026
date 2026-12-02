@@ -8,6 +8,8 @@ describe("agency voice", () => {
     assert.match(agencyCopyRules("fire"), /fire department/i)
     assert.match(agencyCopyRules("police"), /goal of this article/i)
     assert.match(agencyCopyRules("police"), /layout of the words/i)
+    assert.match(agencyCopyRules("police"), /\[agency name\]/)
+    assert.match(agencyCopyRules("fire"), /three feet/i)
   })
 
   it("states the article goal for every graphic message", () => {

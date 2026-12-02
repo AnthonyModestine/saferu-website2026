@@ -344,6 +344,7 @@ export async function addMemberAdmin(params: {
     departmentType: params.departmentType ?? "other",
     departmentOther: params.departmentOther?.trim() || "Not specified",
     password: params.password?.trim(),
+    notifyAdmin: false,
   })
   if ("error" in result) return { success: false, error: result.error }
   return { success: true }

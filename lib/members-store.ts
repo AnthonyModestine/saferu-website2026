@@ -120,6 +120,8 @@ export async function addFreeMember(params: {
   departmentType: DepartmentType
   departmentOther?: string
   password?: string
+  /** Public signups alert the admin sidebar. Admin-created accounts do not. */
+  notifyAdmin?: boolean
 }): Promise<{ id: string } | { error: string }> {
   const email = params.email.trim().toLowerCase()
   if (!email) return { error: "Email is required" }
@@ -147,6 +149,7 @@ export async function addFreeMember(params: {
           ${passwordHash}, ${createdAt}
         )
       `
+      if (params.notifyAdmin !== false) await noteSignup(id)
       return { id }
     } catch (err) {
       const message = err instanceof Error ? err.message : String(err)
@@ -174,7 +177,17 @@ export async function addFreeMember(params: {
   }
   store.members.push(member)
   await writeStore(store)
+  if (params.notifyAdmin !== false) await noteSignup(id)
   return { id }
+}
+
+async function noteSignup(id: string): Promise<void> {
+  try {
+    const { noteNewMember } = await import("@/lib/admin-member-alerts")
+    await noteNewMember(`free_${id}`)
+  } catch {
+    /* The account is already saved. The sidebar mark is optional. */
+  }
 }
 
 export async function updateMemberPassword(memberId: string, newPassword: string): Promise<boolean> {

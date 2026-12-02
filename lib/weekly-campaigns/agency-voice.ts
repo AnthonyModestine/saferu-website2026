@@ -32,7 +32,10 @@ export function articleGoalLines(campaign: {
 export function agencyCopyRules(audience: string | null | undefined): string {
   const who = agencyVoiceName(audience)
   return `Write as ${who} posting on their own page. A reader should believe someone at that department wrote it.
-Vary the writing style and the layout of the words. You choose how much goes on the graphic. One line or a couple of tips is enough, and a resident should get it in a couple of seconds. Do not overload it, and do not open two posts the same way.
+Vary the writing style and the layout of the words. Mix the length across the article: one short line, one line that says why the action matters, and one graphic with a couple of tips. A resident should get it in a couple of seconds. Do not overload it, and do not open two posts the same way.
+A couple of tips can read like this: lock your doors, turn your lights on, bring packages in.
+When the reason helps, say it in a few words. Example: keep the tree three feet from the fireplace so a spark does not start a fire. A short action with no explanation is also fine.
+Sometimes, not on every post, leave the literal placeholder [agency name] so the department can type its own name. Example: "[agency name] wishes you a happy New Year." Do not invent a city or department name, and do not put the placeholder on every graphic.
 The headline and the words on the graphic must serve the goal of this article. A holiday article needs a holiday message, not a generic tip that leaves the occasion out. Do not add a different lesson.
 The social message is what that department pastes under the picture. Sound spoken and specific, not like a press release or a template. No stock openings such as "We encourage everyone" or "This holiday season". No SaferU promotion, no hashtags, and no invented facts.`
 }

@@ -41,10 +41,12 @@ export function MemberTokenUsagePanel({
   email,
   open,
   onToggle,
+  embedded = false,
 }: {
   email: string
   open: boolean
   onToggle: () => void
+  embedded?: boolean
 }) {
   const [loading, setLoading] = useState(false)
   const [error, setError] = useState<string | null>(null)
@@ -96,17 +98,7 @@ export function MemberTokenUsagePanel({
     window.open(`/api/admin/members/token-usage?${params.toString()}`, "_blank")
   }
 
-  return (
-    <div className="rounded-lg border border-border bg-slate-50/60">
-      <button
-        type="button"
-        onClick={onToggle}
-        className="flex w-full items-center justify-between px-3 py-2 text-left text-sm font-medium text-[#1a365d]"
-      >
-        <span>Token Usage History</span>
-        {open ? <ChevronUp className="h-4 w-4" /> : <ChevronDown className="h-4 w-4" />}
-      </button>
-      {open && (
+  const history = (
         <div className="space-y-3 border-t border-border px-3 py-3">
           <div className="flex flex-wrap items-end gap-2">
             <div className="space-y-1">
@@ -268,7 +260,23 @@ export function MemberTokenUsagePanel({
             </div>
           )}
         </div>
-      )}
+  )
+
+  if (embedded) {
+    return open ? <div className="rounded-lg border border-border bg-white">{history}</div> : null
+  }
+
+  return (
+    <div className="rounded-lg border border-border bg-slate-50/60">
+      <button
+        type="button"
+        onClick={onToggle}
+        className="flex w-full items-center justify-between px-3 py-2 text-left text-sm font-medium text-[#1a365d]"
+      >
+        <span>Token Usage History</span>
+        {open ? <ChevronUp className="h-4 w-4" /> : <ChevronDown className="h-4 w-4" />}
+      </button>
+      {open ? history : null}
     </div>
   )
 }

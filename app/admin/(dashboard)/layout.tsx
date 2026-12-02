@@ -3,6 +3,7 @@ import { redirect } from "next/navigation"
 import { checkAdminSession } from "@/lib/admin-auth"
 import { AdminSidebar, AdminMobileHeader } from "@/components/admin/admin-sidebar"
 import { ensureContentLoaded } from "@/lib/ensure-content-loaded"
+import { countUnseenMembers } from "@/lib/admin-member-alerts"
 import { getUnreadTicketCount } from "@/lib/tickets-store"
 
 export const dynamic = "force-dynamic"
@@ -19,8 +20,11 @@ export default async function AdminDashboardLayout({
   }
 
   await ensureContentLoaded()
-  const unreadTickets = await getUnreadTicketCount()
-  const badges = { tickets: unreadTickets }
+  const [unreadTickets, unseenMembers] = await Promise.all([
+    getUnreadTicketCount(),
+    countUnseenMembers(),
+  ])
+  const badges = { tickets: unreadTickets, members: unseenMembers }
 
   return (
     <div className="flex min-h-screen bg-gray-50">

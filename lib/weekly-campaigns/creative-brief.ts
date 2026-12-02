@@ -201,5 +201,5 @@ export const CONCISE_MESSAGING_TARGETS = {
   captionWords:
     "the social message under the picture; a little more than the graphic when that helps, still about this article",
   guidance:
-    "The headline and the words on the graphic must be about this article, not a generic version of the lesson. If the article is holiday cooking fire safety, the graphic should read as a holiday cooking message, not a year-round kitchen tip that never mentions the holiday. You choose the wording and the layout. One line is enough when it teaches the action. A couple of tips is fine. Do not overload the graphic. Do not pad copy to hit a word count.",
+    "The headline and the words on the graphic must be about this article, not a generic version of the lesson. If the article is holiday cooking fire safety, the graphic should read as a holiday cooking message, not a year-round kitchen tip that never mentions the holiday. You choose the wording and the layout. Mix the length: one short line, one line that says why, and one set of a couple of tips. Sometimes say why, such as keeping the tree three feet from the fireplace so a spark does not start a fire. Sometimes, not always, leave the literal placeholder [agency name] so the department can type its own name. Do not overload the graphic. Do not pad copy to hit a word count.",
 } as const
