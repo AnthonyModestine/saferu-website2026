@@ -238,6 +238,15 @@ export async function runCampaignAutomationStep(opts: {
         })
       } catch (err) {
         const message = err instanceof Error ? err.message : "Graphic generation failed"
+        if (/already generating/i.test(message)) {
+          return finish({
+            ok: true,
+            action: "busy",
+            continue: false,
+            message: "A graphic is already generating.",
+            batch,
+          })
+        }
         state.usage.imageCalls += 1
         state.usage.failures += 1
         state.usage.estimatedUsd += CAMPAIGN_COST_ESTIMATES.imageUsd

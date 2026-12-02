@@ -51,6 +51,27 @@ export function upcomingHolidayYear(
   return day <= holidayDay ? year : year + 1
 }
 
+function thanksgivingDay(year: number): number {
+  const first = new Date(Date.UTC(year, 10, 1))
+  const offset = (4 - first.getUTCDay() + 7) % 7
+  return 1 + offset + 21
+}
+
+/** Holidays whose date is already before `from` in the US Eastern calendar. */
+export function passedHolidayNames(from: Date = new Date()): string[] {
+  const { year, month, day } = easternParts(from)
+  const today = month * 100 + day
+  const holidays = [
+    { name: "New Year's Day", month: 1, day: 1 },
+    { name: "Valentine's Day", month: 2, day: 14 },
+    { name: "Independence Day", month: 7, day: 4 },
+    { name: "Halloween", month: 10, day: 31 },
+    { name: "Thanksgiving", month: 11, day: thanksgivingDay(year) },
+    { name: "Christmas", month: 12, day: 25 },
+  ]
+  return holidays.filter((holiday) => holiday.month * 100 + holiday.day < today).map((holiday) => holiday.name)
+}
+
 /**
  * New Year's Day year for campaigns planned around `from`.
  * Late Nov/Dec → next calendar year; early January still belongs to that
@@ -128,15 +149,21 @@ export function buildCampaignDateContext(opts: {
     timeZone: EASTERN,
   }).format(publicationDate)
   const nyeYear = upcomingNewYearsYear(publicationDate)
+  const passed = passedHolidayNames(publicationDate)
 
   const publicationWindowLabel = `${monthName} ${year}`
   const promptBlock = [
     `DATE CONTEXT (campaign publication window): ${publicationWindowLabel}.`,
     `Upcoming New Year's Eve/Day for this campaign is ${nyeYear} (not a prior year).`,
     `Holiday/seasonal cues must match THIS publication window.`,
+    passed.length > 0
+      ? `These holidays are already past for this window. Do not write articles about them as if they are this week: ${passed.join(", ")}.`
+      : "",
     `Do NOT stamp a calendar year on graphics unless the year adds clear, intentional value.`,
     `If numerals for New Year's appear at all, they must be ${nyeYear} — never a stale prior year.`,
-  ].join(" ")
+  ]
+    .filter(Boolean)
+    .join(" ")
 
   return {
     publicationDate,

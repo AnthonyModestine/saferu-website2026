@@ -31,6 +31,13 @@ describe("weekly-campaigns date context", () => {
     assert.match(ctx.promptBlock, /Do NOT stamp a calendar year/i)
   })
 
+  it("tells a December plan that Thanksgiving has already passed", () => {
+    const ctx = buildCampaignDateContext({ now: new Date("2026-12-01T17:00:00Z") })
+    assert.match(ctx.promptBlock, /Thanksgiving/)
+    assert.match(ctx.promptBlock, /already past/i)
+    assert.doesNotMatch(ctx.promptBlock, /Christmas/)
+  })
+
   it("parses common weekLabel formats", () => {
     const a = parseWeekLabelDate("Week of November 30, 2026")
     assert.ok(a)

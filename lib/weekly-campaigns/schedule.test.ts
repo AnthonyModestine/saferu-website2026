@@ -62,6 +62,23 @@ describe("weekly campaign eastern schedule", () => {
     )
   })
 
+  it("plans this week when last week's worker is still marked rendering", () => {
+    const tuesday = new Date("2026-12-01T17:00:00Z")
+    assert.equal(weekKeyFor(tuesday), "2026-11-30")
+    assert.equal(
+      decideAutomationAction({
+        enabled: true,
+        manual: true,
+        now: tuesday,
+        phase: "rendering",
+        weekKey: "2026-11-23",
+        weekBatchExists: false,
+        weekBatchIncomplete: false,
+      }),
+      "start"
+    )
+  })
+
   it("resumes incomplete work and does not start when automation is off", () => {
     const monday = new Date("2026-12-07T14:05:00Z")
     assert.equal(

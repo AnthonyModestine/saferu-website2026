@@ -91,10 +91,14 @@ export function decideAutomationAction(opts: {
   weekBatchIncomplete: boolean
 }): AutomationDecision {
   const now = opts.now ?? new Date()
+  const onThisWeek = opts.weekKey === weekKeyFor(now)
   const active =
     opts.phase === "planning" || opts.phase === "rendering" || opts.phase === "editorial"
-  if (active) return "resume"
-  if (opts.weekBatchIncomplete && (opts.manual || isMondayWorkWindow(now))) return "resume"
+  // Generate now should plan the current week even if last week's worker is still marked running.
+  if (opts.manual && !opts.weekBatchExists && !onThisWeek) return "start"
+  if (active && (onThisWeek || opts.weekBatchExists)) return "resume"
+  if (opts.weekBatchIncomplete && opts.weekBatchExists && (opts.manual || isMondayWorkWindow(now)))
+    return "resume"
   if (opts.weekBatchExists) return "skip"
   if (!opts.enabled && !opts.manual) return "skip"
   if (opts.manual || isMondayNineAmHour(now)) return "start"

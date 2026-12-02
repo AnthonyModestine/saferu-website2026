@@ -147,6 +147,7 @@ function syncLoadboardRows(
 
 export function WeeklyCampaignsClient() {
   const [batch, setBatch] = useState<WeeklyCampaignBatch | null>(null)
+  const [currentWeekKey, setCurrentWeekKey] = useState<string | null>(null)
   const [batches, setBatches] = useState<WeeklyCampaignBatch[]>([])
   const [loading, setLoading] = useState(true)
   const [planning, setPlanning] = useState(false)
@@ -207,6 +208,7 @@ export function WeeklyCampaignsClient() {
       if (!res.ok) throw new Error(data.error || "Could not load campaigns")
       const latest = (data.latest as WeeklyCampaignBatch | null) || null
       setBatch(latest)
+      setCurrentWeekKey(typeof data.currentWeekKey === "string" ? data.currentWeekKey : null)
       setBatches(Array.isArray(data.batches) ? (data.batches as WeeklyCampaignBatch[]) : [])
       return latest
     } catch (err) {
@@ -241,6 +243,7 @@ export function WeeklyCampaignsClient() {
 
   useEffect(() => {
     if (loading || !batch || decidingId || planning) return
+    if (currentWeekKey && batch.weekKey && batch.weekKey !== currentWeekKey) return
     if (choiceCount === 0 || choiceCount >= 3) return
     const key = `${batch.id}:${choiceCount}`
     if (fillAttempt.current === key) return
@@ -265,14 +268,21 @@ export function WeeklyCampaignsClient() {
         setError(err instanceof Error ? err.message : "Could not add the missing article")
       }
     })()
-  }, [batch, choiceCount, decidingId, planning, loading, load, loadAutomation])
+  }, [batch, choiceCount, currentWeekKey, decidingId, planning, loading, load, loadAutomation])
 
   const serverBusy =
     automation?.state?.phase === "planning" ||
     automation?.state?.phase === "rendering" ||
     automation?.state?.phase === "editorial" ||
     Boolean(batch?.generationLock) ||
-    Boolean(batch?.campaigns.some((campaign) => campaign.posts.some((post) => post.status === "rendering")))
+    Boolean(
+      batch?.campaigns.some((campaign) =>
+        campaign.posts.some(
+          (post) =>
+            post.status === "rendering" || (post.status === "planned" && Boolean(post.imageUrl))
+        )
+      )
+    )
 
   useEffect(() => {
     if (!serverBusy) return
@@ -484,7 +494,7 @@ export function WeeklyCampaignsClient() {
   const planWeek = async () => {
     setPlanning(true)
     setError(null)
-    setNotice(null)
+    setNotice("Writing this week's articles…")
     try {
       const res = await fetch("/api/admin/weekly-campaigns/automation", {
         method: "POST",
@@ -509,6 +519,16 @@ export function WeeklyCampaignsClient() {
       setPlanning(false)
     }
   }
+
+  const weekRefresh = useRef<string | null>(null)
+  useEffect(() => {
+    if (loading || planning || decidingId || !batch || !currentWeekKey) return
+    if (librarySection !== "current") return
+    if (!batch.weekKey || batch.weekKey === currentWeekKey) return
+    if (weekRefresh.current === currentWeekKey) return
+    weekRefresh.current = currentWeekKey
+    void planWeek()
+  }, [batch, currentWeekKey, decidingId, librarySection, loading, planning, planWeek])
 
   const retryFailedGraphics = async () => {
     if (!batch) {
@@ -813,9 +833,9 @@ export function WeeklyCampaignsClient() {
       if (!res.ok) throw new Error(data.error || "Could not redo the image")
       if (data.batch) setBatch(data.batch as WeeklyCampaignBatch)
       setNotice(
-        data.queued
-          ? data.message || "This image is queued and will start next."
-          : `New image ready for “${post.headline}”.`
+        data.already
+          ? data.message || "This image is already being made. The page will update when it is ready."
+          : data.message || "Making a new image. This picture stays until the new one is ready."
       )
       await loadAutomation()
     } catch (err) {
@@ -1212,12 +1232,15 @@ export function WeeklyCampaignsClient() {
                 <div className="grid grid-cols-1 gap-6 p-6 md:grid-cols-2 xl:grid-cols-3">
                   {campaign.posts.map((post, postIndex) => {
                     const postBusy = busyPostId === post.id
+                    const remaking =
+                      post.status === "rendering" ||
+                      (post.status === "planned" && Boolean(post.imageUrl))
                     return (
                       <article
                         key={post.id}
                         className="flex flex-col overflow-hidden rounded-xl border border-slate-200 bg-slate-50/40"
                       >
-                        <div className="flex items-center justify-center bg-white p-2">
+                        <div className="relative flex items-center justify-center bg-white p-2">
                           {post.imageUrl ? (
                             <button
                               type="button"
@@ -1231,7 +1254,7 @@ export function WeeklyCampaignsClient() {
                               <img
                                 src={post.imageUrl}
                                 alt={post.headline}
-                                className="h-auto w-full max-h-none object-contain"
+                                className={`h-auto w-full max-h-none object-contain ${remaking ? "opacity-50" : ""}`}
                               />
                             </button>
                           ) : (
@@ -1245,6 +1268,12 @@ export function WeeklyCampaignsClient() {
                                     : "No image yet."}
                             </div>
                           )}
+                          {remaking ? (
+                            <div className="absolute inset-2 flex items-center justify-center bg-white/80 text-sm font-medium text-slate-800">
+                              <Loader2 className="mr-2 h-4 w-4 animate-spin" />
+                              Making a new image…
+                            </div>
+                          ) : null}
                         </div>
 
                         <div className="flex flex-1 flex-col gap-2 p-4">
@@ -1311,10 +1340,10 @@ export function WeeklyCampaignsClient() {
                               <Button
                                 size="sm"
                                 variant="outline"
-                                disabled={busyPostId === post.id}
+                                disabled={postBusy || remaking}
                                 onClick={() => void redoImage(campaign, post, sourceBatch)}
                               >
-                                {postBusy ? (
+                                {postBusy || remaking ? (
                                   <Loader2 className="mr-1.5 h-4 w-4 animate-spin" />
                                 ) : (
                                   <RefreshCw className="mr-1.5 h-4 w-4" />

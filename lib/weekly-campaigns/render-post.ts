@@ -140,6 +140,19 @@ export async function renderWeeklyCampaignPost(opts: {
   clearStaleGenerationLock(batch)
   if (
     batch.generationLock &&
+    batch.generationLock.campaignId === opts.campaignId &&
+    batch.generationLock.postId === opts.postId &&
+    post.status === "rendering"
+  ) {
+    const age = Date.now() - Date.parse(batch.generationLock.startedAt)
+    if (Number.isFinite(age) && age < GENERATION_LOCK_STALE_MS) {
+      throw new Error(
+        "Another graphic is already generating for this batch. Wait for it to finish (cost control — no concurrent gens)."
+      )
+    }
+  }
+  if (
+    batch.generationLock &&
     !(
       batch.generationLock.campaignId === opts.campaignId &&
       batch.generationLock.postId === opts.postId
@@ -179,7 +192,19 @@ export async function renderWeeklyCampaignPost(opts: {
   const editorWroteTheWords = revision.length > 0 && revision !== REDO_IMAGE_NOTE
   if (!editorWroteTheWords) {
     const focused = await focusCampaignPostOnArticle(campaign, post)
-    if (focused) await saveWeeklyCampaignBatch(batch)
+    if (focused) {
+      const latestCopy = await getWeeklyCampaignBatch(opts.batchId)
+      const latestPost = latestCopy?.campaigns
+        .find((item) => item.id === opts.campaignId)
+        ?.posts.find((item) => item.id === opts.postId)
+      if (latestCopy && latestPost && latestPost.renderToken === renderToken) {
+        latestPost.headline = post.headline
+        latestPost.message = post.message
+        latestPost.caption = post.caption
+        latestPost.messageFormat = post.messageFormat
+        await saveWeeklyCampaignBatch(latestCopy)
+      }
+    }
   }
 
   try {
@@ -522,41 +547,21 @@ export async function retryCampaignPost(opts: {
 
   clearStaleGenerationLock(batch)
   const lock = batch.generationLock
-  const lockIsOther = Boolean(
-    lock && !(lock.campaignId === opts.campaignId && lock.postId === opts.postId)
-  )
-  if (lockIsOther) {
-    post.status = "planned"
-    post.renderAttempts = 0
-    post.error = undefined
-    post.failureReason = undefined
-    if (opts.revisionInstructions?.trim()) {
-      post.revisionInstructions = opts.revisionInstructions.trim()
-    }
-    await saveWeeklyCampaignBatch(batch)
-    return { batch, queued: true }
-  }
-
-  if (lock && lock.postId === opts.postId) {
+  if (lock && lock.postId === opts.postId && post.status === "rendering") {
     const age = Date.now() - Date.parse(lock.startedAt)
-    if (post.status === "rendering" && Number.isFinite(age) && age < 90_000) {
+    if (Number.isFinite(age) && age < GENERATION_LOCK_STALE_MS) {
       return { batch, queued: false, already: true }
     }
     batch.generationLock = null
   }
-  post.status = post.imageUrl ? post.status : "planned"
-  if (post.status === "failed" || post.status === "rendering") post.status = "planned"
+
+  post.status = "planned"
   post.renderAttempts = 0
   post.error = undefined
   post.failureReason = undefined
+  if (opts.revisionInstructions?.trim()) {
+    post.revisionInstructions = opts.revisionInstructions.trim()
+  }
   await saveWeeklyCampaignBatch(batch)
-
-  const updated = await renderWeeklyCampaignPost({
-    batchId: opts.batchId,
-    campaignId: opts.campaignId,
-    postId: opts.postId,
-    revisionInstructions: opts.revisionInstructions,
-    forceProviderFailure: opts.forceProviderFailure,
-  })
-  return { batch: updated, queued: false }
+  return { batch, queued: true, already: false }
 }
