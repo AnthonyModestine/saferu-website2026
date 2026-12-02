@@ -401,7 +401,7 @@ export function MembersListClient({ initialMembers, total, error, unseenIds = []
           <CardDescription>
             {isExample
               ? "Real members show up here when someone signs up."
-              : "Open a person to see tokens and account actions."}
+              : "Open a person to see tokens."}
           </CardDescription>
         </div>
         <div className="flex shrink-0 gap-2">
@@ -626,13 +626,14 @@ export function MembersListClient({ initialMembers, total, error, unseenIds = []
                 <th className="pb-3 pr-4 font-medium">Name</th>
                 <th className="pb-3 pr-4 font-medium">Email</th>
                 <th className="pb-3 pr-4 font-medium">Payment</th>
-                <th className="pb-3 font-medium">Joined</th>
+                <th className="pb-3 pr-4 font-medium">Joined</th>
+                <th className="pb-3 text-right font-medium">Actions</th>
               </tr>
             </thead>
             <tbody>
               {filteredMembers.length === 0 ? (
                 <tr>
-                  <td colSpan={5} className="py-12 text-center text-muted-foreground">
+                  <td colSpan={6} className="py-12 text-center text-muted-foreground">
                     {membersToShow.length > 0
                       ? "No members match this search."
                       : "No members yet."}
@@ -662,23 +663,8 @@ export function MembersListClient({ initialMembers, total, error, unseenIds = []
                   <td className="py-3 pr-4">
                     <PaymentBadge status={m.paymentStatus} />
                   </td>
-                  <td className="py-3 text-gray-500">{formatDate(m.createdAt)}</td>
-                </tr>
-                {open && (
-                  <tr className="border-b border-gray-100 bg-slate-50">
-                    <td colSpan={5} className="px-4 py-4">
-                      <div className="grid gap-4 sm:grid-cols-2" onClick={(event) => event.stopPropagation()}>
-                        <div className="space-y-2 text-sm text-gray-700">
-                          <p><span className="text-gray-500">Access:</span> {m.access}</p>
-                          <p><span className="text-gray-500">Last login:</span> {m.lastLoginAt ? formatDate(m.lastLoginAt) : "—"}</p>
-                          {m.disabled && <p className="text-red-700">Disabled</p>}
-                          {trialStatus(m) && <p>{trialStatus(m)}</p>}
-                          <div>
-                            <p className="mb-1 text-gray-500">Tokens</p>
-                            <TokensCell m={m} />
-                          </div>
-                        </div>
-                        <div className="flex justify-start sm:justify-end">
+                  <td className="py-3 pr-4 text-gray-500">{formatDate(m.createdAt)}</td>
+                  <td className="py-3 text-right" onClick={(event) => event.stopPropagation()}>
                     <DropdownMenu>
                       <DropdownMenuTrigger asChild>
                         <Button
@@ -773,6 +759,19 @@ export function MembersListClient({ initialMembers, total, error, unseenIds = []
                         </DropdownMenuItem>
                       </DropdownMenuContent>
                     </DropdownMenu>
+                  </td>
+                </tr>
+                {open && (
+                  <tr className="border-b border-gray-100 bg-slate-50">
+                    <td colSpan={6} className="px-4 py-4">
+                      <div className="space-y-2 text-sm text-gray-700" onClick={(event) => event.stopPropagation()}>
+                        <p><span className="text-gray-500">Access:</span> {m.access}</p>
+                        <p><span className="text-gray-500">Last login:</span> {m.lastLoginAt ? formatDate(m.lastLoginAt) : "—"}</p>
+                        {m.disabled && <p className="text-red-700">Disabled</p>}
+                        {trialStatus(m) && <p>{trialStatus(m)}</p>}
+                        <div>
+                          <p className="mb-1 text-gray-500">Tokens</p>
+                          <TokensCell m={m} />
                         </div>
                       </div>
                       {m.email && !m.id.startsWith("example_") && (
