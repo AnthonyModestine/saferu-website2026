@@ -41,6 +41,31 @@ export default function ContactPage() {
   const [error, setError] = useState<string | null>(null)
   const [sending, setSending] = useState(false)
   const [topic, setTopic] = useState<string>("general")
+  const [humanPrompt, setHumanPrompt] = useState<string | null>(null)
+  const [humanToken, setHumanToken] = useState("")
+  const [humanAnswer, setHumanAnswer] = useState("")
+
+  const loadHumanCheck = async () => {
+    try {
+      const res = await fetch("/api/contact/human", { cache: "no-store" })
+      const data = await res.json().catch(() => ({}))
+      if (!res.ok || typeof data.token !== "string" || typeof data.prompt !== "string") {
+        setHumanPrompt(null)
+        setHumanToken("")
+        return
+      }
+      setHumanPrompt(data.prompt)
+      setHumanToken(data.token)
+      setHumanAnswer("")
+    } catch {
+      setHumanPrompt(null)
+      setHumanToken("")
+    }
+  }
+
+  React.useEffect(() => {
+    void loadHumanCheck()
+  }, [])
 
   const handleSubmit = async (e: React.FormEvent<HTMLFormElement>) => {
     e.preventDefault()
@@ -56,16 +81,32 @@ export default function ContactPage() {
       setSending(false)
       return
     }
+    if (!humanToken || !humanAnswer.trim()) {
+      setError("Please answer the human check.")
+      setSending(false)
+      return
+    }
+    const website = (form.querySelector("#website") as HTMLInputElement | null)?.value ?? ""
     try {
       const res = await fetch("/api/contact", {
         method: "POST",
         headers: { "Content-Type": "application/json" },
-        body: JSON.stringify({ name, email, agency: agency || undefined, topic, message }),
+        body: JSON.stringify({
+          name,
+          email,
+          agency: agency || undefined,
+          topic,
+          message,
+          humanToken,
+          humanAnswer,
+          website,
+        }),
       })
       const data = await res.json().catch(() => ({}))
       if (!res.ok) {
         setError(data.error ?? "Something went wrong. Please try again.")
         setSending(false)
+        void loadHumanCheck()
         return
       }
       setSubmitted(true)
@@ -177,7 +218,16 @@ export default function ContactPage() {
                     </Button>
                   </div>
                 ) : (
-                  <form onSubmit={handleSubmit} className="space-y-7">
+                  <form onSubmit={handleSubmit} className="relative space-y-7">
+                    <input
+                      id="website"
+                      name="website"
+                      type="text"
+                      tabIndex={-1}
+                      autoComplete="off"
+                      aria-hidden="true"
+                      className="absolute -left-[9999px] h-0 w-0 opacity-0"
+                    />
                     {error && (
                       <p
                         className="rounded-xl border border-red-200 bg-red-50 p-3.5 text-sm font-medium text-red-700"
@@ -264,13 +314,36 @@ export default function ContactPage() {
                         className="min-h-[100px] resize-y rounded-xl border-[#CBD6E5] focus-visible:ring-[#2563EB]"
                         required
                       />
+                      <p className="text-xs text-[#7b8ba5]">
+                        Text only. Do not attach a file — files are not accepted.
+                      </p>
+                    </div>
+
+                    <div className="space-y-2.5">
+                      <Label htmlFor="human-answer" className="font-semibold text-[#1A365D]">
+                        Human check
+                      </Label>
+                      <p className="text-sm text-[#5c6b85]">
+                        {humanPrompt ?? "Loading a quick question to confirm a person is sending this."}
+                      </p>
+                      <Input
+                        id="human-answer"
+                        name="human-answer"
+                        inputMode="numeric"
+                        autoComplete="off"
+                        value={humanAnswer}
+                        onChange={(e) => setHumanAnswer(e.target.value)}
+                        placeholder="Your answer"
+                        className="h-11 max-w-[160px] rounded-xl border-[#CBD6E5] focus-visible:ring-[#2563EB]"
+                        required
+                      />
                     </div>
 
                     <div className="flex justify-end border-t border-[#E2E8F5] pt-6">
                       <Button
                         type="submit"
                         className="h-11 rounded-xl bg-[#2563EB] px-6 font-bold text-white shadow-lg shadow-blue-600/20 hover:bg-[#1D4ED8]"
-                        disabled={sending}
+                        disabled={sending || !humanToken}
                       >
                         <Send className="mr-2 h-4 w-4" />
                         {sending ? "Sending…" : "Send Message"}

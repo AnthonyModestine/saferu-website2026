@@ -9,7 +9,7 @@ export default async function AdminTicketsPage() {
       <div className="mb-8">
         <h1 className="text-3xl font-bold text-gray-900">Contact tickets</h1>
         <p className="mt-1 text-gray-500">
-          Messages submitted from the Contact Us page. Reply to users via the email they provided. Filter by New or Replied, mark as replied when you’ve sent a message, or delete.
+          Text messages from the Contact page. Hover a ticket for about 3 seconds to read it before you open it. Tickets cannot include a file, and opening one does not download or run anything.
         </p>
       </div>
 

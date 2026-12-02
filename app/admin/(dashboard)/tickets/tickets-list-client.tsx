@@ -1,6 +1,6 @@
 "use client"
 
-import { useState } from "react"
+import { useEffect, useRef, useState } from "react"
 import { useRouter } from "next/navigation"
 import { Card, CardContent, CardDescription, CardHeader, CardTitle } from "@/components/ui/card"
 import { Button } from "@/components/ui/button"
@@ -55,6 +55,25 @@ export function TicketsListClient({ tickets }: { tickets: Ticket[] }) {
   const [error, setError] = useState<string | null>(null)
   const [openedIds, setOpenedIds] = useState<Set<string>>(() => new Set())
   const [openingId, setOpeningId] = useState<string | null>(null)
+  const [previewId, setPreviewId] = useState<string | null>(null)
+  const hoverTimer = useRef<number | null>(null)
+
+  useEffect(() => {
+    return () => {
+      if (hoverTimer.current) window.clearTimeout(hoverTimer.current)
+    }
+  }, [])
+
+  const startPreview = (id: string) => {
+    if (hoverTimer.current) window.clearTimeout(hoverTimer.current)
+    hoverTimer.current = window.setTimeout(() => setPreviewId(id), 2500)
+  }
+
+  const stopPreview = () => {
+    if (hoverTimer.current) window.clearTimeout(hoverTimer.current)
+    hoverTimer.current = null
+    setPreviewId(null)
+  }
 
   const filtered = tickets.filter((t) => {
     if (filter === "new") return !t.repliedAt
@@ -120,7 +139,7 @@ export function TicketsListClient({ tickets }: { tickets: Ticket[] }) {
             <CardDescription>
               {tickets.length === 0
                 ? "No tickets yet."
-                : `${tickets.length} ticket${tickets.length !== 1 ? "s" : ""} — ${unreadCount} unread, ${newCount} unreplied, ${repliedCount} replied. Open a message to clear its unread badge.`}
+                : `${tickets.length} ticket${tickets.length !== 1 ? "s" : ""} — ${unreadCount} unread, ${newCount} unreplied, ${repliedCount} replied. Hover a ticket for about 3 seconds to read it. Opening a ticket only shows text. No file is attached, and nothing runs on your computer.`}
             </CardDescription>
           </div>
           {tickets.length > 0 && (
@@ -159,9 +178,14 @@ export function TicketsListClient({ tickets }: { tickets: Ticket[] }) {
               return (
                 <li
                   key={ticket.id}
+                  onMouseEnter={() => {
+                    if (!expanded) startPreview(ticket.id)
+                  }}
+                  onMouseLeave={stopPreview}
                   className={cn(
-                    "rounded-xl border bg-white p-5 shadow-sm transition-shadow hover:shadow-md",
-                    unread ? "border-red-200 ring-1 ring-red-100" : "border-gray-200"
+                    "relative rounded-xl border bg-white p-5 shadow-sm transition-shadow hover:shadow-md",
+                    unread ? "border-red-200 ring-1 ring-red-100" : "border-gray-200",
+                    previewId === ticket.id && "z-30"
                   )}
                 >
                   <div className="flex flex-wrap items-start justify-between gap-3">
@@ -254,11 +278,23 @@ export function TicketsListClient({ tickets }: { tickets: Ticket[] }) {
                       onClick={() => void handleOpenMessage(ticket.id)}
                       className="mt-4 w-full rounded-lg border border-dashed border-gray-200 bg-gray-50/80 p-4 text-left text-sm text-gray-500 transition-colors hover:border-[#1470AF]/40 hover:bg-[#1470AF]/5 hover:text-gray-700"
                     >
-                      Click to open message
-                      {ticket.message.trim()
-                        ? ` — “${ticket.message.trim().slice(0, 80)}${ticket.message.trim().length > 80 ? "…" : ""}”`
-                        : ""}
+                      Hover about 3 seconds to preview, or click to open
                     </button>
+                  )}
+
+                  {previewId === ticket.id && !expanded && (
+                    <div
+                      role="tooltip"
+                      className="absolute left-4 right-4 top-full z-20 mt-2 max-h-64 overflow-auto rounded-xl border border-[#d7e3f4] bg-white p-4 shadow-lg"
+                    >
+                      <p className="text-xs font-medium text-[#5c6b85]">
+                        Preview only. This is plain text. No file is attached, and nothing runs on
+                        your computer.
+                      </p>
+                      <p className="mt-2 whitespace-pre-wrap text-sm text-gray-800">
+                        {ticket.message}
+                      </p>
+                    </div>
                   )}
                 </li>
               )
