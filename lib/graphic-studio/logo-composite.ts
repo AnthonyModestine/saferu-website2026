@@ -45,8 +45,9 @@ export type LogoCompositeOptions = {
   placement?: LogoCompositePlacement
   size?: LogoCompositeSize
   /**
-   * When false, skip contrast plate (legacy / customer-compatible path).
-   * Campaigns default to true when size/placement opts are used.
+   * Opt-in only. Default is NO contrast plate — a colored square/backdrop
+   * behind the logo looks unprofessional. Campaigns never enable this.
+   * Kept for rare legacy experiments; customer Graphic Studio also defaults off.
    */
   contrastTreatment?: boolean
   /**
@@ -54,6 +55,11 @@ export type LogoCompositeOptions = {
    * use LOGO_MAX_WIDTH/HEIGHT constants instead of fraction sizing.
    */
   useLegacyMaxBox?: boolean
+  /**
+   * Cover the corner before the real logo is pasted so a logo the image
+   * model drew cannot show through transparent parts of the official file.
+   */
+  scrubUnderlay?: boolean
 }
 
 export function resolveLogoTargetWidth(
@@ -277,7 +283,8 @@ export async function compositeAgencyLogo(
   const useLegacy = opts?.useLegacyMaxBox === true || opts?.size === undefined
   // Campaign path always passes size; legacy callers omit size → keep prior max-box.
   const size: LogoCompositeSize = opts?.size ?? "medium"
-  const contrastEnabled = opts?.contrastTreatment ?? opts?.size !== undefined
+  // Never default-on: size alone must not imply a square contrast plate.
+  const contrastEnabled = opts?.contrastTreatment === true
 
   let resizedLogo: Buffer
   let logoW: number
@@ -329,8 +336,14 @@ export async function compositeAgencyLogo(
       : GRAPHIC_WIDTH - Math.max(LOGO_EDGE_PAD, LOGO_MARGIN_RIGHT) - logoW
   const top = GRAPHIC_HEIGHT - Math.max(LOGO_EDGE_PAD, LOGO_MARGIN_BOTTOM) - logoH
 
+  let base = normalized
+  if (opts?.scrubUnderlay) {
+    base = await scrubLogoCorner(normalized, placement, logoW, logoH)
+  }
+
   const composites: Array<{ input: Buffer; left: number; top: number }> = []
 
+  // Opt-in plate path retained for rare experiments only — campaigns never enable it.
   if (contrastEnabled) {
     const cornerStats = await sampleCornerLuminance(normalized, placement, logoW, logoH)
     if (needsContrastPlate(cornerStats.meanLuma, logoLuma, cornerStats.variance)) {
@@ -347,7 +360,36 @@ export async function compositeAgencyLogo(
 
   composites.push({ input: resizedLogo, left, top })
 
-  return sharp(normalized).composite(composites).png().toBuffer()
+  return sharp(base).composite(composites).png().toBuffer()
+}
+
+/** Hide anything painted in the logo corner before the official file is pasted. */
+async function scrubLogoCorner(
+  artwork: Buffer,
+  placement: "bottom-left" | "bottom-right",
+  logoW: number,
+  logoH: number
+): Promise<Buffer> {
+  const sharp = await getSharp()
+  const pad = 20
+  const rawLeft =
+    placement === "bottom-left"
+      ? Math.max(LOGO_EDGE_PAD, LOGO_MARGIN_LEFT)
+      : GRAPHIC_WIDTH - Math.max(LOGO_EDGE_PAD, LOGO_MARGIN_RIGHT) - logoW
+  const rawTop = GRAPHIC_HEIGHT - Math.max(LOGO_EDGE_PAD, LOGO_MARGIN_BOTTOM) - logoH
+  const left = Math.max(0, rawLeft - pad)
+  const top = Math.max(0, rawTop - pad)
+  const width = Math.min(GRAPHIC_WIDTH - left, logoW + pad * 2)
+  const height = Math.min(GRAPHIC_HEIGHT - top, logoH + pad * 2)
+  const sampleH = Math.max(16, Math.min(48, Math.round(height * 0.3)))
+  const sampleTop = Math.max(0, top - sampleH)
+  const sample = await sharp(artwork)
+    .extract({ left, top: sampleTop, width, height: Math.min(sampleH, top + height) })
+    .resize(width, height, { fit: "fill" })
+    .blur(8)
+    .png()
+    .toBuffer()
+  return sharp(artwork).composite([{ input: sample, left, top }]).png().toBuffer()
 }
 
 /** Resolved placement after auto (never "auto"). */

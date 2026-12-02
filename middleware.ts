@@ -52,6 +52,22 @@ export function middleware(request: NextRequest) {
     response.headers.set("X-Robots-Tag", "noindex, nofollow")
   }
 
+  // Keep one login working on both www.saferu.com and saferu.com.
+  const host = (request.headers.get("host") || "").split(":")[0].toLowerCase()
+  if (host === "saferu.com" || host === "www.saferu.com") {
+    const sessionId = request.cookies.get("saferu_member_session")?.value
+    if (sessionId) {
+      response.cookies.set("saferu_member_session", sessionId, {
+        httpOnly: true,
+        secure: true,
+        sameSite: "lax",
+        path: "/",
+        domain: ".saferu.com",
+        maxAge: 14 * 24 * 60 * 60,
+      })
+    }
+  }
+
   return response
 }
 

@@ -1,5 +1,5 @@
 import { NextResponse } from "next/server"
-import { getFreeMemberByEmail } from "@/lib/members-store"
+import { getFreeMemberByEmail, markMemberEmailVerified } from "@/lib/members-store"
 import { verifyPassword } from "@/lib/password"
 import { verifyDummyPassword } from "@/lib/dummy-password"
 import { createMemberSession } from "@/lib/member-session"
@@ -78,6 +78,11 @@ export async function POST(request: Request) {
     }
 
     await clearAttempts(emailKey, { ip })
+    try {
+      await markMemberEmailVerified(member.email)
+    } catch {
+      // A failed stamp must not block a correct password.
+    }
     await createMemberSession({
       memberId: member.id,
       email: member.email,

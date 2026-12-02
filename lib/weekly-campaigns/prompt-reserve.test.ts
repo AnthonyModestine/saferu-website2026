@@ -19,6 +19,8 @@ describe("campaign brand corner reservation", () => {
       })
       assert.match(prompt, /BOTTOM-LEFT/i)
       assert.match(prompt, /Do NOT draw any logo/i)
+      assert.match(prompt, /placed on top, unchanged/i)
+      assert.match(prompt, /You must not paint it/i)
     } finally {
       if (prev === undefined) delete process.env.SAFERU_AI_PROMPT_MODE
       else process.env.SAFERU_AI_PROMPT_MODE = prev

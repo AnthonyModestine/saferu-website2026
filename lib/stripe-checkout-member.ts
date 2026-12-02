@@ -1,12 +1,12 @@
 /**
- * Resolve an authenticated, verified member to a Stripe Customer and
+ * Resolve a signed-in member to a Stripe Customer and
  * refuse duplicate Press Center subscriptions.
+ * A successful login is enough; checkout does not send another verification email.
  */
 import "server-only"
 import type Stripe from "stripe"
 import { stripe } from "@/lib/stripe"
 import { getMemberSession } from "@/lib/member-session"
-import { isMemberEmailVerified } from "@/lib/email-verification"
 import { isQualifyingPressCenterSubscription } from "@/lib/press-center-entitlement"
 
 export type CheckoutMember = {
@@ -21,9 +21,6 @@ export async function requireVerifiedCheckoutMember(): Promise<CheckoutMember> {
     throw new Error("Sign in required before checkout.")
   }
   const email = session.email.trim().toLowerCase()
-  if (!(await isMemberEmailVerified(email))) {
-    throw new Error("Please verify your email before purchasing.")
-  }
   return {
     memberId: session.memberId,
     email,

@@ -1,6 +1,7 @@
 import { NextResponse } from "next/server"
 import { consumeEmailVerificationToken } from "@/lib/email-verification-tokens"
 import { markMemberEmailVerified, getFreeMemberByEmail } from "@/lib/members-store"
+import { createMemberSession } from "@/lib/member-session"
 import { checkAuthRateLimit, getClientIp } from "@/lib/auth-rate-limit"
 
 export async function POST(request: Request) {
@@ -27,6 +28,11 @@ export async function POST(request: Request) {
     }
 
     await markMemberEmailVerified(email)
+    await createMemberSession({
+      memberId: member.id,
+      email: member.email,
+      name: member.name,
+    })
     return NextResponse.json({ ok: true, email })
   } catch {
     return NextResponse.json({ error: "Something went wrong" }, { status: 500 })

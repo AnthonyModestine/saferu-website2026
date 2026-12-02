@@ -1,5 +1,6 @@
 import { NextResponse } from "next/server"
-import { getMemberSession, clearMemberSession } from "@/lib/member-session"
+import { headers } from "next/headers"
+import { getMemberSession, clearMemberSession, memberSessionClearHeaders } from "@/lib/member-session"
 import { getFreeMemberByEmail, deleteFreeMember } from "@/lib/members-store"
 import { verifyPassword } from "@/lib/password"
 import { checkAuthRateLimit, getClientIp } from "@/lib/auth-rate-limit"
@@ -37,7 +38,12 @@ export async function POST(request: Request) {
     await deleteFreeMember(member.id)
     await clearMemberSession()
 
-    return NextResponse.json({ ok: true })
+    const res = NextResponse.json({ ok: true })
+    const host = (await headers()).get("host") || ""
+    for (const cookie of memberSessionClearHeaders(host)) {
+      res.headers.append("Set-Cookie", cookie)
+    }
+    return res
   } catch {
     return NextResponse.json({ error: "Something went wrong" }, { status: 500 })
   }

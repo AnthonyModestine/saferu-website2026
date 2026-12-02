@@ -1,7 +1,9 @@
 import { NextResponse } from "next/server"
 import { graphicStudioErrorPayload } from "@/lib/ai-result"
 import { requireGraphicStudioAccess } from "@/lib/graphic-studio/api-auth"
+import { editAsksForWording } from "@/lib/graphic-studio/customer-wording"
 import { reviseSafetyGraphic } from "@/lib/graphic-studio/revise-image"
+import { rewriteGraphicCopyForEdit } from "@/lib/graphic-studio/rewrite-copy"
 import {
   getGraphicStudioRecord,
   resolveMemberAgencyLogo,
@@ -33,8 +35,20 @@ export async function POST(request: Request) {
     const body = await request.json()
     const imageDataUrl = String(body.imageDataUrl || "").trim()
     const editRequest = String(body.editRequest || body.notes || "").trim()
-    const headline = String(body.headline || "").trim()
-    const message = String(body.message || "").trim()
+    let headline = String(body.headline || "").trim()
+    let message = String(body.message || "").trim()
+    const replaceWords = editAsksForWording(editRequest)
+    if (replaceWords) {
+      const rewritten = await rewriteGraphicCopyForEdit({ headline, message, editRequest })
+      if (!rewritten.ok) {
+        await abandonAiTokens(session.email, reservation.reservationId, reservation.reserved)
+        return NextResponse.json(graphicStudioErrorPayload(rewritten.reason, rewritten.detail, "revise"), {
+          status: 503,
+        })
+      }
+      headline = rewritten.data.headline
+      message = rewritten.data.message
+    }
 
     if (!imageDataUrl.startsWith("data:image/")) {
       await abandonAiTokens(session.email, reservation.reservationId, reservation.reserved)
@@ -70,6 +84,7 @@ export async function POST(request: Request) {
       approvedHeadline: headline,
       approvedMessage: message,
       agencyLogoUrl,
+      replaceWords,
     })
 
     if (!result.ok) {
@@ -129,6 +144,8 @@ export async function POST(request: Request) {
             status: existing.saved_at ? "saved" : "revised",
             revisionCount: (existing.revision_count || 0) + 1,
             generationModel: result.data.generationModel,
+            headline,
+            message,
             clearFeedback: true,
           })
         } catch (err) {
@@ -145,6 +162,8 @@ export async function POST(request: Request) {
       generationModel: result.data.generationModel,
       qaPassed: result.data.qaPassed,
       qaIssues: result.data.qaIssues,
+      headline,
+      message,
       inspectionOutcome: result.data.inspectionOutcome,
       reviewWarning: result.data.reviewWarning || null,
       charged: true,

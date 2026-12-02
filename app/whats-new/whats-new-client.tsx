@@ -10,6 +10,7 @@ import Link from "next/link"
 import { useMemberSession } from "@/lib/use-member-session"
 import { getCategoryAccent } from "@/lib/category-accents"
 import type { Article } from "@/lib/data/content-library"
+import { shortArticleBlurb } from "@/lib/article-blurb"
 
 interface WhatsNewClientProps {
   categoryTitle: string
@@ -168,8 +169,8 @@ export function WhatsNewClient({
                     <ArrowRight className="h-5 w-5 shrink-0 text-[#8a99b0] transition-all group-hover:translate-x-0.5 group-hover:text-[#1470AF]" />
                   </div>
                   {article.description ? (
-                    <p className="mt-3 flex-1 text-sm leading-relaxed text-[#42536e] line-clamp-3">
-                      {article.description}
+                    <p className="mt-3 flex-1 text-sm leading-relaxed text-[#42536e]">
+                      {shortArticleBlurb(article.description)}
                     </p>
                   ) : (
                     <div className="mt-3 flex-1" />

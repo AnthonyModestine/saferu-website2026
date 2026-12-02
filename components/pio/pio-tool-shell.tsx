@@ -8,7 +8,6 @@ import { Sheet, SheetContent, SheetTitle } from "@/components/ui/sheet"
 import { Menu } from "lucide-react"
 import { Button } from "@/components/ui/button"
 import { AgencyProvider } from "@/lib/agency-context"
-import { EmailVerificationBanner } from "@/components/email-verification-banner"
 import { TokenPackProvider } from "@/components/pio/token-pack-provider"
 import { LegacyLocalDataNotice } from "@/components/pio/legacy-local-data-notice"
 import { setActiveStorageScope } from "@/lib/member-storage-scope"
@@ -81,7 +80,6 @@ export function PioToolShell({
         </Sheet>
 
         <div className="flex min-w-0 flex-1 flex-col">
-          <EmailVerificationBanner />
           {effectiveId && (
             <LegacyLocalDataNotice
               memberId={effectiveId}

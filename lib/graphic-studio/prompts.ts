@@ -24,6 +24,7 @@ import {
   sharedCommunicationObjective,
 } from "@/lib/graphic-studio/lean-image-prompt"
 import { validateCreativeStrategyForImage } from "@/lib/ai-intelligence/creative-strategy-guard"
+import { CUSTOMER_WORDING_RULE } from "@/lib/graphic-studio/customer-wording"
 
 export function buildResearchPrompt(opts: {
   category: string
@@ -61,8 +62,10 @@ INPUT
 User request (plain language — what they want residents to know):
 ${opts.topic}
 
-Optional Visual Notes:
+Customer notes (picture or words — follow both):
 ${opts.visualNotes || "(none)"}
+
+${CUSTOMER_WORDING_RULE}
 
 Graphic style (follow this for the visual look):
 ${opts.style}
@@ -111,6 +114,7 @@ CONTENT STRUCTURE
 
 Headline:
 3–8 words. Concrete. Names the hazard or action — not a slogan.
+If the customer asked for festive or holiday wording, use that tone here and in the message. That request overrides a plain official line.
 
 Message format — DEFAULT TO PARAGRAPH. Do not default to bullets.
 - "paragraph" — preferred for most topics (1–2 short sentences covering what, why, and what to do)
@@ -219,9 +223,10 @@ One logo only. No empty logo placeholder box.`
   if (reserveBrandCorner === "bottom-left" || reserveBrandCorner === "bottom-right") {
     const corner =
       reserveBrandCorner === "bottom-left" ? "BOTTOM-LEFT" : "BOTTOM-RIGHT"
-    return `BRANDING SPACE (programmatic logo later)
-Leave the ${corner} corner clear of headline/message text and critical subjects (~14–18% canvas width zone).
-Do NOT draw any logo, badge, seal, patch, crest, wordmark, or empty logo box — branding is composited after generation.`
+    return `BRANDING SPACE — THE OFFICIAL LOGO IS PASTED ON AFTERWARD
+Leave the ${corner} corner clear of headline, message, people, and important objects (~18% of the canvas width).
+Do NOT draw any logo, badge, seal, patch, crest, wordmark, or empty logo box.
+Do not trace, recolor, stretch, or approximate an agency logo. You must not paint it. The agency's real logo file is placed on top, unchanged.`
   }
   return `Do not invent a fake department badge, seal, patch, crest, or logo.`
 }
@@ -297,6 +302,7 @@ CANVAS: exactly 2048×1152 (16:9). High quality.
 APPROVED TEXT IS LOCKED
 
 The approved HEADLINE and MESSAGE must appear exactly as provided. Do not rewrite, shorten, paraphrase, or add tips/stats/slogans/URLs/hashtags.
+If those words are festive, seasonal, or warmer because the customer asked for that tone, print them that way. Do not replace them with plainer official language.
 
 HEADLINE (title):
 ${opts.approvedHeadline}
@@ -571,6 +577,7 @@ ${priorityBlock}
 APPROVED TEXT IS LOCKED
 
 The approved HEADLINE and MESSAGE must appear exactly as provided.
+If those words are festive, seasonal, or warmer because the customer asked for that tone, print them that way. Do not replace them with plainer official language.
 
 Do not:
 - rewrite them
@@ -729,8 +736,17 @@ export function buildReviseImagePrompt(opts: {
   approvedHeadline: string
   approvedMessage: string
   hasLogo: boolean
+  /** The headline and message are the new wording. Replace the lettering on the current graphic. */
+  replaceWords?: boolean
+  /** Official logo is pasted on after this edit. The model must not paint one. */
+  exactLogoAfter?: boolean
 }): string {
-  const logoRules = opts.hasLogo
+  const logoRules = opts.exactLogoAfter
+    ? `AGENCY LOGO — DO NOT PAINT IT
+Do not draw, edit, recolor, stretch, trace, or invent a logo, badge, seal, patch, crest, or wordmark.
+Leave the bottom-right corner clear of text and important objects.
+The agency's real logo file is pasted on afterward, unchanged. You must not paint it.`
+    : opts.hasLogo
     ? `AGENCY LOGO — DO NOT TOUCH
 The current graphic already includes the real agency logo (also attached as a reference image).
 - Do NOT move, redraw, recolor, restyle, crop, replace, duplicate, or remove the agency logo.
@@ -738,13 +754,16 @@ The current graphic already includes the real agency logo (also attached as a re
 - Leave the existing logo exactly as it appears.`
     : `Do not invent a fake department badge, seal, patch, crest, or logo.`
 
-  return `You are editing an EXISTING 16:9 public-safety educational graphic (first attached image).
-
-SURGICAL EDIT ONLY
-Apply ONLY this requested change:
-${opts.editRequest}
-
-Keep everything else the same:
+  const wording = opts.replaceWords
+    ? `REPLACE THE LETTERING
+The words on the current graphic are the old version. Remove them.
+Print this headline exactly as the title, including its tone:
+${opts.approvedHeadline}
+Print this message exactly as the body, including its tone:
+${opts.approvedMessage}
+Do not simplify festive or seasonal wording back into a plain official line.
+Keep the picture the same unless the request also asks for a visual change.`
+    : `Keep everything else the same:
 - Same overall composition, scene, colors, lighting, and style
 - Same approved headline and message text (unless the edit explicitly asks to change text)
 - Same canvas size 2048×1152
@@ -754,11 +773,23 @@ Approved headline (keep unless edit asks otherwise):
 ${opts.approvedHeadline}
 
 Approved message (keep unless edit asks otherwise):
-${opts.approvedMessage}
+${opts.approvedMessage}`
+
+  return `You are editing an EXISTING 16:9 public-safety educational graphic (first attached image).
+
+SURGICAL EDIT ONLY
+Apply ONLY this requested change:
+${opts.editRequest}
+
+${wording}
 
 Do NOT regenerate a totally new graphic.
 Do NOT redesign the whole layout.
-Do NOT rewrite, shorten, or paraphrase approved text unless the edit explicitly asks to change text.
+${
+  opts.replaceWords
+    ? "The headline and message above are the new approved words. They replace the lettering already on the graphic."
+    : "Do NOT rewrite, shorten, or paraphrase approved text unless the edit explicitly asks to change text."
+}
 Do NOT add new safety tips, stats, slogans, hashtags, URLs, or agency names.
 Preserve phone readability: strong contrast, clear hierarchy, no clipped text.
 

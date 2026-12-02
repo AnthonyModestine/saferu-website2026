@@ -7,6 +7,7 @@ import { baseArticleExists } from "@/lib/content-merged"
 import { setArticlePublished } from "@/lib/content-visibility"
 import { loadVisibility, persistVisibility } from "@/lib/content-visibility-persist"
 import { revalidateContentPages } from "@/lib/revalidate-content"
+import { shortArticleBlurb } from "@/lib/article-blurb"
 import { campaignPublishGateError } from "@/lib/weekly-campaigns/publish-gate"
 import {
   getWeeklyCampaignBatch,
@@ -134,7 +135,7 @@ export async function decideWeeklyCampaign(opts: {
     subcategoryId: SUBCATEGORY_ID,
     id: articleId,
     title: campaign.title,
-    description: `${campaign.summary} ${campaign.whyThisWeek}`.trim(),
+    description: shortArticleBlurb(campaign.summary.trim() || campaign.whyThisWeek.trim()),
   })
   if (!created) throw new Error("Could not create What's New article")
 

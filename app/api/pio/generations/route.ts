@@ -1,7 +1,6 @@
 import { NextResponse } from "next/server"
 import { getMemberSession } from "@/lib/member-session"
 import { getIsPaidByEmail } from "@/lib/member-access"
-import { requireEmailVerified } from "@/lib/email-verification"
 import { isOnActiveTrial } from "@/lib/pio-trial"
 import { getGenerationStatus } from "@/lib/pio-generations"
 
@@ -10,9 +9,6 @@ export async function GET() {
   if (!session) {
     return NextResponse.json({ error: "Unauthorized" }, { status: 401 })
   }
-
-  const unverified = await requireEmailVerified(session.email)
-  if (unverified) return unverified
 
   const [stripePaid, trialActive] = await Promise.all([
     getIsPaidByEmail(session.email),

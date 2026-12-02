@@ -304,6 +304,10 @@ export default function SafetyTipGraphicPage() {
       }
       if (typeof (data as { imageDataUrl?: string }).imageDataUrl === "string") {
         setPreview((data as { imageDataUrl: string }).imageDataUrl)
+        const nextHeadline = (data as { headline?: unknown }).headline
+        const nextMessage = (data as { message?: unknown }).message
+        if (typeof nextHeadline === "string" && nextHeadline.trim()) setHeadline(nextHeadline)
+        if (typeof nextMessage === "string" && nextMessage.trim()) setMessage(nextMessage)
         const reviseWarning = (data as { reviewWarning?: unknown }).reviewWarning
         setReviewWarning(typeof reviseWarning === "string" && reviseWarning ? reviseWarning : null)
         setEditRequest("")
@@ -418,13 +422,13 @@ export default function SafetyTipGraphicPage() {
           />
 
           <div className="space-y-2">
-            <Label htmlFor="visualNotes">Anything you want shown in the graphic? (optional)</Label>
+            <Label htmlFor="visualNotes">Anything you want in the graphic? Picture or words (optional)</Label>
             <Textarea
               id="visualNotes"
               rows={2}
               value={visualNotes}
               onChange={(e) => setVisualNotes(e.target.value)}
-              placeholder="Example: Show an e-scooter blocking an apartment exit."
+              placeholder="Example: Make the words festive for the holiday season."
               maxLength={300}
             />
           </div>
@@ -706,7 +710,7 @@ export default function SafetyTipGraphicPage() {
                   rows={3}
                   value={editRequest}
                   onChange={(e) => setEditRequest(e.target.value)}
-                  placeholder="Example: Make the stove flame smaller — keep everything else the same"
+                  placeholder="Example: Make the words festive for the holiday season — keep the picture"
                   maxLength={400}
                 />
                 <p className="text-xs text-[#94A3B8]">

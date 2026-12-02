@@ -81,12 +81,13 @@ describe("Stripe must not establish email ownership", () => {
     assert.match(src, /emailVerifiedAt/)
   })
 
-  it("checkout actions require verification without Stripe implying ownership", () => {
+  it("checkout requires a signed-in member and does not send them to verify again", () => {
     const src = readFileSync(path.join(ROOT, "app/actions/stripe.ts"), "utf8")
     assert.match(src, /requireVerifiedCheckoutMember/)
     const helper = readFileSync(path.join(ROOT, "lib/stripe-checkout-member.ts"), "utf8")
-    assert.match(helper, /isMemberEmailVerified/)
-    assert.match(helper, /verify your email/i)
+    assert.match(helper, /Sign in required before checkout/)
+    assert.doesNotMatch(helper, /isMemberEmailVerified/)
+    assert.doesNotMatch(helper, /verify your email/i)
   })
 
   it("signup sends verification via Resend helper", () => {
@@ -103,6 +104,7 @@ describe("Stripe must not establish email ownership", () => {
     assert.match(verify, /checkAuthRateLimit/)
     assert.match(verify, /consumeEmailVerificationToken/)
     assert.match(verify, /markMemberEmailVerified/)
+    assert.match(verify, /createMemberSession/)
   })
 
   it("password reset remains separate from verification", () => {

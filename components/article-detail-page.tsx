@@ -19,6 +19,8 @@ import { ContentLibraryEmpty } from "@/components/content-library-empty"
 import type { Article, Subcategory, Category } from "@/lib/data/content-library"
 import { isFlatCategory, getCategoryPublicPath } from "@/lib/category-layout"
 import { getCategoryAccent } from "@/lib/category-accents"
+import { buildGraphicAlt, type RelatedLink } from "@/lib/seo-shared"
+import { shortArticleBlurb } from "@/lib/article-blurb"
 import type { LucideIcon } from "lucide-react"
 
 const categoryIconMap: Record<string, LucideIcon> = {
@@ -39,6 +41,8 @@ interface ArticleDetailPageProps {
   isWhatsNew?: boolean
   /** When true, breadcrumb and back link skip subcategory (flat category layout) */
   flatArticles?: boolean
+  /** Sibling / related published articles (SEO internal links; optional) */
+  relatedLinks?: RelatedLink[]
 }
 
 const platforms = [
@@ -90,6 +94,7 @@ export function ArticleDetailPage({
   article, 
   isWhatsNew = false,
   flatArticles = false,
+  relatedLinks = [],
 }: ArticleDetailPageProps) {
   const pathname = usePathname()
   const CategoryIcon = categoryIconMap[category.id] || Shield
@@ -121,15 +126,17 @@ export function ArticleDetailPage({
     track("copy", { path: pathname ?? undefined, postId: id, postTitle })
   }
 
+  const backHref = skipSubcategoryNav ? categoryHomeHref : `/${category.id}/${subcategory.id}`
+  const backLabel = skipSubcategoryNav ? category.title : subcategory.title
+
   return (
-    <div className="flex min-h-screen flex-col bg-[#F0F4F8]">
+    <div className="flex min-h-screen flex-col">
       <Header />
-      <main className="flex-1">
-        {/* Breadcrumb & Header */}
+      <main className="flex-1 bg-[#F0F4F8]">
+        {/* Header matches topic (ArticlesPage) chrome */}
         <section className="border-b border-[#E2E8F5] bg-white py-8 sm:py-10">
           <div className="mx-auto max-w-7xl px-4 sm:px-6 lg:px-8">
-            {/* Breadcrumb — What's New: no subcategory in path */}
-            <div className="mb-5 flex flex-wrap items-center gap-2 text-sm text-[#5c6b85]">
+            <nav className="mb-5 flex flex-wrap items-center gap-2 text-sm text-[#5c6b85]" aria-label="Breadcrumb">
               <Link href="/templates" className="transition-colors hover:text-[#1A365D]">
                 Content Library
               </Link>
@@ -140,185 +147,230 @@ export function ArticleDetailPage({
               {!skipSubcategoryNav && (
                 <>
                   <ChevronRight className="h-4 w-4" />
-                  <Link href={`/${category.id}/${subcategory.id}`} className="transition-colors hover:text-[#1A365D]">
+                  <Link
+                    href={`/${category.id}/${subcategory.id}`}
+                    className="transition-colors hover:text-[#1A365D]"
+                  >
                     {subcategory.title}
                   </Link>
                 </>
               )}
               <ChevronRight className="h-4 w-4" />
               <span className="font-medium text-[#1A365D]">{article.title}</span>
-            </div>
-            
-            <div className="flex flex-col gap-5 sm:flex-row sm:items-center sm:justify-between">
-              <div className="flex items-center gap-4">
-                <div
-                  className="flex h-14 w-14 shrink-0 items-center justify-center rounded-xl"
-                  style={{ backgroundColor: accent }}
-                >
-                  <CategoryIcon className="h-7 w-7 text-white" />
-                </div>
-                <div>
-                  <p className="text-xs font-bold uppercase tracking-[0.16em]" style={{ color: accent }}>
-                    {category.title}
-                  </p>
-                  <h1 className="mt-1 text-2xl font-bold tracking-tight text-[#1A365D] sm:text-3xl">{article.title}</h1>
-                  <p className="mt-1 max-w-2xl text-sm leading-relaxed text-[#42536e]">{article.description}</p>
-                  <p className="mt-2 text-sm font-medium text-[#5c6b85]">{article.posts.length} ready-to-share posts</p>
-                </div>
+            </nav>
+
+            <div className="flex items-center gap-4">
+              <div
+                className="flex h-14 w-14 shrink-0 items-center justify-center rounded-xl"
+                style={{ backgroundColor: accent }}
+              >
+                <CategoryIcon className="h-7 w-7 text-white" />
               </div>
-              <Button variant="outline" size="sm" asChild className="shrink-0 border-[#E2E8F5] bg-white text-[#1A365D]">
-                <Link href={skipSubcategoryNav ? categoryHomeHref : `/${category.id}/${subcategory.id}`}>
-                  <ArrowLeft className="h-4 w-4 mr-2" />
-                  Back to {skipSubcategoryNav ? category.title : subcategory.title}
-                </Link>
-              </Button>
+              <div>
+                <h1 className="text-2xl font-bold tracking-tight text-[#1A365D] sm:text-3xl">
+                  {article.title}
+                </h1>
+                <p className="mt-1 max-w-2xl text-[#42536e]">
+                  {isWhatsNew ? shortArticleBlurb(article.description) : article.description}
+                </p>
+              </div>
             </div>
           </div>
         </section>
 
-        {/* Post workspace */}
+        {/* Posts — same section rhythm as topic article list */}
         <section className="py-10 sm:py-12">
           <div className="mx-auto max-w-7xl px-4 sm:px-6 lg:px-8">
+            <div className="mb-6 flex items-center justify-between gap-3">
+              <div>
+                <h2 className="text-xl font-bold text-[#1A365D]">Ready-to-share posts</h2>
+                <p className="mt-0.5 text-sm text-[#5c6b85]">
+                  {posts.length} {posts.length === 1 ? "post" : "posts"} with graphics and captions
+                </p>
+              </div>
+              <Button
+                variant="ghost"
+                size="sm"
+                asChild
+                className="text-[#5c6b85] hover:text-[#1A365D]"
+              >
+                <Link href={backHref}>
+                  <ArrowLeft className="mr-2 h-4 w-4" />
+                  Back to {backLabel}
+                </Link>
+              </Button>
+            </div>
+
             {posts.length === 0 ? (
               <ContentLibraryEmpty
                 title="Check back soon"
                 description="Ready-to-share graphics for this article are being prepared. Please check back later."
-                actionHref={skipSubcategoryNav ? categoryHomeHref : `/${category.id}/${subcategory.id}`}
-                actionLabel={`Back to ${skipSubcategoryNav ? category.title : subcategory.title}`}
+                actionHref={backHref}
+                actionLabel={`Back to ${backLabel}`}
               />
             ) : (
-              <>
-                <div className="mb-6">
-                  <h2 className="text-xl font-bold text-[#1A365D]">Ready-to-share content</h2>
-                  <p className="mt-1 text-sm text-[#42536e]">
-                    Review the caption, copy it, and download the graphic for each post.
-                  </p>
-                </div>
-                <div className="grid gap-8 md:grid-cols-2">
-                  {posts.map((post) => {
-                    const message = getPostMessage(post)
-                    const imageSrc = post.image ?? null
-                    const isVideo = isVideoMediaUrl(imageSrc)
+              <div className="mx-auto grid max-w-5xl gap-5 sm:grid-cols-2">
+                {posts.map((post) => {
+                  const message = getPostMessage(post)
+                  const imageSrc = post.image ?? null
+                  const isVideo = isVideoMediaUrl(imageSrc)
+                  const graphicAlt = buildGraphicAlt({
+                    postTitle: post.title,
+                    articleTitle: article.title,
+                    categoryTitle: category.title,
+                  })
 
-                    return (
-                      <article
-                        key={post.id}
-                        className="flex flex-col overflow-hidden rounded-2xl border border-[#E2E8F5] bg-white shadow-sm"
-                      >
-                        {/* Graphic or video — 16:9 */}
-                        <div className="relative aspect-video overflow-hidden bg-muted">
-                          {imageSrc ? (
-                            isVideo ? (
-                              <PostMediaPreview src={imageSrc} alt={post.title} />
-                            ) : (
-                              <button
-                                type="button"
-                                className="absolute inset-0 h-full w-full cursor-zoom-in focus:outline-none focus-visible:ring-2 focus-visible:ring-[#1470AF] focus-visible:ring-offset-2"
-                                onClick={() => setLightbox({ src: imageSrc, alt: post.title })}
-                                aria-label={`View larger image: ${post.title}`}
-                              >
-                                <PostMediaPreview src={imageSrc} alt={post.title} />
-                              </button>
-                            )
-                          ) : null}
-                          <PostMediaPlaceholder
-                            label="No graphic"
-                            className={imageSrc ? "hidden" : undefined}
-                          />
-                          {imageSrc ? (
+                  return (
+                    <article
+                      key={post.id}
+                      className="group flex h-full flex-col overflow-hidden rounded-2xl border border-[#E2E8F5] bg-white shadow-sm transition-all hover:-translate-y-0.5 hover:shadow-md"
+                    >
+                      {/* Original 16:9 slot — object-contain so graphics fit without cropping */}
+                      <div className="relative aspect-video overflow-hidden bg-[#F0F4F8]">
+                        {imageSrc ? (
+                          isVideo ? (
+                            <PostMediaPreview src={imageSrc} alt={graphicAlt} cover={false} />
+                          ) : (
                             <button
                               type="button"
-                              disabled={downloadingPostId === post.id}
-                              onClick={async () => {
-                                setDownloadingPostId(post.id)
-                                try {
-                                  await downloadMediaFile(
-                                    imageSrc,
-                                    post.title.toLowerCase().replace(/\s+/g, "-")
-                                  )
-                                  track("download", {
-                                    path: pathname ?? undefined,
-                                    name: post.title,
-                                    postId: post.id,
-                                    postTitle: post.title,
-                                  })
-                                } catch {
-                                  window.alert(
-                                    isVideo
-                                      ? "Could not download this video. Try again in a moment."
-                                      : "Could not download this image. Try again in a moment."
-                                  )
-                                } finally {
-                                  setDownloadingPostId(null)
-                                }
-                              }}
-                              className={`absolute right-3 z-10 flex items-center gap-1.5 rounded-lg bg-white/95 px-3 py-2 text-sm font-medium text-[#1a365d] shadow-lg backdrop-blur-sm transition-colors hover:bg-white disabled:opacity-70 ${isVideo ? "top-3" : "bottom-3"}`}
+                              className="absolute inset-0 h-full w-full cursor-zoom-in focus:outline-none focus-visible:ring-2 focus-visible:ring-[#1470AF] focus-visible:ring-offset-2"
+                              onClick={() =>
+                                setLightbox({ src: imageSrc, alt: graphicAlt })
+                              }
+                              aria-label="View larger graphic"
                             >
-                              <Download className="h-4 w-4" />
-                              {downloadingPostId === post.id
-                                ? "Downloading…"
-                                : isVideo
-                                  ? "Download video"
-                                  : "Download"}
+                              <PostMediaPreview
+                                src={imageSrc}
+                                alt={graphicAlt}
+                                cover={false}
+                              />
                             </button>
-                          ) : null}
-                        </div>
+                          )
+                        ) : null}
+                        <PostMediaPlaceholder
+                          label="No graphic"
+                          className={imageSrc ? "hidden" : undefined}
+                        />
+                        {imageSrc ? (
+                          <button
+                            type="button"
+                            disabled={downloadingPostId === post.id}
+                            onClick={async () => {
+                              setDownloadingPostId(post.id)
+                              try {
+                                await downloadMediaFile(
+                                  imageSrc,
+                                  (post.title || post.id || "safety-graphic")
+                                    .toLowerCase()
+                                    .replace(/\s+/g, "-")
+                                )
+                                track("download", {
+                                  path: pathname ?? undefined,
+                                  name: post.title || post.id,
+                                  postId: post.id,
+                                  postTitle: post.title || post.id,
+                                })
+                              } catch {
+                                window.alert(
+                                  isVideo
+                                    ? "Could not download this video. Try again in a moment."
+                                    : "Could not download this image. Try again in a moment."
+                                )
+                              } finally {
+                                setDownloadingPostId(null)
+                              }
+                            }}
+                            className="absolute right-3 top-3 z-10 flex items-center gap-1.5 rounded-lg bg-white/95 px-3 py-2 text-sm font-medium text-[#1a365d] shadow-lg backdrop-blur-sm transition-colors hover:bg-white disabled:opacity-70"
+                          >
+                            <Download className="h-4 w-4" />
+                            {downloadingPostId === post.id
+                              ? "Downloading…"
+                              : isVideo
+                                ? "Download video"
+                                : "Download"}
+                          </button>
+                        ) : null}
+                      </div>
 
-                        {/* Content */}
-                        <div className="flex flex-1 flex-col p-5">
-                          <h3 className="mb-3 text-lg font-bold text-[#1A365D]">{post.title}</h3>
-                          <p className="mb-2 text-xs font-bold uppercase tracking-[0.14em] text-[#5c6b85]">
-                            Ready-to-share caption
-                          </p>
-                          <PostMessageBlock
-                            postId={post.id}
-                            postTitle={post.title}
-                            message={message}
-                            copiedId={copiedId}
-                            copyErrorId={copyErrorId}
-                            onCopy={copyToClipboard}
-                          />
+                      <div className="flex flex-1 flex-col p-5">
+                        <PostMessageBlock
+                          postId={post.id}
+                          postTitle={post.title || article.title || "Safety graphic"}
+                          message={message}
+                          copiedId={copiedId}
+                          copyErrorId={copyErrorId}
+                          onCopy={copyToClipboard}
+                        />
 
-                          {/* Copy caption, then open the platform to paste */}
-                          <div className="mt-auto grid grid-cols-2 gap-2 sm:grid-cols-4">
-                            {platforms.map((platform) => (
-                              <button
-                                key={platform.label}
-                                type="button"
-                                onClick={() => {
-                                  void (async () => {
-                                    await copyToClipboard(message, `${post.id}-${platform.label}`, post.title)
-                                    window.open(platform.href, "_blank", "noopener,noreferrer")
-                                  })()
-                                }}
-                                className={`flex items-center justify-center gap-1.5 rounded-lg py-2 text-xs font-medium text-white transition-opacity hover:opacity-80 ${platform.bgColor}`}
-                                aria-label={`Copy caption and open ${platform.label}`}
-                                title="Copies the caption, then opens the platform so you can paste"
-                              >
-                                {platform.icon}
-                                <span className="hidden sm:inline">{platform.label}</span>
-                              </button>
-                            ))}
-                          </div>
+                        <div className="mt-auto grid grid-cols-2 gap-2 sm:grid-cols-4">
+                          {platforms.map((platform) => (
+                            <button
+                              key={platform.label}
+                              type="button"
+                              onClick={() => {
+                                void (async () => {
+                                  await copyToClipboard(
+                                    message,
+                                    `${post.id}-${platform.label}`,
+                                    post.title
+                                  )
+                                  window.open(platform.href, "_blank", "noopener,noreferrer")
+                                })()
+                              }}
+                              className={`flex items-center justify-center gap-1.5 rounded-lg py-2 text-xs font-medium text-white transition-opacity hover:opacity-80 ${platform.bgColor}`}
+                              aria-label={`Copy caption and open ${platform.label}`}
+                              title="Copies the caption, then opens the platform so you can paste"
+                            >
+                              {platform.icon}
+                              <span className="hidden sm:inline">{platform.label}</span>
+                            </button>
+                          ))}
                         </div>
-                      </article>
-                    )
-                  })}
-                </div>
-              </>
+                      </div>
+                    </article>
+                  )
+                })}
+              </div>
             )}
 
-            <div className="mt-10 flex flex-col items-start justify-between gap-4 rounded-2xl border border-[#E2E8F5] bg-white p-6 sm:flex-row sm:items-center">
+            {relatedLinks.length > 0 ? (
+              <div className="mx-auto mt-10 max-w-5xl">
+                <h2 className="text-lg font-bold text-[#1A365D]">Related topics</h2>
+                <p className="mt-1 text-sm text-[#42536e]">
+                  More ready-to-share graphics in {backLabel}.
+                </p>
+                <ul className="mt-4 grid gap-2 sm:grid-cols-2">
+                  {relatedLinks.map((link) => (
+                    <li key={link.href}>
+                      <Link
+                        href={link.href}
+                        className="flex items-center justify-between rounded-xl border border-[#E2E8F5] bg-white px-4 py-3 text-sm font-medium text-[#1A365D] transition-colors hover:border-[#1470AF]/40 hover:bg-[#F8FAFC]"
+                      >
+                        <span>{link.title}</span>
+                        <ChevronRight className="h-4 w-4 shrink-0 text-[#5c6b85]" />
+                      </Link>
+                    </li>
+                  ))}
+                </ul>
+                <p className="mt-4 text-sm text-[#5c6b85]">
+                  Need a branded graphic or press release?{" "}
+                  <Link href="/pricing" className="font-medium text-[#1470AF] underline-offset-2 hover:underline">
+                    See Press Center pricing
+                  </Link>
+                  .
+                </p>
+              </div>
+            ) : null}
+
+            <div className="mx-auto mt-10 flex max-w-5xl flex-col items-start justify-between gap-4 rounded-2xl border border-[#E2E8F5] bg-white p-6 sm:flex-row sm:items-center">
               <div>
-                <h2 className="font-bold text-[#1A365D]">
-                  Explore more {skipSubcategoryNav ? category.title : subcategory.title} content
-                </h2>
+                <h2 className="font-bold text-[#1A365D]">Explore more {backLabel} content</h2>
                 <p className="mt-1 text-sm text-[#42536e]">
                   Find additional graphics and captions ready for your agency to review and share.
                 </p>
               </div>
               <Button asChild className="shrink-0 bg-[#1A365D] text-white hover:bg-[#1A365D]/90">
-                <Link href={skipSubcategoryNav ? categoryHomeHref : `/${category.id}/${subcategory.id}`}>
+                <Link href={backHref}>
                   Browse related content
                   <ChevronRight className="ml-2 h-4 w-4" />
                 </Link>

@@ -1,6 +1,6 @@
 "use server"
 
-import { cookies } from "next/headers"
+import { cookies, headers } from "next/headers"
 import { readFile, writeFile, mkdir } from "fs/promises"
 import path from "path"
 import { ensureSchema, getSql, isDatabaseConfigured } from "@/lib/db"
@@ -12,6 +12,27 @@ const DATA_DIR = path.join(process.cwd(), "data")
 const SESSIONS_FILE = path.join(DATA_DIR, "member-sessions.json")
 const COOKIE_NAME = "saferu_member_session"
 const MAX_AGE_DAYS = 14
+
+/**
+ * www.saferu.com and saferu.com are different cookie hosts. A login on one
+ * looked signed-out on the other, which sent people through sign-in again.
+ */
+async function memberCookieDomain(): Promise<string | undefined> {
+  const host = (await headers()).get("host")?.split(":")[0]?.toLowerCase() || ""
+  if (host === "saferu.com" || host === "www.saferu.com") return ".saferu.com"
+  return undefined
+}
+
+function sessionCookieOptions(domain: string | undefined, maxAge: number) {
+  return {
+    httpOnly: true as const,
+    secure: process.env.NODE_ENV === "production",
+    sameSite: "lax" as const,
+    path: "/",
+    maxAge,
+    ...(domain ? { domain } : {}),
+  }
+}
 
 export interface MemberSessionData {
   memberId: string
@@ -86,13 +107,12 @@ export async function createMemberSession(params: {
   await recordMemberLogin(email)
 
   const cookieStore = await cookies()
-  cookieStore.set(COOKIE_NAME, sessionId, {
-    httpOnly: true,
-    secure: process.env.NODE_ENV === "production",
-    sameSite: "lax",
-    maxAge: MAX_AGE_DAYS * 24 * 60 * 60,
-    path: "/",
-  })
+  const domain = await memberCookieDomain()
+  cookieStore.set(
+    COOKIE_NAME,
+    sessionId,
+    sessionCookieOptions(domain, MAX_AGE_DAYS * 24 * 60 * 60)
+  )
   return sessionId
 }
 
@@ -129,7 +149,7 @@ export async function getMemberSession(): Promise<MemberSessionData | null> {
           delete store[cookie.value]
           await writeSessions(store)
         }
-        cookieStore.delete(COOKIE_NAME)
+        await clearSessionCookie(cookieStore)
         return null
       }
       return session
@@ -164,7 +184,28 @@ export async function clearMemberSession(): Promise<void> {
     }
   }
 
-  cookieStore.delete(COOKIE_NAME)
+  await clearSessionCookie(cookieStore)
+}
+
+async function clearSessionCookie(
+  cookieStore: Awaited<ReturnType<typeof cookies>>
+): Promise<void> {
+  const domain = await memberCookieDomain()
+  cookieStore.set(COOKIE_NAME, "", sessionCookieOptions(undefined, 0))
+  if (domain) {
+    cookieStore.set(COOKIE_NAME, "", sessionCookieOptions(domain, 0))
+  }
+}
+
+/** Expire both the host-only cookie and the shared .saferu.com cookie. */
+export function memberSessionClearHeaders(host: string): string[] {
+  const secure = process.env.NODE_ENV === "production" ? "; Secure" : ""
+  const base = `${COOKIE_NAME}=; Path=/; Max-Age=0; HttpOnly; SameSite=Lax${secure}`
+  const name = host.split(":")[0].toLowerCase()
+  if (name === "saferu.com" || name === "www.saferu.com") {
+    return [base, `${base}; Domain=.saferu.com`]
+  }
+  return [base]
 }
 
 /** Invalidate all sessions for a member (e.g. after password change). Optionally keep current session. */

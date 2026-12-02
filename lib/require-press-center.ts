@@ -1,5 +1,7 @@
 /**
- * Shared Press Center access gate: session + email verification + paid/trial.
+ * Shared Press Center access gate: signed-in session + paid/trial.
+ * A successful login is enough. Do not send the member through email
+ * verification again to use Graphic Studio or the other tools.
  */
 
 import { NextResponse } from "next/server"
@@ -7,13 +9,12 @@ import { getMemberSession } from "@/lib/member-session"
 import { getIsPaidByEmail } from "@/lib/member-access"
 import { isOnActiveTrial } from "@/lib/pio-trial"
 import { isLocalPreviewServer } from "@/lib/local-preview-server"
-import { requireEmailVerified } from "@/lib/email-verification"
 import { checkRateLimit, getClientIp } from "@/lib/rate-limit"
 
 export type PressCenterSession = { email: string; memberId: string; name?: string }
 
 /**
- * Require signed-in, email-verified member with Press Center access.
+ * Require a signed-in member with Press Center access.
  * Optionally applies per-email / per-IP rate limits.
  */
 export async function requirePressCenterAccess(
@@ -26,9 +27,6 @@ export async function requirePressCenterAccess(
   if (!session) {
     return NextResponse.json({ error: "Unauthorized" }, { status: 401 })
   }
-
-  const unverified = await requireEmailVerified(session.email)
-  if (unverified) return unverified
 
   const [stripePaid, trialActive, localPreview] = await Promise.all([
     getIsPaidByEmail(session.email),

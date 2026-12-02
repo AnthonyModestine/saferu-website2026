@@ -4,6 +4,7 @@
  */
 
 import { CONCEPTUAL_STRATEGY_INSTRUCTIONS } from "@/lib/ai-intelligence/conceptual-strategy-instructions"
+import { CUSTOMER_WORDING_RULE } from "@/lib/graphic-studio/customer-wording"
 
 export const LEAN_RESEARCH_PROMPT_VERSION = "lean-research-v1"
 
@@ -28,7 +29,9 @@ User request: ${opts.topic}
 Audience hint: ${opts.audience || "General Community"}
 Style preference: ${opts.style || "(none)"}
 Category hint: ${opts.category || "(none)"}
-Visual notes: ${opts.visualNotes || "(none)"}
+Customer notes (picture or words — follow both): ${opts.visualNotes || "(none)"}
+
+${CUSTOMER_WORDING_RULE}
 
 Research material safety claims using authoritative, relevant and current sources (for example NFPA, FEMA, FTC, CISA, NHTSA, Ready.gov, CPSC when applicable). Preserve supporting source records with organization, url, and claim_supported. Identify information that cannot be verified. Never invent safety guidance, statistics, laws, penalties or agency claims.
 

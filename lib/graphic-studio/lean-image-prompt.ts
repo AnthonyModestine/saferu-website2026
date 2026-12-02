@@ -57,7 +57,7 @@ function logoRequirement(
   if (reserveBrandCorner === "bottom-left" || reserveBrandCorner === "bottom-right") {
     const corner =
       reserveBrandCorner === "bottom-left" ? "bottom-left" : "bottom-right"
-    return `Leave the ${corner} corner clear of text and critical subjects for a programmatic brand logo overlay. Do not draw any logo, badge, seal, or fabricated agency branding.`
+    return `Leave the ${corner} corner clear of text and important subjects. Do NOT draw any logo, badge, seal, wordmark, or placeholder. The official logo file is pasted on afterward, unchanged. Do not paint, trace, recolor, or approximate it.`
   }
   return "Do not invent a fake department badge, seal, or logo. Do not add commercial brand logos or fabricated agency branding."
 }
@@ -125,6 +125,9 @@ export function compileLeanImagePrompt(input: LeanImagePromptInput): string {
     "- Make the message immediately understandable and readable on mobile devices."
   )
   lines.push("- Preserve the exact approved wording.")
+  lines.push(
+    "- If that wording is festive, seasonal, or warmer, print it that way. Do not replace it with plainer official language."
+  )
   lines.push("- Ensure safety practices and visual representations are accurate.")
   lines.push(
     "- Do not introduce unsupported information or unapproved text (including speech bubbles, phone-screen messages, slogans, URLs, or hashtags)."

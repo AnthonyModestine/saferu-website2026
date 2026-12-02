@@ -47,16 +47,14 @@ for (const file of [
   assert.match(src, /getMemberSession/, `${file} must require session`)
   assert.match(src, /Unauthorized/, `${file} must reject unauthenticated access`)
   assert.match(src, /getIsPaidByEmail|isOnActiveTrial/, `${file} must check subscription/trial`)
-  assert.match(src, /requireEmailVerified/, `${file} must require email verification`)
+  assert.doesNotMatch(src, /requireEmailVerified/, `${file} must not re-verify a signed-in member`)
   assert.match(src, /403/, `${file} must forbid unpaid access`)
 }
 
 const graphicAuth = routeSource("lib/graphic-studio/api-auth.ts")
 assert.match(graphicAuth, /requirePressCenterAccess|getMemberSession/)
-assert.match(
-  routeSource("lib/require-press-center.ts"),
-  /requireEmailVerified|isMemberEmailVerified/
-)
+assert.doesNotMatch(routeSource("lib/require-press-center.ts"), /requireEmailVerified|isMemberEmailVerified/)
+assert.match(routeSource("lib/require-press-center.ts"), /getMemberSession/)
 assert.match(routeSource("lib/require-press-center.ts"), /getIsPaidByEmail|isOnActiveTrial/)
 assert.match(graphicAuth, /requirePressCenterAccess/)
 

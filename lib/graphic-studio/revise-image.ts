@@ -17,6 +17,7 @@ import {
   bufferToDataUrl,
   type LogoAsset,
 } from "@/lib/graphic-studio/logo-assets"
+import { compositeAgencyLogo } from "@/lib/graphic-studio/logo-composite"
 import { buildReviseImagePrompt } from "@/lib/graphic-studio/prompts"
 import { qaSafetyGraphicInspection } from "@/lib/graphic-studio/qa"
 
@@ -40,6 +41,9 @@ export async function reviseSafetyGraphicBuffer(opts: {
   approvedMessage: string
   logo?: LogoAsset | null
   skipQa?: boolean
+  replaceWords?: boolean
+  /** Paste the original logo file after the edit. Do not send it to the image model. */
+  lockExactLogo?: boolean
 }): Promise<AiResult<{ buffer: Buffer; model: string }>> {
   const apiKey = process.env.OPENAI_API_KEY?.trim()
   if (!apiKey) return { ok: false, reason: "missing_api_key" }
@@ -48,11 +52,14 @@ export async function reviseSafetyGraphicBuffer(opts: {
   if (editRequest.length < 4) return { ok: false, reason: "empty_input" }
 
   const { model, quality } = resolveImageModelAndQuality()
+  const lockExactLogo = Boolean(opts.lockExactLogo && opts.logo)
   const prompt = buildReviseImagePrompt({
     editRequest,
     approvedHeadline: opts.approvedHeadline,
     approvedMessage: opts.approvedMessage,
-    hasLogo: Boolean(opts.logo),
+    hasLogo: lockExactLogo ? false : Boolean(opts.logo),
+    replaceWords: opts.replaceWords,
+    exactLogoAfter: lockExactLogo,
   })
 
   try {
@@ -65,7 +72,7 @@ export async function reviseSafetyGraphicBuffer(opts: {
     })
     const images = [graphicFile]
 
-    if (opts.logo) {
+    if (opts.logo && !lockExactLogo) {
       const ext =
         opts.logo.mimeType.includes("jpeg") || opts.logo.mimeType.includes("jpg")
           ? "jpg"
@@ -87,11 +94,20 @@ export async function reviseSafetyGraphicBuffer(opts: {
     const b64 = response.data?.[0]?.b64_json
     if (!b64) return { ok: false, reason: "empty_response" }
 
+    let buffer = Buffer.from(b64, "base64")
+    if (lockExactLogo && opts.logo) {
+      buffer = await compositeAgencyLogo(buffer, opts.logo.buffer, {
+        placement: "bottom-right",
+        size: "medium",
+        scrubUnderlay: true,
+      })
+    }
+
     return {
       ok: true,
       data: {
-        buffer: Buffer.from(b64, "base64"),
-        model: `${model}+revise`,
+        buffer,
+        model: lockExactLogo ? `${model}+revise+exact-logo` : `${model}+revise`,
       },
     }
   } catch (err) {
@@ -107,6 +123,7 @@ export async function reviseSafetyGraphic(opts: {
   approvedHeadline: string
   approvedMessage: string
   agencyLogoUrl?: string | null
+  replaceWords?: boolean
 }): Promise<AiResult<RevisedSafetyGraphic>> {
   const editRequest = opts.editRequest.trim()
   if (editRequest.length < 4) return { ok: false, reason: "empty_input" }
@@ -123,6 +140,8 @@ export async function reviseSafetyGraphic(opts: {
     approvedHeadline: opts.approvedHeadline,
     approvedMessage: opts.approvedMessage,
     logo,
+    replaceWords: opts.replaceWords,
+    lockExactLogo: Boolean(logo),
   })
   if (!revised.ok) return revised
 

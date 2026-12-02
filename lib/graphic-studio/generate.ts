@@ -206,6 +206,7 @@ export async function generateSafetyGraphic(opts: {
         approvedMessage: opts.approvedMessage,
         logo,
         skipQa: true,
+        lockExactLogo: Boolean(logo) && !opts.adaptLogoColor,
       })
       if (!revised.ok) break
 

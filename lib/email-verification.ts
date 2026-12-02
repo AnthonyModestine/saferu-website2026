@@ -1,9 +1,9 @@
 /**
  * Member email verification state and gates.
  *
- * Email ownership is established only by:
- * - Consuming a single-use verification token from a Resend email, or
- * - Explicit administrator mark (support migration).
+ * Email ownership is established by a successful password login,
+ * a single-use verification link, or an explicit administrator mark.
+ * Press Center tools do not ask again after login.
  *
  * Stripe payments / subscriptions NEVER establish email ownership.
  * Subscriptions and generation credits are independent and are not cleared

@@ -80,12 +80,6 @@ export default function SubscribePage() {
 
   useEffect(() => {
     if (sessionLoading || subLoading || isSubscribed || !member) return
-    if (member.emailVerified === false) {
-      router.replace(
-        `/verify-email?returnUrl=${encodeURIComponent(`/pio-tool/subscribe?checkout=1&plan=${encodeURIComponent(selectedPlan)}`)}`
-      )
-      return
-    }
     const params = new URLSearchParams(window.location.search)
     if (params.get("checkout") !== "1") return
 

@@ -110,7 +110,7 @@ Do not open every caption the same way.
 
 EACH CAMPAIGN
 Exactly 3 campaigns, each with 4 to 6 posts. The editor always chooses among three articles.
-summary is required. It is the goal of the article, and every post message serves it.
+summary is required. It is one short sentence a member can read on the What's New card, and every post message serves it. Do not add a second sentence.
 theme is exactly one of seasonal, weather, crime_trend, holiday, community_safety.
 whyThisWeek is required.
 Every post needs its own topic. Do not leave topic blank.

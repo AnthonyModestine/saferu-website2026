@@ -353,6 +353,8 @@ export async function updateGraphicImage(opts: {
   status?: GraphicStudioRecord["status"]
   revisionCount?: number
   generationModel?: string
+  headline?: string
+  message?: string
   clearFeedback?: boolean
 }): Promise<boolean> {
   const record = await getGraphicStudioRecord(opts.graphicId)
@@ -362,6 +364,8 @@ export async function updateGraphicImage(opts: {
   const next: GraphicStudioRecord = {
     ...record,
     image_url: opts.imageUrl,
+    approved_headline: opts.headline?.trim() || record.approved_headline,
+    approved_body_copy: opts.message?.trim() || record.approved_body_copy,
     status: opts.status ?? record.status,
     revision_count:
       typeof opts.revisionCount === "number" ? opts.revisionCount : record.revision_count,

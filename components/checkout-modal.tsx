@@ -57,20 +57,6 @@ export function CheckoutModal({
     )
   }
 
-  if (member.emailVerified === false) {
-    const verifyHref = `/verify-email?returnUrl=${encodeURIComponent(`/pricing?checkout=${encodeURIComponent(productId)}`)}`
-    return (
-      <div className="w-full space-y-3">
-        <Button asChild size="lg" className={btnClass}>
-          <Link href={verifyHref}>Verify email to subscribe</Link>
-        </Button>
-        <p className="text-center text-xs text-muted-foreground">
-          Confirm your email, then we&apos;ll bring you back to complete {isAnnual ? "annual" : "monthly"} checkout.
-        </p>
-      </div>
-    )
-  }
-
   if (member.paid) {
     return (
       <Button asChild size="lg" className={btnClass}>
