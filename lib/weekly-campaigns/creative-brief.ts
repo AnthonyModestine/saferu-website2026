@@ -194,13 +194,12 @@ export function buildCampaignVisualNotes(opts: {
  * Layout and length may vary per post; keep phone-readable and educational.
  */
 export const CONCISE_MESSAGING_TARGETS = {
-  headlineWords: "3–10 words",
-  supportingWords:
-    "about 15–35 words when the topic needs context; shorter when a few words teach the action",
-  totalWords: "generally 20–45 words combined (headline + message)",
-  hardMaxMessageWords: 55,
+  headlineWords: "short enough to read at a glance",
+  supportingWords: "one clear thought, or a couple of tips when that teaches it better",
+  totalWords: "only what a resident can take in within a couple of seconds",
+  hardMaxMessageWords: 45,
   captionWords:
-    "about 50–120 words for the agency's Facebook/Instagram caption; shorter when the topic is simple",
+    "the social message under the picture; a little more than the graphic when that helps, still about this article",
   guidance:
-    "Vary the writing style and the layout from post to post so the agency posting it feels like they wrote it. One direct instruction, one question then the action, one set of short lines, one specific scene. Do not open every post the same way. The headline and the on-graphic message must serve the goal of that article. Give residents a specific action they can use. Do not pad copy to hit a word count, and do not use generic slogans.",
+    "The headline and the words on the graphic must be about this article, not a generic version of the lesson. If the article is holiday cooking fire safety, the graphic should read as a holiday cooking message, not a year-round kitchen tip that never mentions the holiday. You choose the wording and the layout. One line is enough when it teaches the action. A couple of tips is fine. Do not overload the graphic. Do not pad copy to hit a word count.",
 } as const

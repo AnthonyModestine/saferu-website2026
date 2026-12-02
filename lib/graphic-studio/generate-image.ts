@@ -107,6 +107,8 @@ export async function generateSafetyArtwork(opts: {
    * without a white plate behind it. Customer Graphic Studio leaves this unset.
    */
   adaptLogoColor?: boolean
+  /** Weekly Campaigns only. Customer Graphic Studio leaves this unset. */
+  glanceableCopy?: boolean
 }): Promise<AiResult<GeneratedArtwork & { promptUsed: string }>> {
   const apiKey = process.env.OPENAI_API_KEY?.trim()
   if (!apiKey) return { ok: false, reason: "missing_api_key" }
@@ -132,6 +134,7 @@ export async function generateSafetyArtwork(opts: {
     reserveBrandCorner: opts.logo ? null : opts.reserveBrandCorner ?? null,
     logoCorner: opts.logo ? opts.logoCorner ?? null : null,
     adaptLogoColor: opts.adaptLogoColor,
+    glanceableCopy: opts.glanceableCopy,
   })
 
   try {

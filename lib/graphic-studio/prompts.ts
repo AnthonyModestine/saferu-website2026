@@ -434,6 +434,11 @@ export function buildImagePrompt(opts: {
    * Customer Graphic Studio leaves this unset.
    */
   adaptLogoColor?: boolean
+  /**
+   * Weekly Campaigns only. The model chooses how the approved words sit on
+   * the graphic. Customer Graphic Studio leaves this unset.
+   */
+  glanceableCopy?: boolean
 }): string {
   const promptMode = process.env.SAFERU_AI_PROMPT_MODE?.trim().toLowerCase() || ""
 
@@ -587,8 +592,7 @@ ${opts.approvedHeadline}
 MESSAGE (body):
 ${opts.approvedMessage}
 
-${formatBlock}
-
+${opts.glanceableCopy ? "" : `${formatBlock}\n`}
 VISUAL IDEA:
 ${opts.visualConcept}
 
@@ -614,7 +618,15 @@ Do not default to generic public-safety imagery unless it directly supports the 
 
 Avoid unrelated visual filler such as random emergency lights, caution tape, emergency vehicles, shields, sirens, generic smiling families, or dramatic effects that do not help explain the safety message.
 
-ONE GRAPHIC = ONE LESSON
+${
+    opts.glanceableCopy
+      ? `THE PICTURE AND THE WORDS
+
+The picture must show this article's situation, not a generic version of the lesson.
+Print the headline and message above. You choose how they are arranged.
+A resident has a couple of seconds. One line is enough when it teaches the action. A couple of tips is fine when the message has them. Do not fill the graphic with text, and do not add tips that are not in the message.
+Keep the type large enough to read on a phone.`
+      : `ONE GRAPHIC = ONE LESSON
 
 Stay focused on the single teaching point contained in the approved headline and message.
 
@@ -638,7 +650,8 @@ The approved message must remain easy to read at social-media size.
 - Do not place important body text over faces or important visual details.
 - Do not shrink the message excessively just to force it into a particular layout.
 - Use intentional visual hierarchy so viewers naturally see the headline first, message second, and teaching visual clearly.
-- Do not clip or cut off any wording at the edges.
+- Do not clip or cut off any wording at the edges.`
+  }
 
 COMPOSITION
 

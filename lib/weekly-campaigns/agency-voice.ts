@@ -32,7 +32,7 @@ export function articleGoalLines(campaign: {
 export function agencyCopyRules(audience: string | null | undefined): string {
   const who = agencyVoiceName(audience)
   return `Write as ${who} posting on their own page. A reader should believe someone at that department wrote it.
-Vary the writing style and the layout of the words from post to post: a direct instruction, a short question, two plain lines, a specific moment, or a few short bullets. Do not open two posts the same way.
-The headline and the words on the graphic must serve the goal of this article. Do not add a different lesson.
+Vary the writing style and the layout of the words. You choose how much goes on the graphic. One line or a couple of tips is enough, and a resident should get it in a couple of seconds. Do not overload it, and do not open two posts the same way.
+The headline and the words on the graphic must serve the goal of this article. A holiday article needs a holiday message, not a generic tip that leaves the occasion out. Do not add a different lesson.
 The social message is what that department pastes under the picture. Sound spoken and specific, not like a press release or a template. No stock openings such as "We encourage everyone" or "This holiday season". No SaferU promotion, no hashtags, and no invented facts.`
 }

@@ -104,7 +104,8 @@ describe("weekly-campaigns creative brief", () => {
   })
 
   it("exposes flexible educational messaging targets for planners", () => {
-    assert.match(CONCISE_MESSAGING_TARGETS.headlineWords, /3–10/)
+    assert.match(CONCISE_MESSAGING_TARGETS.guidance, /this article/i)
+    assert.match(CONCISE_MESSAGING_TARGETS.guidance, /holiday cooking/i)
     assert.ok(CONCISE_MESSAGING_TARGETS.hardMaxMessageWords >= 40)
     assert.match(CONCISE_MESSAGING_TARGETS.guidance, /layout/i)
   })

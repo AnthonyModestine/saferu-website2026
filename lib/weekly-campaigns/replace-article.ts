@@ -187,7 +187,7 @@ async function writeDifferentArticle(batch: WeeklyCampaignBatch): Promise<Weekly
 ${dateCtx.promptBlock}
 
 ${agencyCopyRules("general")}
-Give the article one clear goal in the summary. Set agencyAudience and write every post in that department's voice. Every headline, on-graphic message, and social caption must serve that goal.
+Give the article one clear goal in the summary. Set agencyAudience and write every post in that department's voice. The words on each graphic must be recognizable as this article. A holiday article needs a holiday message, not a generic tip that leaves the occasion out. Keep each graphic short enough to read in a couple of seconds. One action, or a couple of tips. Do not overload it.
 
 Do not repeat these articles or lessons:
 ${avoidList(batch) || "(none)"}

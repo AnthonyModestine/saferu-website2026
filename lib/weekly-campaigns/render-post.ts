@@ -2,8 +2,9 @@ import "server-only"
 
 import { generateSafetySocialCaption } from "@/lib/graphic-studio/social-caption"
 import { agencyCopyRules, agencyVoiceName, articleGoalLines } from "@/lib/weekly-campaigns/agency-voice"
+import { focusCampaignPostOnArticle } from "@/lib/weekly-campaigns/focus-post"
 import { generateCampaignSafetyGraphic } from "@/lib/weekly-campaigns/generate-graphic"
-import { markCampaignPostsForRedo } from "@/lib/weekly-campaigns/redo-images"
+import { markCampaignPostsForRedo, REDO_IMAGE_NOTE } from "@/lib/weekly-campaigns/redo-images"
 import { sanitizeCampaignError } from "@/lib/weekly-campaigns/sanitize"
 import {
   getWeeklyCampaignBatch,
@@ -173,6 +174,13 @@ export async function renderWeeklyCampaignPost(opts: {
     campaign.status = "pending_graphics"
   }
   await saveWeeklyCampaignBatch(batch)
+
+  const revision = post.revisionInstructions?.trim() || ""
+  const editorWroteTheWords = revision.length > 0 && revision !== REDO_IMAGE_NOTE
+  if (!editorWroteTheWords) {
+    const focused = await focusCampaignPostOnArticle(campaign, post)
+    if (focused) await saveWeeklyCampaignBatch(batch)
+  }
 
   try {
     const graphic = await generateCampaignSafetyGraphic({

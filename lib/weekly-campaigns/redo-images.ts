@@ -1,7 +1,7 @@
 import type { WeeklyCampaign } from "@/lib/weekly-campaigns/types"
 
 export const REDO_IMAGE_NOTE =
-  "Create a different design for this same headline and safety message. Do not copy the previous composition. Keep the type large enough to read on a phone, show the safety action, and keep the official SaferU logo."
+  "Make a new picture for this post. The words on it should be about this article and short enough to catch someone in a couple of seconds. Keep the official SaferU logo."
 
 /** Queue fresh graphics without erasing the picture the editor can still see. */
 export function markCampaignPostsForRedo(

@@ -135,11 +135,11 @@ export async function generateCampaignSafetyGraphic(opts: {
     `DESIGN: You choose the layout, medium, and composition. Use whichever approach teaches this lesson best: photography, illustration, a checklist, a comparison, bold type, or another professional public-safety design.`,
     `Do not copy one template across the campaign. This post should look like its own graphic.`,
     `TYPE SIZE: The headline and the full safety message must be large enough to read on a phone. Do not shrink the message into small print.`,
-    `SAFETY FOCUS: Show this post's specific safety action.`,
-    `CAMPAIGN: ${opts.campaign.title}`,
-    `ARTICLE GOAL: ${opts.campaign.summary}. The picture and the words on the graphic both have to teach that goal.`,
+    `SAFETY FOCUS: The picture and the words are about this article, not a generic version of the lesson.`,
+    `ARTICLE: ${opts.campaign.title}`,
+    `ARTICLE GOAL: ${opts.campaign.summary}`,
     `WHY THIS WEEK: ${opts.campaign.whyThisWeek}`,
-    `TYPE LAYOUT: Follow the shape of the approved message. Bullets become short lines, a callout stands out, and a paragraph stays readable sentences. Do not force every graphic into the same text block.`,
+    `WORDS: Print the headline and message. You choose how they sit. A resident has a couple of seconds. A couple of tips is fine. Do not overload the graphic.`,
     `SEASON: ${brief.holidaySeasonalContext}`,
     `AUDIENCE: ${opts.campaign.agencyAudience || "general public safety agencies"}`,
     `LOGO: place the attached SaferU wordmark once in the ${reserveCorner} corner. Recolor it — white, black, or another color that fits the picture — when that makes it easier to see. Do not put a white box or any plate behind it. Do not draw a second logo.`,
@@ -168,6 +168,7 @@ export async function generateCampaignSafetyGraphic(opts: {
     expectedLogoName: "SaferU",
     keepModelGraphic: true,
     adaptLogoColor: true,
+    glanceableCopy: true,
   })
 
   if (!graphic.ok) {

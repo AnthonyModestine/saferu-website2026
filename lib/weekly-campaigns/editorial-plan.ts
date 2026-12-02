@@ -74,8 +74,8 @@ Save source name and URL. Content must stay usable by agencies across the United
 Do not invent agency names, phone numbers, or addresses.
 
 ARTICLE GOAL
-Each campaign has one goal, stated in its summary and whyThisWeek.
-Every headline, on-graphic message, and social caption in that campaign must serve that goal.
+Each campaign has one goal, stated in its title, summary, and whyThisWeek.
+Every headline and on-graphic message must be recognizable as that article. A holiday cooking article needs a holiday cooking message. Do not write a generic tip that could run any week and leave the article's situation out.
 Do not add a side lesson the article is not about.
 
 VOICE
@@ -85,28 +85,20 @@ Not a marketing agency, influencer, chatbot, or SaferU advertisement.
 No SaferU promotion in captions. The department publishes the caption as their own.
 
 ON-GRAPHIC EDUCATION
-Headline: ${CONCISE_MESSAGING_TARGETS.headlineWords}.
-Supporting message: ${CONCISE_MESSAGING_TARGETS.supportingWords}.
-Combined: ${CONCISE_MESSAGING_TARGETS.totalWords}.
 ${CONCISE_MESSAGING_TARGETS.guidance}
-The graphic must teach a specific action even if nobody reads the caption.
-Each post in a campaign must teach a different recommendation that still serves the article goal. Do not make six generic versions of one tip.
+Headline: ${CONCISE_MESSAGING_TARGETS.headlineWords}.
+Words on the graphic: ${CONCISE_MESSAGING_TARGETS.supportingWords}.
+Together: ${CONCISE_MESSAGING_TARGETS.totalWords}.
+A resident only has a couple of seconds. Teach one action, or a couple of tips when that is clearer. Do not overload the graphic.
+Each post teaches a different action that still belongs to this article.
+messageFormat may be "paragraph", "callout", or "bullets". Use whichever fits. Do not treat that field as a layout order.
+visualConcept is only a picture suggestion. The image model chooses the design.
 
-MESSAGE VARIETY — REQUIRED
-Do not write the posts in one template.
-Do not start more than one headline or message with the same words.
-Change the writing style and the layout of the words: a direct instruction, a short question then the action, two or three short lines, a specific scene then one step, or one plain sentence when that teaches it better.
-messageFormat is only "paragraph", "callout", or "bullets". Put the writing style in the words, not in messageFormat.
-Use "callout" for a direct instruction, "paragraph" for a question or a scene, and "bullets" for short lines. Do not mark every post "paragraph".
-Every headline and on-graphic message must serve the summary, which is the goal of that article.
-Captions must not share an opening. Do not reuse "We encourage everyone" or "This holiday season" on every post.
-visualConcept is a suggestion for the picture, not a layout order. The image model chooses the final design.
-
-CAPTIONS
+PAIRED SOCIAL MESSAGE
 ${CONCISE_MESSAGING_TARGETS.captionWords}.
-Introduce the concern, say why it matters when that helps, and give practical steps.
-Calm, professional, no hashtag stuffing, no excessive emojis, no fear marketing, no exclamation-point hype.
-Do not repeat the graphic word for word.
+This is what the department posts with the picture. It can add a little context. It must stay on this article.
+No hashtag stuffing, no SaferU promotion, and no invented facts.
+Do not open every caption the same way.
 
 EACH CAMPAIGN
 Exactly 3 campaigns, each with 4 to 6 posts. The editor always chooses among three articles.

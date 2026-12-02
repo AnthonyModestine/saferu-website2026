@@ -100,6 +100,11 @@ export async function generateSafetyGraphic(opts: {
    * and it must not sit on a white plate. Customer Graphic Studio leaves this unset.
    */
   adaptLogoColor?: boolean
+  /**
+   * Weekly Campaigns only. The image model chooses how the words sit.
+   * Customer Graphic Studio leaves this unset.
+   */
+  glanceableCopy?: boolean
 }): Promise<AiResult<GeneratedSafetyGraphic>> {
   const logo = await loadLogoAsset(opts.agencyLogoUrl)
   let lastIssues: string[] = []
@@ -132,6 +137,7 @@ export async function generateSafetyGraphic(opts: {
       logoCorner: logo ? opts.logoCorner ?? null : null,
       imageModel: opts.imageModel,
       adaptLogoColor: opts.adaptLogoColor,
+      glanceableCopy: opts.glanceableCopy,
     })
     if (!artworkResult.ok) return artworkResult
 

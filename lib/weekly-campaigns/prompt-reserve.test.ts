@@ -107,4 +107,23 @@ describe("campaign brand corner reservation", () => {
     assert.match(prompt, /NEVER add a white box/i)
     assert.doesNotMatch(prompt, /redraw, recolor/)
   })
+
+  it("lets campaign graphics choose their own wording layout", () => {
+    const shared = {
+      approvedHeadline: "Holiday cooking",
+      approvedMessage: "Stay with the pan while the meal is on the stove.",
+      visualConcept: "A holiday kitchen",
+      importantVisualDetails: [],
+      visualNotes: "Article: Holiday Cooking Fire Safety",
+      style: "Choose the strongest design for this lesson",
+      hasLogoReference: true,
+    }
+    const campaign = buildImagePrompt({ ...shared, glanceableCopy: true })
+    const customer = buildImagePrompt(shared)
+    assert.match(campaign, /couple of seconds/i)
+    assert.match(campaign, /this article/i)
+    assert.doesNotMatch(campaign, /1\.6×/)
+    assert.match(customer, /1\.6×/)
+    assert.match(customer, /ONE GRAPHIC = ONE LESSON/)
+  })
 })
