@@ -2,6 +2,13 @@
 
 import { useCallback, useEffect, useState } from "react"
 import { Card, CardContent } from "@/components/ui/card"
+import {
+  Dialog,
+  DialogContent,
+  DialogDescription,
+  DialogHeader,
+  DialogTitle,
+} from "@/components/ui/dialog"
 import { Tabs, TabsList, TabsTrigger } from "@/components/ui/tabs"
 import { pageLabel, type TrafficGrain, type TrafficPoint } from "@/lib/site-traffic"
 
@@ -22,6 +29,12 @@ type Report = {
   olderContentViews?: number
   trackingStartedAt?: number | null
   comparisonReady?: boolean
+}
+
+type VisitorDetail = {
+  locationLabel: string
+  visits: { path: string; createdAt: number }[]
+  truncated: boolean
 }
 
 const GRAINS: { id: TrafficGrain; label: string }[] = [
@@ -61,10 +74,6 @@ function easternDay(ms: number): string {
   }).format(new Date(ms))
 }
 
-function pageList(pages: { path: string; views: number }[]): string {
-  return pages.map((page) => `${pageLabel(page.path)} (${page.views})`).join(", ")
-}
-
 export function SiteTrafficPanel({
   preset,
   customStart,
@@ -78,6 +87,10 @@ export function SiteTrafficPanel({
   const [report, setReport] = useState<Report | null>(null)
   const [loading, setLoading] = useState(true)
   const [error, setError] = useState<string | null>(null)
+  const [selectedIp, setSelectedIp] = useState<string | null>(null)
+  const [detail, setDetail] = useState<VisitorDetail | null>(null)
+  const [detailLoading, setDetailLoading] = useState(false)
+  const [detailError, setDetailError] = useState<string | null>(null)
 
   const load = useCallback(async () => {
     setLoading(true)
@@ -103,6 +116,31 @@ export function SiteTrafficPanel({
   useEffect(() => {
     void load()
   }, [load])
+
+  const openVisitor = useCallback(
+    async (ip: string) => {
+      setSelectedIp(ip)
+      setDetail(null)
+      setDetailError(null)
+      setDetailLoading(true)
+      const params = new URLSearchParams({ preset, ip })
+      if (preset === "custom") {
+        if (customStart) params.set("start", customStart)
+        if (customEnd) params.set("end", customEnd)
+      }
+      try {
+        const res = await fetch(`/api/admin/site-traffic/visitor?${params}`, { credentials: "same-origin" })
+        const data = await res.json().catch(() => ({}))
+        if (!res.ok) throw new Error(data.error || "Could not load this visitor")
+        setDetail(data as VisitorDetail)
+      } catch (err) {
+        setDetailError(err instanceof Error ? err.message : "Could not load this visitor")
+      } finally {
+        setDetailLoading(false)
+      }
+    },
+    [preset, customStart, customEnd]
+  )
 
   const visited = (report?.series || []).filter((point) => point.views > 0).slice(-20).reverse()
   const rangeLabel = RANGE_LABEL[preset] || "the selected dates"
@@ -251,6 +289,9 @@ export function SiteTrafficPanel({
           <section className="overflow-hidden rounded-xl border border-slate-200 bg-white">
             <div className="border-b border-slate-100 px-4 py-3">
               <h3 className="font-semibold text-slate-900">IP addresses</h3>
+              <p className="mt-1 text-sm text-slate-500">
+                Click an address to see the pages it opened and the city and country it came from.
+              </p>
             </div>
             <div className="overflow-x-auto">
               <table className="w-full text-left text-sm">
@@ -259,23 +300,29 @@ export function SiteTrafficPanel({
                     <th className="px-4 py-2 font-medium">IP address</th>
                     <th className="px-4 py-2 font-medium">Page opens</th>
                     <th className="px-4 py-2 font-medium">Last visit</th>
-                    <th className="px-4 py-2 font-medium">Pages opened</th>
                   </tr>
                 </thead>
                 <tbody>
                   {report.visitors.length === 0 ? (
                     <tr>
-                      <td className="px-4 py-4 text-slate-500" colSpan={4}>
+                      <td className="px-4 py-4 text-slate-500" colSpan={3}>
                         No IP addresses yet.
                       </td>
                     </tr>
                   ) : (
                     report.visitors.map((visitor) => (
-                      <tr key={visitor.ip} className="border-t border-slate-100 align-top">
-                        <td className="px-4 py-2.5 font-medium text-slate-900">{visitor.ip}</td>
+                      <tr key={visitor.ip} className="border-t border-slate-100">
+                        <td className="px-4 py-2.5">
+                          <button
+                            type="button"
+                            className="font-medium text-blue-800 underline decoration-blue-200 underline-offset-2 hover:decoration-blue-800"
+                            onClick={() => void openVisitor(visitor.ip)}
+                          >
+                            {visitor.ip}
+                          </button>
+                        </td>
                         <td className="px-4 py-2.5">{visitor.views.toLocaleString()}</td>
                         <td className="whitespace-nowrap px-4 py-2.5">{easternStamp(visitor.lastSeen)}</td>
-                        <td className="px-4 py-2.5 text-slate-600">{pageList(visitor.pages)}</td>
                       </tr>
                     ))
                   )}
@@ -283,6 +330,42 @@ export function SiteTrafficPanel({
               </table>
             </div>
           </section>
+
+          <Dialog open={selectedIp !== null} onOpenChange={(open) => { if (!open) setSelectedIp(null) }}>
+            <DialogContent className="max-h-[85vh] overflow-y-auto sm:max-w-xl">
+              <DialogHeader>
+                <DialogTitle>{selectedIp}</DialogTitle>
+                <DialogDescription>
+                  {detailLoading
+                    ? "Looking up pages and location…"
+                    : detailError || detail?.locationLabel || "Location not available"}
+                </DialogDescription>
+              </DialogHeader>
+              {detail && !detailLoading ? (
+                <div>
+                  <p className="text-sm text-slate-600">
+                    {detail.truncated
+                      ? "Latest 200 page opens"
+                      : `${detail.visits.length.toLocaleString()} page ${detail.visits.length === 1 ? "open" : "opens"}`}{" "}
+                    in {rangeLabel}.
+                  </p>
+                  <ul className="mt-3 divide-y divide-slate-100 rounded-lg border border-slate-200">
+                    {detail.visits.length === 0 ? (
+                      <li className="px-3 py-3 text-sm text-slate-500">No pages in {rangeLabel}.</li>
+                    ) : (
+                      detail.visits.map((visit, index) => (
+                        <li key={`${visit.createdAt}-${visit.path}-${index}`} className="px-3 py-2.5">
+                          <span className="font-medium text-slate-900">{pageLabel(visit.path)}</span>
+                          <span className="mt-0.5 block text-xs text-slate-500">{visit.path}</span>
+                          <span className="mt-0.5 block text-xs text-slate-500">{easternStamp(visit.createdAt)}</span>
+                        </li>
+                      ))
+                    )}
+                  </ul>
+                </div>
+              ) : null}
+            </DialogContent>
+          </Dialog>
         </>
       ) : null}
     </div>

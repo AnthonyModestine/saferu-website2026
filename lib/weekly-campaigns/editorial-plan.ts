@@ -41,12 +41,14 @@ function extractResponsesText(response: {
   return null
 }
 
-function plannerPrompt(dateContext: string, inventory: string): string {
+function plannerPrompt(dateContext: string, inventory: string, currentEvents: string): string {
   return `You are SaferU's internal public information officer and creative director.
 You plan educational social campaigns that real police departments, fire departments, and emergency management agencies can publish in their own voice.
 
 TODAY AND PUBLICATION WINDOW
 ${dateContext}
+
+${currentEvents}
 
 EXISTING SAFERU INVENTORY
 ${inventory || "(none)"}
@@ -61,13 +63,17 @@ Choose the public-education window. Examples of judgment, not a fixed calendar:
 - About 7–14 days before New Year's Eve: impaired driving, sober rides, fireworks, celebrations, pedestrian safety.
 Do not lead with New Year's content in the first week of December.
 Adapt this judgment to the actual date. Do not copy these examples as the campaigns.
+whyThisWeek must explain the week in the date above. Never say a different month is a good time.
+A summer cookout, grill season, or "June" article is wrong when the date is December. Holiday cooking in December means holiday meals at home, not a cookout.
+Do not copy the season from a search result or an older article.
 
 Before choosing topics, weigh current relevance, publication timing, urgency, educational value, nationwide usefulness, seasonal fit, public-safety impact, and whether SaferU already covered the topic.
 Skip topics that are premature, outdated, repetitive, or not useful this week.
 Recommend saved campaigns from the inventory when they already fit. Do not ask for near-duplicate new campaigns.
 
 RESEARCH
-Use web search when it is available. Prefer NHTSA, NFPA, USFA, FEMA, National Weather Service, CPSC, FTC, FBI, and official public-safety guidance.
+The current-events list above was already looked up. Use it. When it names a real condition, warning, or observance, at least one article teaches that and cites its source. The other articles can be seasonal education that fits this week.
+Do not invent a hurricane, a cold snap, an FBI warning, a drug take-back day, or an awareness week that is not on that list.
 Do not invent statistics, crime trends, local incidents, laws, agency statements, or emergency conditions.
 Do not imply a national issue is happening in one town unless a source says so.
 Save source name and URL. Content must stay usable by agencies across the United States.
@@ -176,8 +182,11 @@ async function completeDraft(prompt: string): Promise<{ raw: string; model: stri
 export async function createWeeklyCampaignDraft(opts: {
   dateContext: string
   inventory: string
+  currentEvents: string
 }): Promise<{ draft: WeeklyCampaignDraft; model: string }> {
-  const { raw, model } = await completeDraft(plannerPrompt(opts.dateContext, opts.inventory))
+  const { raw, model } = await completeDraft(
+    plannerPrompt(opts.dateContext, opts.inventory, opts.currentEvents)
+  )
   const parsed = campaignDraftSchema.safeParse(normalizeCampaignDraft(extractJson(raw)))
   if (!parsed.success) {
     throw new Error(`Campaign planner invalid JSON: ${parsed.error.message}`)

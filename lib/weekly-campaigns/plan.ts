@@ -1,13 +1,15 @@
 import "server-only"
 
 import { defaultCreativeBrief } from "@/lib/weekly-campaigns/creative-brief"
-import { buildCampaignDateContext } from "@/lib/weekly-campaigns/date-context"
+import { buildCampaignDateContext, parseWeekLabelDate } from "@/lib/weekly-campaigns/date-context"
 import {
   asAudience,
   cleanSources,
   createWeeklyCampaignDraft,
 } from "@/lib/weekly-campaigns/editorial-plan"
 import { weekKeyFor } from "@/lib/weekly-campaigns/schedule"
+import { gatherNationalCurrentEvents } from "@/lib/weekly-campaigns/current-events-search"
+import { campaignTimingText, offSeasonReason } from "@/lib/weekly-campaigns/season-fit"
 import { listWeeklyCampaignBatches, saveWeeklyCampaignBatch } from "@/lib/weekly-campaigns/store"
 import type {
   CampaignCreativeBrief,
@@ -108,13 +110,60 @@ async function inventoryForPlanner(): Promise<string> {
   return lines.slice(0, 40).join("\n")
 }
 
+function weekLabelFor(now: Date): string {
+  const key = weekKeyFor(now)
+  const [year, month, day] = key.split("-").map(Number)
+  const formatted = new Intl.DateTimeFormat("en-US", {
+    month: "long",
+    day: "numeric",
+    year: "numeric",
+    timeZone: "America/New_York",
+  }).format(new Date(Date.UTC(year, month - 1, day, 17)))
+  return `Week of ${formatted}`
+}
+
+function labelMatchesNow(label: string, now: Date): boolean {
+  const parsed = parseWeekLabelDate(label)
+  if (!parsed) return false
+  return Math.abs(parsed.getTime() - now.getTime()) < 40 * 24 * 60 * 60 * 1000
+}
+
+function addDays(isoDate: string, days: number): string {
+  const [year, month, day] = isoDate.split("-").map(Number)
+  const date = new Date(Date.UTC(year, month - 1, day + days))
+  return `${date.getUTCFullYear()}-${String(date.getUTCMonth() + 1).padStart(2, "0")}-${String(date.getUTCDate()).padStart(2, "0")}`
+}
+
 export async function planWeeklyCampaignBatch(): Promise<WeeklyCampaignBatch> {
-  const dateCtx = buildCampaignDateContext({})
-  const { draft, model } = await createWeeklyCampaignDraft({
-    dateContext: `${weekContext()}\n${dateCtx.promptBlock}`,
-    inventory: await inventoryForPlanner(),
-  })
-  const parsed = draft
+  const nowDate = new Date()
+  const dateCtx = buildCampaignDateContext({ now: nowDate })
+  const inventory = await inventoryForPlanner()
+  const dateContext = `${weekContext()}\n${dateCtx.promptBlock}`
+  const currentEvents = await gatherNationalCurrentEvents(dateContext)
+  let { draft, model } = await createWeeklyCampaignDraft({ dateContext, inventory, currentEvents })
+  const problems = draft.campaigns
+    .map((campaign) => offSeasonReason(campaignTimingText(campaign), nowDate))
+    .filter((reason): reason is string => Boolean(reason))
+  if (problems.length > 0) {
+    const retry = await createWeeklyCampaignDraft({
+      dateContext: `${dateContext}\n\nThe previous draft was rejected because it used the wrong season:\n${problems.map((reason) => `- ${reason}`).join("\n")}\nRewrite all three articles for the date above.`,
+      inventory,
+      currentEvents,
+    })
+    draft = retry.draft
+    model = retry.model
+  }
+  const parsed = {
+    ...draft,
+    campaigns: draft.campaigns.filter(
+      (campaign) => !offSeasonReason(campaignTimingText(campaign), nowDate)
+    ),
+  }
+  if (parsed.campaigns.length === 0) {
+    throw new Error("The articles came back for the wrong season. Start this week again.")
+  }
+  const publicationStart = weekKeyFor(nowDate)
+  const publicationEnd = addDays(publicationStart, 6)
   const now = new Date().toISOString()
   const knownSaved = new Map<string, { batchId: string; title: string }>()
   for (const existing of await listWeeklyCampaignBatches()) {
@@ -124,7 +173,9 @@ export async function planWeeklyCampaignBatch(): Promise<WeeklyCampaignBatch> {
       }
     }
   }
-  const weekLabel = parsed.weekLabel.trim()
+  const weekLabel = labelMatchesNow(parsed.weekLabel, nowDate)
+    ? parsed.weekLabel.trim()
+    : weekLabelFor(nowDate)
   const campaigns: WeeklyCampaign[] = parsed.campaigns.map((c) => {
     const posts: WeeklyCampaignPost[] = c.posts.map((p) => ({
       id: id("post"),
@@ -161,8 +212,8 @@ export async function planWeeklyCampaignBatch(): Promise<WeeklyCampaignBatch> {
       defaultLogoPlacement: "auto",
       defaultLogoSize: "medium",
       agencyAudience: asAudience(c.agencyAudience),
-      publicationStart: c.publicationStart,
-      publicationEnd: c.publicationEnd,
+      publicationStart,
+      publicationEnd,
       relevantEvent: c.relevantEvent,
       timingReason: c.timingReason,
       evergreen: c.evergreen,

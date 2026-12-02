@@ -7,7 +7,9 @@ import {
   isRetryableModelError,
 } from "@/lib/weekly-campaigns/campaign-models"
 import { defaultCreativeBrief } from "@/lib/weekly-campaigns/creative-brief"
-import { buildCampaignDateContext } from "@/lib/weekly-campaigns/date-context"
+import { buildCampaignDateContext, parseWeekLabelDate } from "@/lib/weekly-campaigns/date-context"
+import { gatherNationalCurrentEvents } from "@/lib/weekly-campaigns/current-events-search"
+import { campaignTimingText, offSeasonReason } from "@/lib/weekly-campaigns/season-fit"
 import { agencyCopyRules } from "@/lib/weekly-campaigns/agency-voice"
 import { campaignFromModelJson, normalizeMessageFormat } from "@/lib/weekly-campaigns/draft-normalize"
 import { choosableShortfall, isChoosableCampaign } from "@/lib/weekly-campaigns/campaign-choices"
@@ -178,13 +180,26 @@ function campaignFromDraft(
   }
 }
 
-async function writeDifferentArticle(batch: WeeklyCampaignBatch): Promise<WeeklyCampaign> {
-  const dateCtx = buildCampaignDateContext({
-    weekLabel: batch.weekLabel,
-    createdAt: batch.createdAt,
+function dateContextForNewArticle(batch: WeeklyCampaignBatch, now = new Date()) {
+  const labelDate = parseWeekLabelDate(batch.weekLabel)
+  const labelIsThisWeek =
+    labelDate != null && Math.abs(labelDate.getTime() - now.getTime()) < 40 * 24 * 60 * 60 * 1000
+  return buildCampaignDateContext({
+    weekLabel: labelIsThisWeek ? batch.weekLabel : undefined,
+    createdAt: labelIsThisWeek ? batch.createdAt : undefined,
+    now,
   })
-  const draft = await writeReplacement(`Write one new SaferU public-safety article for this same week.
+}
+
+async function writeDifferentArticle(batch: WeeklyCampaignBatch): Promise<WeeklyCampaign> {
+  const now = new Date()
+  const dateCtx = dateContextForNewArticle(batch, now)
+  const currentEvents = await gatherNationalCurrentEvents(dateCtx.promptBlock)
+  const prompt = `Write one new SaferU public-safety article for this same week.
 ${dateCtx.promptBlock}
+
+${currentEvents}
+If one of those events is not already used below, write this article about it and cite its source.
 
 ${agencyCopyRules("general")}
 Give the article one clear goal in the summary. Set agencyAudience and write every post in that department's voice. The words on each graphic must be recognizable as this article. A holiday article needs a holiday message, not a generic tip that leaves the occasion out. Keep each graphic short enough to read in a couple of seconds. One action, or a couple of tips. Do not overload it.
@@ -196,7 +211,16 @@ Write exactly 4 posts. Each post teaches a different action toward the same goal
 No invented statistics, crime trends, laws, phone numbers, or local incidents.
 The image model will design each graphic later. visualConcept is only a picture suggestion.
 
-Return JSON: { "campaign": { "title": "", "summary": "", "theme": "seasonal|weather|crime_trend|holiday|community_safety", "whyThisWeek": "", "agencyAudience": "police|fire|emergency_management|general", "posts": [ { "topic": "", "headline": "", "message": "", "messageFormat": "paragraph|callout|bullets", "visualConcept": "", "importantVisualDetails": [], "caption": "" } ] } }`)
+Return JSON: { "campaign": { "title": "", "summary": "", "theme": "seasonal|weather|crime_trend|holiday|community_safety", "whyThisWeek": "", "agencyAudience": "police|fire|emergency_management|general", "posts": [ { "topic": "", "headline": "", "message": "", "messageFormat": "paragraph|callout|bullets", "visualConcept": "", "importantVisualDetails": [], "caption": "" } ] } }`
+  let draft = await writeReplacement(prompt)
+  const reason = offSeasonReason(campaignTimingText(draft), now)
+  if (reason) {
+    draft = await writeReplacement(
+      `${prompt}\n\nThe last draft was rejected: ${reason} Rewrite it for the date above. Do not mention another month or season.`
+    )
+    const again = offSeasonReason(campaignTimingText(draft), now)
+    if (again) throw new Error(again)
+  }
   return campaignFromDraft(batch, draft)
 }
 

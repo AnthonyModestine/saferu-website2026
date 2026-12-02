@@ -2,6 +2,7 @@ import assert from "node:assert/strict"
 import { describe, it } from "node:test"
 import {
   buildSiteTrafficReport,
+  buildVisitorDetail,
   isPublicSitePath,
   pageLabel,
   priorYearPeriod,
@@ -57,6 +58,18 @@ describe("site traffic", () => {
     assert.equal(report.pages[0]?.views, 2)
     assert.equal(report.pages[0]?.path, "/")
     assert.match(report.series.find((point) => point.views > 0)?.label || "", /AM|PM/)
+    const detail = buildVisitorDetail({
+      ip: "1.1.1.1",
+      events: [
+        { path: "/pricing", ip: "1.1.1.1", createdAt: start + 1000, city: "Austin", country: "United States" },
+        { path: "/", ip: "1.1.1.1", createdAt: start },
+      ],
+    })
+    assert.equal(detail.locationLabel, "Austin, United States")
+    assert.deepEqual(
+      detail.visits.map((visit) => visit.path),
+      ["/pricing", "/"]
+    )
     assert.equal(report.visitors[0]?.ip, "1.1.1.1")
     assert.deepEqual(
       report.visitors[0]?.pages.map((page) => page.path),

@@ -4,6 +4,7 @@ import type { TrackEvent } from "@/lib/metrics"
 import { recordContentEvent, parseContentPath, isContentLibraryPath } from "@/lib/content-analytics"
 import { getMemberSession } from "@/lib/member-session"
 import { checkRateLimit, getClientIp } from "@/lib/rate-limit"
+import { locationFromVercelHeaders } from "@/lib/ip-location"
 import { recordSitePageView } from "@/lib/site-traffic-store"
 
 export async function POST(request: NextRequest) {
@@ -49,7 +50,8 @@ export async function POST(request: NextRequest) {
 
     if (event === "page_view") {
       try {
-        await recordSitePageView({ path, ip })
+        const place = locationFromVercelHeaders(request.headers)
+        await recordSitePageView({ path, ip, city: place.city, country: place.country })
       } catch (err) {
         console.error("[track] site page view", err)
       }

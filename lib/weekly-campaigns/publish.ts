@@ -1,6 +1,7 @@
 import "server-only"
 
 import { addArticle, addPost, generateId, isCmsArticle } from "@/lib/cms-additions"
+import { nextSimpleCampaignArticleSlug } from "@/lib/weekly-campaigns/article-slug"
 import { loadCmsAdditions, persistAdditions } from "@/lib/cms-additions-persist"
 import { baseArticleExists } from "@/lib/content-merged"
 import { setArticlePublished } from "@/lib/content-visibility"
@@ -123,14 +124,10 @@ export async function decideWeeklyCampaign(opts: {
 
   await Promise.all([loadCmsAdditions(), loadVisibility()])
 
-  let articleId = generateId("art", campaign.title)
-  for (let i = 0; i < 6; i++) {
-    const taken =
-      isCmsArticle(CATEGORY_ID, SUBCATEGORY_ID, articleId) ||
-      baseArticleExists(CATEGORY_ID, SUBCATEGORY_ID, articleId)
-    if (!taken) break
-    articleId = generateId("art", `${campaign.title}-${i + 1}`)
-  }
+  const articleId = nextSimpleCampaignArticleSlug(campaign.title, (id) =>
+    isCmsArticle(CATEGORY_ID, SUBCATEGORY_ID, id) ||
+    baseArticleExists(CATEGORY_ID, SUBCATEGORY_ID, id)
+  )
 
   const created = addArticle({
     categoryId: CATEGORY_ID,

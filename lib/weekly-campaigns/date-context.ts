@@ -1,3 +1,5 @@
+import { seasonLockLine } from "@/lib/weekly-campaigns/season-fit"
+
 /**
  * Campaign publication / holiday-year helpers.
  * Year is derived from the campaign's intended publication window — never hardcoded.
@@ -114,12 +116,6 @@ export function parseWeekLabelDate(weekLabel: string | undefined | null): Date |
     if (!Number.isNaN(d.getTime())) return d
   }
 
-  const yearOnly = raw.match(/\b(20\d{2})\b/)
-  if (yearOnly) {
-    const d = new Date(`June 15, ${yearOnly[1]} 12:00:00 GMT-0500`)
-    if (!Number.isNaN(d.getTime())) return d
-  }
-
   return null
 }
 
@@ -155,6 +151,7 @@ export function buildCampaignDateContext(opts: {
   const promptBlock = [
     `DATE CONTEXT (campaign publication window): ${publicationWindowLabel}.`,
     `Upcoming New Year's Eve/Day for this campaign is ${nyeYear} (not a prior year).`,
+    seasonLockLine(publicationDate),
     `Holiday/seasonal cues must match THIS publication window.`,
     passed.length > 0
       ? `These holidays are already past for this window. Do not write articles about them as if they are this week: ${passed.join(", ")}.`

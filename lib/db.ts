@@ -491,8 +491,19 @@ async function ensureSchemaInner(): Promise<void> {
       created_at BIGINT NOT NULL
     )
   `
+  await db`ALTER TABLE site_page_views ADD COLUMN IF NOT EXISTS city TEXT`
+  await db`ALTER TABLE site_page_views ADD COLUMN IF NOT EXISTS country TEXT`
   await db`CREATE INDEX IF NOT EXISTS idx_site_page_views_created ON site_page_views (created_at)`
   await db`CREATE INDEX IF NOT EXISTS idx_site_page_views_ip ON site_page_views (ip, created_at)`
+  await db`
+    CREATE TABLE IF NOT EXISTS site_ip_locations (
+      ip TEXT PRIMARY KEY,
+      city TEXT,
+      country TEXT,
+      found BOOLEAN NOT NULL DEFAULT FALSE,
+      looked_up_at BIGINT NOT NULL
+    )
+  `
 
   await db`
     CREATE TABLE IF NOT EXISTS weekly_campaign_batches (

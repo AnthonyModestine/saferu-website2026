@@ -1,9 +1,24 @@
+import { visitorLocationLabel } from "@/lib/ip-location"
+
 export type TrafficGrain = "hour" | "day" | "week" | "month" | "quarter" | "year"
 
 export type SitePageView = {
   path: string
   ip: string
   createdAt: number
+  city?: string | null
+  country?: string | null
+}
+
+export const VISITOR_VISIT_CAP = 200
+
+export type VisitorDetail = {
+  ip: string
+  city: string | null
+  country: string | null
+  locationLabel: string
+  visits: { path: string; createdAt: number }[]
+  truncated: boolean
 }
 
 export type TrafficPoint = {
@@ -151,6 +166,32 @@ export function pageLabel(path: string): string {
   const parts = path.split("/").filter(Boolean)
   const last = decodeURIComponent(parts[parts.length - 1] || "Page")
   return last.replace(/[-_]+/g, " ").replace(/\b\w/g, (letter) => letter.toUpperCase())
+}
+
+export function buildVisitorDetail(opts: {
+  ip: string
+  events: SitePageView[]
+  location?: { city?: string | null; country?: string | null }
+}): VisitorDetail {
+  const sorted = [...opts.events].sort((a, b) => b.createdAt - a.createdAt)
+  let city = opts.location?.city?.trim() || ""
+  let country = opts.location?.country?.trim() || ""
+  for (const event of sorted) {
+    if (!city && event.city?.trim()) city = event.city.trim()
+    if (!country && event.country?.trim()) country = event.country.trim()
+    if (city && country) break
+  }
+  const place = { city: city || null, country: country || null }
+  return {
+    ip: opts.ip,
+    ...place,
+    locationLabel: visitorLocationLabel({ ip: opts.ip, ...place }),
+    visits: sorted.slice(0, VISITOR_VISIT_CAP).map((event) => ({
+      path: event.path,
+      createdAt: event.createdAt,
+    })),
+    truncated: sorted.length > VISITOR_VISIT_CAP,
+  }
 }
 
 export function isRecordedIp(ip: string | undefined | null): boolean {
