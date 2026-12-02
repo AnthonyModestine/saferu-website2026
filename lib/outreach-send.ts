@@ -1,6 +1,7 @@
 import "server-only"
 
 import { getContactsByIds, listContacts, type AdminContact } from "@/lib/contacts-store"
+import { getFreeMembers } from "@/lib/members-store"
 import {
   personalizeOutreach,
   renderOutreachHtml,
@@ -10,12 +11,47 @@ import { sendHtmlEmail } from "@/lib/send-reset-email"
 
 export const OUTREACH_MAX_RECIPIENTS = 500
 
+export const MEMBER_RECIPIENT_PREFIX = "member:"
+
 export async function resolveOutreachRecipients(opts: {
   sendAll: boolean
   ids?: string[]
 }): Promise<AdminContact[]> {
   if (opts.sendAll) return listContacts()
-  return getContactsByIds(opts.ids || [])
+  const ids = opts.ids || []
+  const contactIds = ids.filter((id) => !id.startsWith(MEMBER_RECIPIENT_PREFIX))
+  const memberIds = new Set(
+    ids
+      .filter((id) => id.startsWith(MEMBER_RECIPIENT_PREFIX))
+      .map((id) => id.slice(MEMBER_RECIPIENT_PREFIX.length))
+  )
+  const contacts = await getContactsByIds(contactIds)
+  const members =
+    memberIds.size === 0
+      ? []
+      : (await getFreeMembers())
+          .filter((member) => memberIds.has(member.id))
+          .map(
+            (member): AdminContact => ({
+              id: `${MEMBER_RECIPIENT_PREFIX}${member.id}`,
+              email: member.email,
+              name: member.name || "",
+              agency: member.agency || "",
+              notes: "",
+              source: "member",
+              createdAt: member.createdAt,
+              updatedAt: member.createdAt,
+            })
+          )
+  const seen = new Set<string>()
+  const people: AdminContact[] = []
+  for (const person of [...contacts, ...members]) {
+    const email = person.email.trim().toLowerCase()
+    if (!email || seen.has(email)) continue
+    seen.add(email)
+    people.push(person)
+  }
+  return people
 }
 
 export async function deliverOutreach(opts: {

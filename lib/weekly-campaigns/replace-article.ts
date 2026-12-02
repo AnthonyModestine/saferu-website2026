@@ -207,7 +207,7 @@ If one of those events is not already used below, write this article about it an
 
 ${agencyCopyRules("general")}
 Give the article one clear goal in the summary. Set agencyAudience and write every post in that department's voice. The words on each graphic must be recognizable as this article. A holiday article needs a holiday message, not a generic tip that leaves the occasion out. Keep each graphic short enough to read in a couple of seconds. One action, or a couple of tips. Do not overload it.
-Also write outreachSubject and outreachMessage. That email is from SaferU to the agencies on the mailing list. Start the message with Hi {{name}}. Say why this week matters, including the holiday or event when there is one. Tell them the article is ready and include the literal placeholder {{articleUrl}} once. Do not add a signature.
+Also write outreachSubject and outreachMessage. That email is from SaferU to an agency. Write two or three sentences with substance about what is happening this week and why residents are at risk, then "Remind your residents how to avoid becoming a victim:" and two or three actions from the posts. End with "Find {title} here:" and the literal placeholder {{articleUrl}}. Start with Hi {{name}}. Do not add a signature.
 
 Do not repeat these articles or lessons:
 ${avoidList(batch) || "(none)"}

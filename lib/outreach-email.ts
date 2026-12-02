@@ -83,12 +83,17 @@ function linkify(escaped: string): string {
   )
 }
 
+/** Drop a pasted signature so sending does not add it a second time. */
+export function stripOutreachSignature(body: string): string {
+  return body.replace(/\n*Stay Safe,\s*\nThe SaferU Team[\s\S]*$/i, "").trim()
+}
+
 export function renderOutreachText(body: string): string {
-  return `${body.trim()}\n\n${OUTREACH_SIGNATURE_TEXT}`
+  return `${stripOutreachSignature(body)}\n\n${OUTREACH_SIGNATURE_TEXT}`
 }
 
 export function renderOutreachHtml(body: string): string {
-  const paragraphs = linkify(escapeHtml(body.trim()))
+  const paragraphs = linkify(escapeHtml(stripOutreachSignature(body)))
     .split(/\n{2,}/)
     .map((paragraph) => `<p style="margin:0 0 1em;">${paragraph.replace(/\n/g, "<br>")}</p>`)
     .join("")
@@ -108,6 +113,28 @@ export function campaignArticleUrl(campaign: {
   return `${CANONICAL_ORIGIN}/whats-new/${slug}`
 }
 
+function sentence(value: string): string {
+  const clean = value.replace(/\s+/g, " ").trim()
+  if (!clean) return ""
+  return /[.!?]$/.test(clean) ? clean : `${clean}.`
+}
+
+function tipPhrase(headlines: string[]): string {
+  const tips = headlines
+    .map((headline) => headline.replace(/\s+/g, " ").trim().replace(/[.?!]+$/, ""))
+    .filter(Boolean)
+    .slice(0, 3)
+    .map((tip) => tip.charAt(0).toLowerCase() + tip.slice(1))
+  if (tips.length === 0) return ""
+  if (tips.length === 1) return tips[0] || ""
+  if (tips.length === 2) return `${tips[0]} and ${tips[1]}`
+  return `${tips.slice(0, -1).join(", ")}, and ${tips[tips.length - 1]}`
+}
+
+function outreachHasSubstance(text: string): boolean {
+  return text.length >= 220 && /remind your residents/i.test(text)
+}
+
 export function campaignShareEmail(campaign: {
   title: string
   summary: string
@@ -116,19 +143,34 @@ export function campaignShareEmail(campaign: {
   publishedArticleId?: string
   outreachSubject?: string
   outreachMessage?: string
+  posts?: Array<{ headline?: string; message?: string }>
 }): { subject: string; message: string } {
   const url = campaignArticleUrl(campaign)
-  const subject = campaign.outreachSubject?.trim() || campaign.title.trim()
-  const written = campaign.outreachMessage?.trim()
-  if (written) {
+  const title = campaign.title.trim()
+  const subject = campaign.outreachSubject?.trim() || title
+  const written = campaign.outreachMessage?.trim() || ""
+  if (outreachHasSubstance(written)) {
     const withLink = /\{\{\s*articleUrl\s*\}\}/i.test(written)
       ? written.replace(/\{\{\s*articleUrl\s*\}\}/gi, url)
-      : `${written}\n\n${url}`
+      : written.includes(url)
+        ? written
+        : `${written}\n\nFind ${title} here:\n${url}`
     return { subject, message: withLink }
   }
-  const why = campaign.relevantEvent?.trim() || campaign.whyThisWeek.trim()
+
+  const scene = [campaign.relevantEvent, campaign.whyThisWeek, campaign.summary]
+    .map((part) => sentence(part || ""))
+    .filter(Boolean)
+  const support = sentence(campaign.posts?.find((post) => post.message?.trim())?.message || "")
+  if (support && !scene.some((part) => part.slice(0, 48) === support.slice(0, 48))) {
+    scene.push(support)
+  }
+  const tips = tipPhrase((campaign.posts || []).map((post) => post.headline || ""))
+  const remind = tips
+    ? `Remind your residents how to avoid becoming a victim: ${tips}.`
+    : "Remind your residents how to avoid becoming a victim."
   return {
     subject,
-    message: `Hi {{name}},\n\n${why}\n\n${campaign.summary.trim()}\n\nThe article is ready to share:\n${url}`,
+    message: `Hi {{name}},\n\n${scene.join(" ")}\n\n${remind}\n\nFind ${title} here:\n${url}`,
   }
 }

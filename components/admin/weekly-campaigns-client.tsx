@@ -1012,7 +1012,7 @@ export function WeeklyCampaignsClient() {
           <h1 className="text-3xl font-bold text-gray-900">Weekly Safety Campaigns</h1>
           <p className="mt-1 max-w-2xl text-sm text-muted-foreground">
             Three articles are ready each week. Publish the one you want and it stays here, grayed
-            out, until Monday brings a new set. Each article includes an email for your Contacts list.
+            out, until Monday brings a new set. Open email on an article to copy a note for Contacts.
           </p>
         </div>
         <div className="flex gap-2">

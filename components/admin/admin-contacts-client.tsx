@@ -23,6 +23,15 @@ import {
 } from "@/lib/outreach-email"
 import type { AdminContact } from "@/lib/contacts-store"
 
+type Recipient = {
+  id: string
+  email: string
+  name: string
+  agency: string
+  notes: string
+  kind: "contact" | "member"
+}
+
 type ScheduledJob = {
   id: string
   subject: string
@@ -38,6 +47,7 @@ type ScheduledJob = {
 export function AdminContactsClient() {
   const fileRef = useRef<HTMLInputElement>(null)
   const [contacts, setContacts] = useState<AdminContact[]>([])
+  const [members, setMembers] = useState<Recipient[]>([])
   const [loading, setLoading] = useState(true)
   const [search, setSearch] = useState("")
   const [selected, setSelected] = useState<Set<string>>(new Set())
@@ -62,6 +72,18 @@ export function AdminContactsClient() {
       const data = await res.json()
       if (!res.ok) throw new Error(data.error || "Failed to load contacts")
       setContacts(data.contacts || [])
+      setMembers(
+        (data.members || []).map(
+          (member: { id: string; email: string; name?: string; agency?: string }) => ({
+            id: String(member.id),
+            email: String(member.email),
+            name: String(member.name || ""),
+            agency: String(member.agency || ""),
+            notes: "",
+            kind: "member" as const,
+          })
+        )
+      )
       setSelected(new Set())
     } catch (e) {
       setError(e instanceof Error ? e.message : "Failed to load")
@@ -113,16 +135,47 @@ export function AdminContactsClient() {
     })
   }
 
+  const rows = useMemo(() => {
+    const q = search.trim().toLowerCase()
+    const contactRows: Recipient[] = contacts
+      .filter((contact) => {
+        if (!q) return true
+        return (
+          contact.email.includes(q) ||
+          contact.name.toLowerCase().includes(q) ||
+          contact.agency.toLowerCase().includes(q) ||
+          contact.notes.toLowerCase().includes(q)
+        )
+      })
+      .map((contact) => ({
+        id: contact.id,
+        email: contact.email,
+        name: contact.name,
+        agency: contact.agency,
+        notes: contact.notes,
+        kind: "contact" as const,
+      }))
+    const memberRows = members.filter((member) => {
+      if (!q) return true
+      return (
+        member.email.toLowerCase().includes(q) ||
+        member.name.toLowerCase().includes(q) ||
+        member.agency.toLowerCase().includes(q)
+      )
+    })
+    return [...contactRows, ...memberRows]
+  }, [contacts, members, search])
+
   const allSelected = useMemo(
-    () => contacts.length > 0 && contacts.every((c) => selected.has(c.id)),
-    [contacts, selected]
+    () => rows.length > 0 && rows.every((row) => selected.has(row.id)),
+    [rows, selected]
   )
 
   const toggleAll = () => {
     if (allSelected) {
       setSelected(new Set())
     } else {
-      setSelected(new Set(contacts.map((c) => c.id)))
+      setSelected(new Set(rows.map((row) => row.id)))
     }
   }
 
@@ -159,15 +212,19 @@ export function AdminContactsClient() {
   }
 
   const handleDelete = async () => {
-    if (selected.size === 0) return
-    if (!confirm(`Delete ${selected.size} contact${selected.size === 1 ? "" : "s"}?`)) return
+    const contactIds = [...selected].filter((id) => !id.startsWith("member:"))
+    if (contactIds.length === 0) {
+      setError("Member accounts stay on the Members page. Select a contact to delete it from this list.")
+      return
+    }
+    if (!confirm(`Delete ${contactIds.length} contact${contactIds.length === 1 ? "" : "s"}?`)) return
     setDeleting(true)
     setError(null)
     try {
       const res = await fetch("/api/admin/contacts", {
         method: "DELETE",
         headers: { "Content-Type": "application/json" },
-        body: JSON.stringify({ ids: [...selected] }),
+        body: JSON.stringify({ ids: contactIds }),
       })
       const data = await res.json()
       if (!res.ok) throw new Error(data.error || "Delete failed")
@@ -189,9 +246,10 @@ export function AdminContactsClient() {
       setError("Subject and message are required")
       return
     }
-    const count = sendAll ? contacts.length : selected.size
+    const ids = sendAll ? rows.map((row) => row.id) : [...selected]
+    const count = ids.length
     if (count === 0) {
-      setError(sendAll ? "No contacts to email" : "Select at least one contact")
+      setError(sendAll ? "No one to email" : "Select at least one person")
       return
     }
     if (scheduled && !sendAt) {
@@ -202,8 +260,8 @@ export function AdminContactsClient() {
     if (
       !confirm(
         scheduled
-          ? `Schedule this email for ${count} contact${count === 1 ? "" : "s"} at ${when}?`
-          : `Send this email to ${count} contact${count === 1 ? "" : "s"} now? This uses Resend and cannot be undone.`
+          ? `Schedule this email for ${count} ${count === 1 ? "person" : "people"} at ${when}?`
+          : `Send this email to ${count} ${count === 1 ? "person" : "people"} now? This uses Resend and cannot be undone.`
       )
     ) {
       return
@@ -218,15 +276,15 @@ export function AdminContactsClient() {
         body: JSON.stringify({
           subject: subject.trim(),
           message: message.trim(),
-          sendAll,
-          ids: sendAll ? undefined : [...selected],
+          sendAll: false,
+          ids,
           sendAt: scheduled ? new Date(sendAt).toISOString() : undefined,
         }),
       })
       const data = await res.json()
       if (!res.ok) throw new Error(data.error || "Send failed")
       if (data.scheduled) {
-        setStatus(`Scheduled for ${count} contact${count === 1 ? "" : "s"}. The signature is added when it sends.`)
+        setStatus(`Scheduled for ${count} ${count === 1 ? "person" : "people"}. The signature is added when it sends.`)
         setSendAt("")
         await loadJobs()
       } else {
@@ -265,8 +323,8 @@ export function AdminContactsClient() {
       <div>
         <h1 className="text-3xl font-bold text-gray-900">Contacts</h1>
         <p className="mt-1 text-gray-500">
-          Outreach mailing list — separate from SaferU member accounts. Upload a CSV, export anytime, or
-          email selected people via Resend.
+          Choose contacts from the mailing list or SaferU members. The signature below is added to every
+          email. Upload a CSV or export the contact list anytime.
         </p>
       </div>
 
@@ -385,15 +443,15 @@ export function AdminContactsClient() {
               <Button
                 type="button"
                 variant="outline"
-                disabled={sending || contacts.length === 0}
+                disabled={sending || rows.length === 0}
                 onClick={() => void handleSend(true, false)}
               >
-                Send to all listed ({contacts.length})
+                Send to all listed ({rows.length})
               </Button>
               <Button
                 type="button"
                 variant="secondary"
-                disabled={sending || !sendAt || (selected.size === 0 && contacts.length === 0)}
+                disabled={sending || !sendAt || (selected.size === 0 && rows.length === 0)}
                 onClick={() => void handleSend(selected.size === 0, true)}
               >
                 Schedule {selected.size > 0 ? "selected" : "all listed"}
@@ -435,10 +493,12 @@ export function AdminContactsClient() {
           <div>
             <CardTitle className="flex items-center gap-2 text-lg">
               <ContactRound className="h-5 w-5" />
-              Contact list
+              People
             </CardTitle>
             <CardDescription>
-              {loading ? "Loading…" : `${contacts.length} contact${contacts.length === 1 ? "" : "s"}`}
+              {loading
+                ? "Loading…"
+                : `${contacts.length} contact${contacts.length === 1 ? "" : "s"} · ${members.length} member${members.length === 1 ? "" : "s"}`}
             </CardDescription>
           </div>
           <div className="flex flex-wrap items-center gap-2">
@@ -480,6 +540,7 @@ export function AdminContactsClient() {
                       aria-label="Select all"
                     />
                   </th>
+                  <th className="px-3 py-2 font-medium">List</th>
                   <th className="px-3 py-2 font-medium">Email</th>
                   <th className="px-3 py-2 font-medium">Name</th>
                   <th className="px-3 py-2 font-medium">Agency</th>
@@ -489,31 +550,34 @@ export function AdminContactsClient() {
               <tbody>
                 {loading ? (
                   <tr>
-                    <td colSpan={5} className="px-3 py-8 text-center text-muted-foreground">
-                      Loading contacts…
+                    <td colSpan={6} className="px-3 py-8 text-center text-muted-foreground">
+                      Loading…
                     </td>
                   </tr>
-                ) : contacts.length === 0 ? (
+                ) : rows.length === 0 ? (
                   <tr>
-                    <td colSpan={5} className="px-3 py-8 text-center text-muted-foreground">
-                      No contacts yet. Upload a CSV to get started.
+                    <td colSpan={6} className="px-3 py-8 text-center text-muted-foreground">
+                      No people yet. Upload a contact CSV, or members will appear here after they sign up.
                     </td>
                   </tr>
                 ) : (
-                  contacts.map((c) => (
-                    <tr key={c.id} className="border-t">
+                  rows.map((person) => (
+                    <tr key={person.id} className="border-t">
                       <td className="px-3 py-2">
                         <Checkbox
-                          checked={selected.has(c.id)}
-                          onCheckedChange={() => toggleOne(c.id)}
-                          aria-label={`Select ${c.email}`}
+                          checked={selected.has(person.id)}
+                          onCheckedChange={() => toggleOne(person.id)}
+                          aria-label={`Select ${person.email}`}
                         />
                       </td>
-                      <td className="px-3 py-2 font-medium">{c.email}</td>
-                      <td className="px-3 py-2">{c.name || "—"}</td>
-                      <td className="px-3 py-2">{c.agency || "—"}</td>
+                      <td className="px-3 py-2 text-slate-500">
+                        {person.kind === "member" ? "Member" : "Contact"}
+                      </td>
+                      <td className="px-3 py-2 font-medium">{person.email}</td>
+                      <td className="px-3 py-2">{person.name || "—"}</td>
+                      <td className="px-3 py-2">{person.agency || "—"}</td>
                       <td className="max-w-[220px] truncate px-3 py-2 text-muted-foreground">
-                        {c.notes || "—"}
+                        {person.notes || "—"}
                       </td>
                     </tr>
                   ))

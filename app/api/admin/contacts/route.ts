@@ -5,6 +5,7 @@ import {
   listContacts,
   upsertContacts,
 } from "@/lib/contacts-store"
+import { getFreeMembers } from "@/lib/members-store"
 import { csvRowsToObjects, mapContactCsvRow, parseCsv } from "@/lib/parse-csv"
 
 export async function GET(request: Request) {
@@ -14,7 +15,13 @@ export async function GET(request: Request) {
   const { searchParams } = new URL(request.url)
   const search = searchParams.get("q") || ""
   const contacts = await listContacts(search)
-  return NextResponse.json({ contacts, total: contacts.length })
+  const members = (await getFreeMembers()).map((member) => ({
+    id: `member:${member.id}`,
+    email: member.email,
+    name: member.name || "",
+    agency: member.agency || "",
+  }))
+  return NextResponse.json({ contacts, members, total: contacts.length })
 }
 
 export async function POST(request: Request) {

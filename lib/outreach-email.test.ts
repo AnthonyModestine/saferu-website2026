@@ -35,9 +35,15 @@ describe("outreach email", () => {
       summary: "Help households cook holiday meals without starting a kitchen fire.",
       whyThisWeek: "Holiday meals mean more cooking than usual.",
       publishedArticleId: "holiday-cooking-fire-safety",
+      posts: [
+        { headline: "Stay with the stove", message: "Most holiday fires start when food is left alone." },
+        { headline: "Turn the burner off" },
+      ],
     })
     assert.match(draft.message, /Hi \{\{name\}\}/)
     assert.match(draft.message, /Holiday meals/)
+    assert.match(draft.message, /Remind your residents how to avoid becoming a victim: stay with the stove and turn the burner off/i)
+    assert.match(draft.message, /Find Holiday Cooking Fire Safety here/)
     assert.match(draft.message, /https:\/\/saferu\.com\/whats-new\/holiday-cooking-fire-safety/)
     assert.equal(
       campaignArticleUrl({ title: "New Year's Eve", publishedArticleId: "new-years-eve" }),
@@ -45,16 +51,27 @@ describe("outreach email", () => {
     )
   })
 
-  it("uses a written outreach note and replaces the article link", () => {
+  it("keeps a substantial written note and ignores a thin one", () => {
+    const thin = campaignShareEmail({
+      title: "Package theft",
+      summary: "Bring deliveries inside.",
+      whyThisWeek: "Deliveries pick up this week.",
+      outreachMessage: "Hi {{name}},\n\nRead it: {{articleUrl}}",
+      publishedArticleId: "package-theft",
+    })
+    assert.match(thin.message, /Remind your residents how to avoid becoming a victim/i)
+    assert.doesNotMatch(thin.message, /Read it:/)
+    const written = `Hi {{name}},\n\nWith the holidays around the corner, packages are landing on millions of doorsteps, which means too many opportunities for package theft. Remind your residents how to avoid becoming a victim: bring packages inside and ask a neighbor to watch the door.\n\nFind Package theft here:\n{{articleUrl}}`
     const draft = campaignShareEmail({
       title: "Package theft",
       summary: "Bring deliveries inside.",
       whyThisWeek: "Deliveries pick up this week.",
       outreachSubject: "A post for this week",
-      outreachMessage: "Hi {{name}},\n\nRead it: {{articleUrl}}",
+      outreachMessage: written,
       publishedArticleId: "package-theft",
     })
     assert.equal(draft.subject, "A post for this week")
+    assert.match(draft.message, /millions of doorsteps/)
     assert.match(draft.message, /https:\/\/saferu\.com\/whats-new\/package-theft/)
     assert.doesNotMatch(draft.message, /\{\{articleUrl\}\}/)
   })
