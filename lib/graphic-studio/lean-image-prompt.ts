@@ -37,16 +37,22 @@ export type LeanImagePromptInput = {
    * Customer Graphic Studio leaves this unset → bottom-right default.
    */
   logoCorner?: "bottom-left" | "bottom-right" | null
+  /** Weekly Campaigns only. Customer prompts leave this unset. */
+  adaptLogoColor?: boolean
 }
 
 function logoRequirement(
   hasLogo: boolean,
   reserveBrandCorner?: "bottom-left" | "bottom-right" | null,
-  logoCorner?: "bottom-left" | "bottom-right" | null
+  logoCorner?: "bottom-left" | "bottom-right" | null,
+  adaptLogoColor?: boolean
 ): string {
   if (hasLogo) {
     const corner = logoCorner === "bottom-left" ? "bottom-left" : "bottom-right"
-    return `Place the supplied official agency logo in the ${corner} corner (~14–18% width). Keep it clearly visible with contrast, preserve proportions (scale only), and reserve clear space so text does not cover it. Do not invent, stretch, recolor, or duplicate logos.`
+    if (adaptLogoColor) {
+      return `Place the supplied official agency logo once in the ${corner} corner (~14–18% width). Recolor it — white, black, or another fitting color — when that makes it easier to see. Do not put a white box, colored square, plate, or backdrop behind it. Preserve proportions (scale only). Do not invent, stretch, or duplicate logos.`
+    }
+    return `Place the supplied official agency logo in the ${corner} corner (~14–18% width). Keep it clearly visible via natural contrast (no colored square/plate/backdrop behind it), preserve proportions (scale only), and reserve clear space so text does not cover it. Do not invent, stretch, recolor, or duplicate logos.`
   }
   if (reserveBrandCorner === "bottom-left" || reserveBrandCorner === "bottom-right") {
     const corner =
@@ -124,7 +130,7 @@ export function compileLeanImagePrompt(input: LeanImagePromptInput): string {
     "- Do not introduce unsupported information or unapproved text (including speech bubbles, phone-screen messages, slogans, URLs, or hashtags)."
   )
   lines.push(
-    `- ${logoRequirement(input.hasLogoReference, input.reserveBrandCorner, input.logoCorner)}`
+    `- ${logoRequirement(input.hasLogoReference, input.reserveBrandCorner, input.logoCorner, input.adaptLogoColor)}`
   )
   for (const c of extras) {
     lines.push(`- ${c}`)

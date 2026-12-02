@@ -102,6 +102,11 @@ export async function generateSafetyArtwork(opts: {
    * the shared image model and quality.
    */
   imageModel?: string | null
+  /**
+   * Weekly Campaigns only. Lets the logo change color so it stays visible,
+   * without a white plate behind it. Customer Graphic Studio leaves this unset.
+   */
+  adaptLogoColor?: boolean
 }): Promise<AiResult<GeneratedArtwork & { promptUsed: string }>> {
   const apiKey = process.env.OPENAI_API_KEY?.trim()
   if (!apiKey) return { ok: false, reason: "missing_api_key" }
@@ -126,6 +131,7 @@ export async function generateSafetyArtwork(opts: {
     creativeStrategy: opts.creativeStrategy,
     reserveBrandCorner: opts.logo ? null : opts.reserveBrandCorner ?? null,
     logoCorner: opts.logo ? opts.logoCorner ?? null : null,
+    adaptLogoColor: opts.adaptLogoColor,
   })
 
   try {

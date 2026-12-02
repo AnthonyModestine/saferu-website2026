@@ -89,7 +89,7 @@ export function defaultCreativeBrief(opts: {
     ],
     avoid: mergeCampaignAvoidList(),
     brandingRequirements:
-      "SaferU logo is the ONLY intentional branding. When the official SaferU logo PNG is attached as a visual reference, you MUST incorporate THAT exact logo into the design at the chosen bottom corner (bottom-left OR bottom-right only): clearly visible/readable via natural scene contrast, preserve proportions and colors (scale only), reserve clear space so text does not cover it. NEVER add a colored square, rectangle, plate, pill, or backdrop behind the logo. Do not invent badges/seals, fake SaferU marks, or third-party logos. Professional brand placement for brand awareness.",
+      "SaferU logo is the ONLY intentional branding. When the official SaferU logo PNG is attached as a visual reference, you MUST incorporate THAT exact logo into the design at the chosen bottom corner (bottom-left OR bottom-right only): clearly visible, preserve proportions (scale only). Recolor the wordmark — white, black, or another fitting color — when that makes it easier to see. NEVER add a white box, colored square, rectangle, plate, pill, or backdrop behind the logo. Do not invent badges/seals, fake SaferU marks, or third-party logos.",
     layoutVarietyNotes:
       "The image model chooses the layout, medium, and composition for each post. Do not assign a fixed template. Keep the headline and safety message large enough to read on a phone, show the specific safety action, and avoid making every graphic in the campaign look the same.",
   }
@@ -179,7 +179,7 @@ export function buildCampaignVisualNotes(opts: {
     `Tone: ${opts.brief.tone}`,
     include ? `Include: ${include}` : "",
     avoid ? `Avoid: ${avoid}` : "",
-    `BRANDING (REQUIRED): Preferred SaferU logo corner = ${corner}. The official SaferU logo file (/images/saferu-logo.png) is attached as a visual reference — incorporate THAT exact logo into the design in the ${corner} corner (~14–18% width): clearly visible and readable via natural scene contrast (place on a quieter area), preserve proportions and colors (scale only — do not stretch/warp), reserve clear empty space so text/subjects do not cover it. NEVER add a colored square, rectangle, plate, pill, highlight box, or backdrop behind the logo. One SaferU logo only — never invent badges/seals, fake SaferU marks, or third-party commercial marks. Bottom-left or bottom-right only.`,
+    `BRANDING (REQUIRED): Preferred SaferU logo corner = ${corner}. The official SaferU logo file (/images/saferu-logo.png) is attached as a visual reference — incorporate THAT exact logo into the design in the ${corner} corner (~14–18% width): clearly visible, preserve proportions (scale only — do not stretch/warp). Recolor the wordmark — white, black, or another fitting color — when that makes it easier to see. NEVER add a white box, colored square, rectangle, plate, pill, highlight box, or backdrop behind the logo. One SaferU logo only — never invent badges/seals, fake SaferU marks, or third-party commercial marks. Bottom-left or bottom-right only.`,
     `YEAR ACCURACY: incidental decorations, banners, clocks, signs must not show a stale year. Upcoming New Year for this window is ${dateCtx.upcomingNewYearsYear}. Prefer omitting year numerals unless clearly useful.`,
     opts.revisionInstructions?.trim()
       ? `REVISION INSTRUCTIONS: ${opts.revisionInstructions.trim()}`

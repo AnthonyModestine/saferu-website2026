@@ -95,6 +95,11 @@ export async function generateSafetyGraphic(opts: {
    * Customer Graphic Studio omits this and still runs its own correction passes.
    */
   keepModelGraphic?: boolean
+  /**
+   * Weekly Campaigns only. The logo may be recolored so it stays visible,
+   * and it must not sit on a white plate. Customer Graphic Studio leaves this unset.
+   */
+  adaptLogoColor?: boolean
 }): Promise<AiResult<GeneratedSafetyGraphic>> {
   const logo = await loadLogoAsset(opts.agencyLogoUrl)
   let lastIssues: string[] = []
@@ -126,6 +131,7 @@ export async function generateSafetyGraphic(opts: {
       reserveBrandCorner: logo ? null : opts.reserveBrandCorner ?? null,
       logoCorner: logo ? opts.logoCorner ?? null : null,
       imageModel: opts.imageModel,
+      adaptLogoColor: opts.adaptLogoColor,
     })
     if (!artworkResult.ok) return artworkResult
 

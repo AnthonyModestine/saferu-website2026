@@ -142,7 +142,7 @@ export async function generateCampaignSafetyGraphic(opts: {
     `TYPE LAYOUT: Follow the shape of the approved message. Bullets become short lines, a callout stands out, and a paragraph stays readable sentences. Do not force every graphic into the same text block.`,
     `SEASON: ${brief.holidaySeasonalContext}`,
     `AUDIENCE: ${opts.campaign.agencyAudience || "general public safety agencies"}`,
-    `LOGO: the attached file is the official SaferU logo. Place that file once in the ${reserveCorner} corner. Do not draw a second logo, a copy, or a different mark.`,
+    `LOGO: place the attached SaferU wordmark once in the ${reserveCorner} corner. Recolor it — white, black, or another color that fits the picture — when that makes it easier to see. Do not put a white box or any plate behind it. Do not draw a second logo.`,
     `AVOID: commercial logos, invented badges, cropped type.`,
     revision ? `REVISION: ${revision}` : "",
   ]
@@ -167,6 +167,7 @@ export async function generateCampaignSafetyGraphic(opts: {
     imageModel: campaignImageModel(),
     expectedLogoName: "SaferU",
     keepModelGraphic: true,
+    adaptLogoColor: true,
   })
 
   if (!graphic.ok) {

@@ -190,14 +190,28 @@ function logoInstruction(
    * When a logo reference is attached, preferred corner.
    * Customer Graphic Studio leaves this unset → bottom-right (unchanged default).
    */
-  logoCorner?: "bottom-left" | "bottom-right" | null
+  logoCorner?: "bottom-left" | "bottom-right" | null,
+  /**
+   * Weekly Campaigns only. Customer Graphic Studio leaves this unset and keeps
+   * the original logo colors.
+   */
+  adaptLogoColor?: boolean
 ): string {
   if (hasLogoReference) {
     const corner = logoCorner === "bottom-left" ? "bottom-left" : "bottom-right"
     const cornerLabel = corner === "bottom-left" ? "BOTTOM-LEFT" : "BOTTOM-RIGHT"
+    if (adaptLogoColor) {
+      return `AGENCY BRANDING
+Second attached image = REAL official logo. Place that wordmark once in the ${cornerLabel} corner (~14–18% canvas width).
+It may be recolored — white, black, or another color that fits the picture — so it stays easy to see. The original color is fine when it already reads clearly.
+NEVER add a white box, colored square, rectangle, plate, pill, badge backdrop, or highlight behind the logo. Let it sit directly on the picture.
+Preserve proportions — scale only; never stretch, skew, or invent a different badge.
+One logo only. No empty logo placeholder box.`
+    }
     return `AGENCY BRANDING
 Second attached image = REAL official logo. Place that exact logo in the ${cornerLabel} corner (~14–18% canvas width).
-Keep it clearly visible with strong contrast against the background (subtle dark/light plate behind the logo is OK if needed).
+Keep it clearly visible and readable via natural scene contrast — place it on a quieter/cleaner area of the artwork.
+NEVER add a colored square, rectangle, plate, pill, badge backdrop, or highlight box behind the logo.
 Preserve proportions — scale only; never stretch, skew, redraw, recolor, or invent a badge.
 Reserve clear space so headline/message text and critical subjects do not cover the logo.
 One logo only. No empty logo placeholder box.`
@@ -263,6 +277,7 @@ export function buildOriginalSaferuImagePrompt(opts: {
   hasLogoReference: boolean
   reserveBrandCorner?: "bottom-left" | "bottom-right" | null
   logoCorner?: "bottom-left" | "bottom-right" | null
+  adaptLogoColor?: boolean
 }): string {
   const details =
     opts.importantVisualDetails.length > 0
@@ -312,7 +327,7 @@ You have creative freedom for composition, lighting, and hierarchy. Keep the sce
 VISUAL ACCURACY
 Do not depict unsafe behavior as recommended. Avoid gore and fearmongering.
 
-${logoInstruction(opts.hasLogoReference, opts.reserveBrandCorner, opts.logoCorner)}
+${logoInstruction(opts.hasLogoReference, opts.reserveBrandCorner, opts.logoCorner, opts.adaptLogoColor)}
 
 FINAL INTERNAL CHECK
 Verify exact approved text, phone readability, teaching relevance, and official credibility before finalizing.`
@@ -333,6 +348,7 @@ export function buildOptimizedImagePrompt(opts: {
   creativeStrategy?: CreativeStrategy | null
   reserveBrandCorner?: "bottom-left" | "bottom-right" | null
   logoCorner?: "bottom-left" | "bottom-right" | null
+  adaptLogoColor?: boolean
 }): string {
   const details =
     opts.importantVisualDetails.length > 0
@@ -383,7 +399,7 @@ TECHNICAL
 - Visual must teach the lesson; never depict unsafe behavior as recommended.
 - No gore, fearmongering, or stereotypical "criminal" caricatures.
 
-${logoInstruction(opts.hasLogoReference, opts.reserveBrandCorner, opts.logoCorner)}
+${logoInstruction(opts.hasLogoReference, opts.reserveBrandCorner, opts.logoCorner, opts.adaptLogoColor)}
 
 Execute the selected creative concept with professional restraint. Do not collapse into a generic centered stock template unless that concept was deliberately selected.`
 }
@@ -412,6 +428,12 @@ export function buildImagePrompt(opts: {
    * Customer Graphic Studio leaves this unset (bottom-right default).
    */
   logoCorner?: "bottom-left" | "bottom-right" | null
+  /**
+   * Weekly Campaigns only. When set, the logo may be recolored so it stays
+   * visible, and it must not sit on a white or colored plate.
+   * Customer Graphic Studio leaves this unset.
+   */
+  adaptLogoColor?: boolean
 }): string {
   const promptMode = process.env.SAFERU_AI_PROMPT_MODE?.trim().toLowerCase() || ""
 
@@ -463,6 +485,7 @@ export function buildImagePrompt(opts: {
       importantVisualDetails: opts.importantVisualDetails,
       reserveBrandCorner: opts.reserveBrandCorner,
       logoCorner: opts.logoCorner,
+      adaptLogoColor: opts.adaptLogoColor,
     })
   }
 
@@ -501,7 +524,8 @@ export function buildImagePrompt(opts: {
   const logoBlock = logoInstruction(
     opts.hasLogoReference,
     opts.reserveBrandCorner,
-    opts.logoCorner
+    opts.logoCorner,
+    opts.adaptLogoColor
   )
 
   const creativeBlock = shouldAttachCreativeBrief()

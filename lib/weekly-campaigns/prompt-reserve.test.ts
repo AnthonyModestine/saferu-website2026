@@ -84,9 +84,27 @@ describe("campaign brand corner reservation", () => {
       })
       assert.match(prompt, /BOTTOM-RIGHT/i)
       assert.doesNotMatch(prompt, /BOTTOM-LEFT/i)
+      assert.match(prompt, /never stretch, skew, redraw, recolor/i)
     } finally {
       if (prev === undefined) delete process.env.SAFERU_AI_PROMPT_MODE
       else process.env.SAFERU_AI_PROMPT_MODE = prev
     }
+  })
+
+  it("lets campaign logos change color without a white plate", () => {
+    const prompt = buildImagePrompt({
+      approvedHeadline: "Bring Packages Inside",
+      approvedMessage: "Take deliveries in as soon as you can.",
+      visualConcept: "A porch in the evening",
+      importantVisualDetails: [],
+      visualNotes: "",
+      style: "Choose the strongest design for this lesson",
+      hasLogoReference: true,
+      logoCorner: "bottom-right",
+      adaptLogoColor: true,
+    })
+    assert.match(prompt, /may be recolored/i)
+    assert.match(prompt, /NEVER add a white box/i)
+    assert.doesNotMatch(prompt, /redraw, recolor/)
   })
 })
