@@ -35,7 +35,7 @@ export interface PaymentSegmentAnalytics {
   segments: PaymentSegmentActivity[]
 }
 
-const SEGMENT_ORDER: PaymentSegmentId[] = ["active", "past", "never", "anonymous"]
+const SEGMENT_ORDER: PaymentSegmentId[] = ["active", "trial", "past", "never", "anonymous"]
 
 const COPY_ACTIONS = new Set([
   "press_release_copied",

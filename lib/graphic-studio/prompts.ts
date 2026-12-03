@@ -191,8 +191,8 @@ function logoInstruction(
   hasLogoReference: boolean,
   reserveBrandCorner?: "bottom-left" | "bottom-right" | null,
   /**
-   * When a logo reference is attached, preferred corner.
-   * Customer Graphic Studio leaves this unset → bottom-right (unchanged default).
+   * Weekly Campaigns preferred corner when the logo may be recolored.
+   * Graphic Studio places the file in either bottom corner or another open spot.
    */
   logoCorner?: "bottom-left" | "bottom-right" | null,
   /**
@@ -202,9 +202,9 @@ function logoInstruction(
   adaptLogoColor?: boolean
 ): string {
   if (hasLogoReference) {
-    const corner = logoCorner === "bottom-left" ? "bottom-left" : "bottom-right"
-    const cornerLabel = corner === "bottom-left" ? "BOTTOM-LEFT" : "BOTTOM-RIGHT"
     if (adaptLogoColor) {
+      const corner = logoCorner === "bottom-left" ? "bottom-left" : "bottom-right"
+      const cornerLabel = corner === "bottom-left" ? "BOTTOM-LEFT" : "BOTTOM-RIGHT"
       return `AGENCY BRANDING
 Second attached image = REAL official logo. Place that wordmark once in the ${cornerLabel} corner (~14–18% canvas width).
 It may be recolored — white, black, or another color that fits the picture — so it stays easy to see. The original color is fine when it already reads clearly.
@@ -213,11 +213,11 @@ Preserve proportions — scale only; never stretch, skew, or invent a different 
 One logo only. No empty logo placeholder box.`
     }
     return `AGENCY BRANDING
-Second attached image = REAL official logo. Place that exact logo in the ${cornerLabel} corner (~14–18% canvas width).
-Keep it clearly visible and readable via natural scene contrast — place it on a quieter/cleaner area of the artwork.
+Second attached image = the agency's REAL logo file. Place that file on the graphic.
+Put it in the bottom-right corner, the bottom-left corner, or another open spot where it stays readable.
+Use the file as given. Scale it only so it fits. Do not redraw, recolor, stretch, skew, trace, crop the mark, or invent a different badge.
 NEVER add a colored square, rectangle, plate, pill, badge backdrop, or highlight box behind the logo.
-Preserve proportions — scale only; never stretch, skew, redraw, recolor, or invent a badge.
-Reserve clear space so headline/message text and critical subjects do not cover the logo.
+Keep headline and message text off the logo.
 One logo only. No empty logo placeholder box.`
   }
   if (reserveBrandCorner === "bottom-left" || reserveBrandCorner === "bottom-right") {
@@ -430,8 +430,8 @@ export function buildImagePrompt(opts: {
    */
   reserveBrandCorner?: "bottom-left" | "bottom-right" | null
   /**
-   * Preferred corner when hasLogoReference is true.
-   * Customer Graphic Studio leaves this unset (bottom-right default).
+   * Weekly Campaigns corner when the logo may be recolored.
+   * Graphic Studio leaves this unset and may place the file in either corner or an open spot.
    */
   logoCorner?: "bottom-left" | "bottom-right" | null
   /**
@@ -738,14 +738,15 @@ export function buildReviseImagePrompt(opts: {
   hasLogo: boolean
   /** The headline and message are the new wording. Replace the lettering on the current graphic. */
   replaceWords?: boolean
-  /** Official logo is pasted on after this edit. The model must not paint one. */
+  /** The real logo file is attached. Place it without redrawing it. */
   exactLogoAfter?: boolean
 }): string {
   const logoRules = opts.exactLogoAfter
-    ? `AGENCY LOGO — DO NOT PAINT IT
-Do not draw, edit, recolor, stretch, trace, or invent a logo, badge, seal, patch, crest, or wordmark.
-Leave the bottom-right corner clear of text and important objects.
-The agency's real logo file is pasted on afterward, unchanged. You must not paint it.`
+    ? `AGENCY LOGO — PLACE THE ATTACHED FILE
+The second image is the agency's real logo file.
+Place that file on the graphic in the bottom-right, the bottom-left, or another open spot where it stays readable.
+Use the file as given. Scale it only. Do not redraw, recolor, stretch, skew, trace, or invent a different badge.
+Do not add a box or plate behind it. Keep text off the logo. One logo only.`
     : opts.hasLogo
     ? `AGENCY LOGO — DO NOT TOUCH
 The current graphic already includes the real agency logo (also attached as a reference image).

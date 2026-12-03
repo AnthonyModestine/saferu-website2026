@@ -124,6 +124,49 @@ export async function recordRecommendationPreference(input: {
   return record
 }
 
+export async function summarizeRecommendationActions(startMs: number, endMs: number): Promise<{
+  useful: number
+  setAside: number
+  posted: number
+}> {
+  const empty = { useful: 0, setAside: 0, posted: 0 }
+  try {
+    if (isDatabaseConfigured()) {
+      await ensureSchema()
+      const rows = await getSql()`
+        SELECT action, COUNT(*)::int AS count
+        FROM agency_recommendation_preferences
+        WHERE created_at >= ${new Date(startMs)}
+          AND created_at <= ${new Date(endMs)}
+        GROUP BY action
+      `
+      const counts = { ...empty }
+      for (const row of rows as Array<{ action: string; count: number }>) {
+        if (row.action === "endorse") counts.useful = Number(row.count)
+        else if (row.action === "decline") counts.setAside = Number(row.count)
+        else if (row.action === "published") counts.posted = Number(row.count)
+      }
+      return counts
+    }
+    const store = await readFileStore()
+    const counts = { ...empty }
+    for (const record of store.records) {
+      const at = Date.parse(record.createdAt)
+      if (!Number.isFinite(at) || at < startMs || at > endMs) continue
+      if (record.action === "endorse") counts.useful += 1
+      else if (record.action === "decline") counts.setAside += 1
+      else if (record.action === "published") counts.posted += 1
+    }
+    return counts
+  } catch (err) {
+    console.warn(
+      "[agency-recommendation-preferences] summary failed:",
+      err instanceof Error ? err.message : err
+    )
+    return empty
+  }
+}
+
 export async function getAgencyPreferenceProfile(
   memberId: string
 ): Promise<AgencyPreferenceProfile> {

@@ -17,7 +17,6 @@ import {
   bufferToDataUrl,
   type LogoAsset,
 } from "@/lib/graphic-studio/logo-assets"
-import { compositeAgencyLogo } from "@/lib/graphic-studio/logo-composite"
 import { buildReviseImagePrompt } from "@/lib/graphic-studio/prompts"
 import { qaSafetyGraphicInspection } from "@/lib/graphic-studio/qa"
 
@@ -42,7 +41,7 @@ export async function reviseSafetyGraphicBuffer(opts: {
   logo?: LogoAsset | null
   skipQa?: boolean
   replaceWords?: boolean
-  /** Paste the original logo file after the edit. Do not send it to the image model. */
+  /** Attach the real logo file and tell the model not to redraw it. */
   lockExactLogo?: boolean
 }): Promise<AiResult<{ buffer: Buffer; model: string }>> {
   const apiKey = process.env.OPENAI_API_KEY?.trim()
@@ -52,14 +51,14 @@ export async function reviseSafetyGraphicBuffer(opts: {
   if (editRequest.length < 4) return { ok: false, reason: "empty_input" }
 
   const { model, quality } = resolveImageModelAndQuality()
-  const lockExactLogo = Boolean(opts.lockExactLogo && opts.logo)
+  const placeLogoFile = Boolean(opts.lockExactLogo && opts.logo)
   const prompt = buildReviseImagePrompt({
     editRequest,
     approvedHeadline: opts.approvedHeadline,
     approvedMessage: opts.approvedMessage,
-    hasLogo: lockExactLogo ? false : Boolean(opts.logo),
+    hasLogo: Boolean(opts.logo) && !placeLogoFile,
     replaceWords: opts.replaceWords,
-    exactLogoAfter: lockExactLogo,
+    exactLogoAfter: placeLogoFile,
   })
 
   try {
@@ -72,7 +71,7 @@ export async function reviseSafetyGraphicBuffer(opts: {
     })
     const images = [graphicFile]
 
-    if (opts.logo && !lockExactLogo) {
+    if (opts.logo) {
       const ext =
         opts.logo.mimeType.includes("jpeg") || opts.logo.mimeType.includes("jpg")
           ? "jpg"
@@ -94,20 +93,13 @@ export async function reviseSafetyGraphicBuffer(opts: {
     const b64 = response.data?.[0]?.b64_json
     if (!b64) return { ok: false, reason: "empty_response" }
 
-    let buffer = Buffer.from(b64, "base64")
-    if (lockExactLogo && opts.logo) {
-      buffer = await compositeAgencyLogo(buffer, opts.logo.buffer, {
-        placement: "bottom-right",
-        size: "medium",
-        scrubUnderlay: true,
-      })
-    }
+    const buffer = Buffer.from(b64, "base64")
 
     return {
       ok: true,
       data: {
         buffer,
-        model: lockExactLogo ? `${model}+revise+exact-logo` : `${model}+revise`,
+        model: placeLogoFile ? `${model}+revise+logo-file` : `${model}+revise`,
       },
     }
   } catch (err) {
@@ -150,6 +142,7 @@ export async function reviseSafetyGraphic(opts: {
     approvedHeadline: opts.approvedHeadline,
     approvedMessage: opts.approvedMessage,
     hasLogo: Boolean(logo),
+    logoPlacedBySaferU: Boolean(logo),
   })
   if (!inspectionResult.ok) {
     return {

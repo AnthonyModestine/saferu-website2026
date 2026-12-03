@@ -7,6 +7,8 @@ import {
   getMetricsStorageWarning,
   type MetricsStorageMeta,
 } from "@/lib/metrics-storage-message"
+import { buildMetricsOutcomes } from "@/lib/metrics-outcomes"
+import type { MetricsOutcomes } from "@/lib/metrics-outcomes-types"
 import {
   getPressCenterDashboard,
   loadGenerationActionsInRange,
@@ -14,7 +16,7 @@ import {
   type DateRange,
 } from "@/lib/pio-analytics"
 
-export type { MetricsStorageMeta, PaymentSegmentAnalytics }
+export type { MetricsOutcomes, MetricsStorageMeta, PaymentSegmentAnalytics }
 export { getMetricsStorageWarning }
 
 export async function getAdminMetricsDashboard(
@@ -39,10 +41,13 @@ export async function getAdminMetricsDashboard(
     actions,
   })
 
+  const outcomes = await buildMetricsOutcomes({ range, sessions, actions })
+
   return {
     meta,
     pressCenter,
     content,
     paymentSegments,
+    outcomes,
   }
 }

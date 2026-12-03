@@ -109,6 +109,51 @@ async function persistEvent(event: GraphicQualityEvent): Promise<void> {
   `
 }
 
+export type GraphicQualityRangeSummary = {
+  created: number
+  failed: number
+  edits: number
+  downloads: number
+}
+
+export async function summarizeGraphicQualityInRange(
+  startMs: number,
+  endMs: number
+): Promise<GraphicQualityRangeSummary> {
+  const empty = { created: 0, failed: 0, edits: 0, downloads: 0 }
+  try {
+    const ok = await ensureMetricsTable()
+    if (!ok) return empty
+    const rows = await getSql()`
+      SELECT
+        COUNT(*) FILTER (
+          WHERE result = 'success'
+            AND NOT COALESCE(is_revision, false)
+            AND NOT COALESCE(is_download, false)
+        )::int AS created,
+        COUNT(*) FILTER (WHERE result <> 'success')::int AS failed,
+        COUNT(*) FILTER (WHERE COALESCE(is_revision, false))::int AS edits,
+        COUNT(*) FILTER (WHERE COALESCE(is_download, false))::int AS downloads
+      FROM graphic_studio_quality_events
+      WHERE created_at >= ${new Date(startMs)}
+        AND created_at <= ${new Date(endMs)}
+    `
+    const row = rows[0] as Record<string, number> | undefined
+    return {
+      created: Number(row?.created || 0),
+      failed: Number(row?.failed || 0),
+      edits: Number(row?.edits || 0),
+      downloads: Number(row?.downloads || 0),
+    }
+  } catch (err) {
+    console.warn(
+      "[graphic-studio/quality-metrics] range summary failed:",
+      err instanceof Error ? err.message : err
+    )
+    return empty
+  }
+}
+
 export async function summarizeGraphicQualityMetrics(): Promise<{
   successfulGenerationRate: number | null
   firstAttemptQaPassRate: number | null

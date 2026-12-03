@@ -162,21 +162,27 @@ export default async function AdminDashboardPage() {
               </Link>
             </Button>
           </CardHeader>
-          <CardContent className="p-6">
-            <div className="grid grid-cols-2 gap-3 sm:grid-cols-4 lg:grid-cols-8">
+          <CardContent className="px-6 py-6">
+            <div className="grid grid-cols-1 gap-4 sm:grid-cols-2 lg:grid-cols-4">
               {[
-                { label: "Agencies", value: ms.totalAgencies },
+                {
+                  label: "Drafts kept",
+                  value:
+                    metricsSnapshot.outcomes.draftsKept.percent == null
+                      ? "—"
+                      : `${metricsSnapshot.outcomes.draftsKept.percent}%`,
+                },
+                { label: "Came back", value: metricsSnapshot.outcomes.repeatAgencies },
+                { label: "Paying now", value: payingMembers },
+                { label: "On a trial", value: membersResult.error ? 0 : membersResult.trials },
                 { label: "New signups", value: ms.newSignups },
-                { label: "PR sessions", value: ms.newPressReleaseSessions },
-                { label: "Video sessions", value: ms.videoRequestSessions },
-                { label: "Copies", value: ms.totalCopyActions },
-                { label: "Feedback +", value: `${fb.positivePercent}%` },
+                { label: "Helpful feedback", value: `${fb.positivePercent}%` },
                 { label: "Article views", value: contentTotals.views },
-                { label: "Active (30d)", value: ms.activeAgencies },
+                { label: "Page opens", value: metricsSnapshot.outcomes.visits.pageOpens },
               ].map((item) => (
-                <div key={item.label} className="rounded-lg border border-gray-200 bg-white p-3">
-                  <p className="text-xs font-medium text-gray-500">{item.label}</p>
-                  <p className="mt-1 text-xl font-bold text-gray-900">{item.value}</p>
+                <div key={item.label} className="rounded-lg border border-gray-200 bg-white px-4 py-4">
+                  <p className="text-sm font-medium leading-6 text-gray-500">{item.label}</p>
+                  <p className="mt-2 text-2xl font-bold text-gray-900">{item.value}</p>
                 </div>
               ))}
             </div>

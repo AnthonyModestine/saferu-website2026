@@ -6,7 +6,6 @@ import { resolveImageModelAndQuality } from "@/lib/ai-config/phase2"
 import { GRAPHIC_SIZE } from "@/lib/graphic-studio/constants"
 import type { CreativeStrategy } from "@/lib/ai-intelligence/creative-strategy"
 import { buildImagePrompt } from "@/lib/graphic-studio/prompts"
-import { compositeAgencyLogo } from "@/lib/graphic-studio/logo-composite"
 import { createBlankCanvasBuffer, type LogoAsset } from "@/lib/graphic-studio/logo-assets"
 
 /** gpt-image-2.5-sunburst supports 2048x1152; OpenAI SDK types may lag behind. */
@@ -118,11 +117,8 @@ export async function generateSafetyArtwork(opts: {
   const model = opts.imageModel?.trim() || resolved.model
   const quality = opts.imageModel?.trim() ? "high" : resolved.quality
 
-  // Customer Graphic Studio never lets the image model paint the agency logo.
-  // Weekly Campaigns still attach the logo when they opt into recolor.
-  const lockExactLogo = Boolean(opts.logo) && !opts.adaptLogoColor
-  const exactCorner = opts.logoCorner === "bottom-left" ? "bottom-left" : "bottom-right"
-
+  // Graphic Studio and Weekly Campaigns both hand the logo file to OpenAI.
+  // Campaigns may recolor it. Graphic Studio must place the file unchanged.
   const prompt = buildImagePrompt({
     approvedHeadline: opts.approvedHeadline,
     approvedMessage: opts.approvedMessage,
@@ -131,14 +127,14 @@ export async function generateSafetyArtwork(opts: {
     importantVisualDetails: opts.importantVisualDetails,
     visualNotes: opts.visualNotes || "",
     style: opts.style,
-    hasLogoReference: lockExactLogo ? false : Boolean(opts.logo),
-    logoWidth: lockExactLogo ? undefined : opts.logo?.width,
-    logoHeight: lockExactLogo ? undefined : opts.logo?.height,
+    hasLogoReference: Boolean(opts.logo),
+    logoWidth: opts.logo?.width,
+    logoHeight: opts.logo?.height,
     topic: opts.topic,
     audience: opts.audience,
     creativeStrategy: opts.creativeStrategy,
-    reserveBrandCorner: lockExactLogo ? exactCorner : opts.logo ? null : opts.reserveBrandCorner ?? null,
-    logoCorner: lockExactLogo ? null : opts.logo ? opts.logoCorner ?? null : null,
+    reserveBrandCorner: opts.logo ? null : opts.reserveBrandCorner ?? null,
+    logoCorner: opts.adaptLogoColor ? opts.logoCorner ?? null : null,
     adaptLogoColor: opts.adaptLogoColor,
     glanceableCopy: opts.glanceableCopy,
   })
@@ -147,10 +143,9 @@ export async function generateSafetyArtwork(opts: {
     const { default: OpenAI } = await import("openai")
     const openai = new OpenAI({ apiKey })
 
-    if (opts.logo && !lockExactLogo) {
+    if (opts.logo) {
       const withLogo = await generateArtworkWithLogo(prompt, opts.logo, openai, model, quality)
       if (withLogo) return { ok: true, data: { ...withLogo, promptUsed: prompt } }
-      // Do not silently fall back to text-only — that recreates the empty logo-box problem.
       return {
         ok: false,
         reason: "openai_error",
@@ -161,14 +156,6 @@ export async function generateSafetyArtwork(opts: {
     const artwork = await generateArtworkTextOnly(prompt, openai, model, quality)
     if (!artwork) {
       return { ok: false, reason: "openai_error", detail: "Image generation failed." }
-    }
-    if (lockExactLogo && opts.logo) {
-      artwork.buffer = await compositeAgencyLogo(artwork.buffer, opts.logo.buffer, {
-        placement: exactCorner,
-        size: "medium",
-        scrubUnderlay: true,
-      })
-      artwork.model = `${artwork.model}+exact-logo`
     }
     return { ok: true, data: { ...artwork, promptUsed: prompt } }
   } catch (err) {

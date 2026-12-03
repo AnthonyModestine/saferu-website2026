@@ -47,7 +47,7 @@ export async function POST(request: Request) {
     }
 
     if (!identifier || !password || !accountKey) {
-      return NextResponse.json({ error: "Username and password are required" }, { status: 400 })
+      return NextResponse.json({ error: "Email and password are required" }, { status: 400 })
     }
 
     const isValid = await verifyAdminPassword(identifier, password)
@@ -56,7 +56,7 @@ export async function POST(request: Request) {
       if (result.locked) return lockedResponse(result.retryAfterMs)
       return NextResponse.json(
         {
-          error: failureMessage("Invalid username or password", result.attemptsRemaining),
+          error: failureMessage("Invalid email or password", result.attemptsRemaining),
           attemptsRemaining: result.attemptsRemaining,
         },
         { status: 401 }

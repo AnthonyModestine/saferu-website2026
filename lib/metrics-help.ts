@@ -7,8 +7,9 @@ export const METRIC_HELP = {
     "Agencies that generated at least one press release or video request in the last 30 days.",
   newSignups:
     "New member accounts created during the selected date range (from the sign-up form).",
-  paidAgencies: "Registered agencies on a paid Press Center subscription.",
-  freeAgencies: "Registered agencies on a free account (no paid subscription).",
+  paidAgencies: "Registered agencies whose latest Press Center session was on a paid plan.",
+  trialAgencies: "Registered agencies whose latest Press Center session was on a trial, not a paid plan.",
+  freeAgencies: "Registered agencies with no paid or trial plan on their latest Press Center session.",
 
   pressReleaseSessions:
     "Each time a SaferU user runs Generate for a new press release (one session per generation).",
@@ -48,7 +49,7 @@ export const METRIC_HELP = {
   incidentTypes:
     "Incident types agencies selected when generating press releases or video requests.",
   outputUtilization:
-    "Percent of generation sessions where users copied or downloaded a specific output (e.g. PDF, Facebook post).",
+    "Share of drafts where that piece was copied or downloaded at least once. Extra copies of the same draft do not raise the percent past 100.",
   departmentBreakdown:
     "Per department type: sign-ups, registered agencies, active users, sessions, downloads, copies, and feedback.",
   signupsVsSessions:

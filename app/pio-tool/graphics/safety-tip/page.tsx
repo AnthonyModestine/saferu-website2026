@@ -43,6 +43,31 @@ type PreparedMessage = {
   researchConfidence?: string | null
 }
 
+const COPY_ADJUSTMENTS = [
+  {
+    id: "longer",
+    label: "Longer",
+    instruction:
+      "Make the headline and on-graphic message longer. Keep the same safety fact and add a little more of the explanation.",
+  },
+  {
+    id: "shorter",
+    label: "Shorter",
+    instruction: "Make the headline and on-graphic message shorter. Keep the same safety fact.",
+  },
+  {
+    id: "warmer",
+    label: "Warmer",
+    instruction: "Make the headline and on-graphic message warmer. Keep the same safety fact.",
+  },
+  {
+    id: "clearer",
+    label: "Clearer",
+    instruction:
+      "Make the headline and on-graphic message clearer, like a practical safety tip. Keep the same safety fact.",
+  },
+] as const
+
 export default function SafetyTipGraphicPage() {
   const { settings } = useAgency()
   const { handleTokenError } = useTokenPackPurchase()
@@ -56,6 +81,9 @@ export default function SafetyTipGraphicPage() {
   const [graphicId, setGraphicId] = useState<string | null>(null)
   const [caption, setCaption] = useState("")
   const [editRequest, setEditRequest] = useState("")
+  const [messageChange, setMessageChange] = useState("")
+  const [appliedChange, setAppliedChange] = useState("")
+  const [applyingChange, setApplyingChange] = useState<string | null>(null)
   const [lightboxOpen, setLightboxOpen] = useState(false)
   const [preparing, setPreparing] = useState(false)
   const [generating, setGenerating] = useState(false)
@@ -97,6 +125,8 @@ export default function SafetyTipGraphicPage() {
     setGraphicId(null)
     setCaption("")
     setEditRequest("")
+    setMessageChange("")
+    setAppliedChange("")
     setSaved(false)
     setSaveMessage(null)
     setLogoWarning(null)
@@ -143,6 +173,38 @@ export default function SafetyTipGraphicPage() {
     }
   }
 
+  const applyMessageChange = async (presetId?: string) => {
+    const preset = COPY_ADJUSTMENTS.find((item) => item.id === presetId)
+    const notes = messageChange.trim()
+    const request = [preset?.instruction, notes].filter(Boolean).join("\n")
+    if (request.length < 4 || !headline.trim() || !message.trim()) {
+      setError("Choose Longer, Shorter, Warmer, or Clearer, or enter more information.")
+      return
+    }
+    setApplyingChange(preset?.id ?? "notes")
+    setError(null)
+    try {
+      const res = await fetch("/api/pio/graphic-studio/adjust-copy", {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({ headline, message, editRequest: request }),
+      })
+      const data = await res.json()
+      if (!res.ok) {
+        if (handleTokenError(res.status, data)) return
+        setError(String(data.error || "Could not update the message."))
+        return
+      }
+      if (typeof data.headline === "string" && data.headline.trim()) setHeadline(data.headline)
+      if (typeof data.message === "string" && data.message.trim()) setMessage(data.message)
+      setAppliedChange(notes)
+    } catch {
+      setError("Something went wrong updating the message. Please try again.")
+    } finally {
+      setApplyingChange(null)
+    }
+  }
+
   const generateGraphic = async () => {
     if (!headline.trim() || !message.trim() || !prepared?.visualConcept) {
       setError("Prepare and review the message before generating the graphic.")
@@ -151,18 +213,46 @@ export default function SafetyTipGraphicPage() {
     setGenerating(true)
     setError(null)
     try {
+      let nextHeadline = headline
+      let nextMessage = message
+      const change = messageChange.trim()
+      if (change.length >= 4 && change !== appliedChange) {
+        const adjusted = await fetch("/api/pio/graphic-studio/adjust-copy", {
+          method: "POST",
+          headers: { "Content-Type": "application/json" },
+          body: JSON.stringify({ headline, message, editRequest: change }),
+        })
+        const adjustedData = await adjusted.json()
+        if (!adjusted.ok) {
+          if (handleTokenError(adjusted.status, adjustedData)) return
+          setError(String(adjustedData.error || "Could not update the message."))
+          return
+        }
+        if (typeof adjustedData.headline === "string" && adjustedData.headline.trim()) {
+          nextHeadline = adjustedData.headline
+          setHeadline(adjustedData.headline)
+        }
+        if (typeof adjustedData.message === "string" && adjustedData.message.trim()) {
+          nextMessage = adjustedData.message
+          setMessage(adjustedData.message)
+        }
+        setAppliedChange(change)
+      }
       const res = await fetch("/api/pio/graphic-studio/generate", {
         method: "POST",
         headers: { "Content-Type": "application/json" },
         body: JSON.stringify({
           topic,
           style,
-          headline,
-          message,
+          headline: nextHeadline,
+          message: nextMessage,
           messageFormat: prepared.messageFormat,
           visualConcept: prepared.visualConcept,
           importantVisualDetails: prepared.importantVisualDetails,
-          visualNotes,
+          visualNotes: [visualNotes, messageChange]
+            .map((note) => note.trim())
+            .filter(Boolean)
+            .join("\n"),
           sourceRecords: prepared.sourceRecords,
           creativeStrategy: prepared.creativeStrategy || null,
           ...agencyPayload,
@@ -376,7 +466,7 @@ export default function SafetyTipGraphicPage() {
     window.setTimeout(() => setCopied(false), 1500)
   }
 
-  const busy = preparing || generating || revising || saving || Boolean(adjustingCaption)
+  const busy = preparing || generating || revising || Boolean(applyingChange) || saving || Boolean(adjustingCaption)
 
   return (
     <PIOPaywall>
@@ -422,13 +512,13 @@ export default function SafetyTipGraphicPage() {
           />
 
           <div className="space-y-2">
-            <Label htmlFor="visualNotes">Anything you want in the graphic? Picture or words (optional)</Label>
+            <Label htmlFor="visualNotes">Enter anything you want on the graphic</Label>
             <Textarea
               id="visualNotes"
               rows={2}
               value={visualNotes}
               onChange={(e) => setVisualNotes(e.target.value)}
-              placeholder="Example: Make the words festive for the holiday season."
+              placeholder="Example: I want an officer talking with a family outside their home."
               maxLength={300}
             />
           </div>
@@ -474,6 +564,50 @@ export default function SafetyTipGraphicPage() {
                   maxLength={420}
                 />
                 <p className="text-xs text-[#94A3B8]">Edit freely before generating graphic</p>
+              </div>
+              <div className="space-y-2">
+                <div className="flex flex-wrap gap-2">
+                  {COPY_ADJUSTMENTS.map((item) => (
+                    <Button
+                      key={item.id}
+                      type="button"
+                      variant="outline"
+                      size="sm"
+                      onClick={() => void applyMessageChange(item.id)}
+                      disabled={busy || !headline.trim() || !message.trim()}
+                    >
+                      {applyingChange === item.id ? (
+                        <Loader2 className="mr-2 h-4 w-4 animate-spin" />
+                      ) : null}
+                      {item.label}
+                    </Button>
+                  ))}
+                </div>
+                <Label htmlFor="message-change">Enter more information</Label>
+                <Textarea
+                  id="message-change"
+                  rows={3}
+                  value={messageChange}
+                  onChange={(e) => setMessageChange(e.target.value)}
+                  placeholder="I need the words to be this, or the layout to be this. I want them more festive for Christmas, jolly but still educational."
+                  maxLength={400}
+                />
+                <Button
+                  type="button"
+                  variant="outline"
+                  onClick={() => void applyMessageChange()}
+                  disabled={busy || messageChange.trim().length < 4}
+                  className="w-full"
+                >
+                  {applyingChange === "notes" ? (
+                    <>
+                      <Loader2 className="mr-2 h-4 w-4 animate-spin" />
+                      Applying…
+                    </>
+                  ) : (
+                    "Apply"
+                  )}
+                </Button>
               </div>
               <Button
                 type="button"

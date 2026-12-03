@@ -108,6 +108,7 @@ export interface PressCenterDashboard {
     spanishTranslationsGenerated: number
     totalCopyActions: number
     paidAgencies: number
+    trialAgencies: number
     freeAgencies: number
   }
   usageOverTime: {
@@ -148,14 +149,22 @@ export interface PressCenterDashboard {
     pressReleaseSessions: number
     pressReleaseCopies: number
     pressReleaseDownloads: number
-    facebookCopies: number
+    pressReleaseCopySessions: number
+    pressReleaseDownloadSessions: number
+    facebookCopySessions: number
     spanishGenerated: number
+    spanishSessions: number
     spanishCopies: number
+    spanishCopySessions: number
     xCopies: number
+    xCopySessions: number
     talkingPointDownloads: number
+    talkingPointSessions: number
     videoRequestSessions: number
     videoRequestCopies: number
     videoRequestDownloads: number
+    videoRequestCopySessions: number
+    videoRequestDownloadSessions: number
   }
   feedback: {
     positiveCount: number
@@ -594,10 +603,12 @@ export async function getPressCenterDashboard(
   }
 
   let paidAgencies = 0
+  let trialAgencies = 0
   let freeAgencies = 0
   for (const id of registeredAgencyIds) {
     const plan = sessionPlanByAgency.get(id) ?? "free"
-    if (plan === "paid" || plan === "trial") paidAgencies += 1
+    if (plan === "paid") paidAgencies += 1
+    else if (plan === "trial") trialAgencies += 1
     else freeAgencies += 1
   }
 
@@ -831,21 +842,38 @@ export async function getPressCenterDashboard(
 
   const planBreakdown = [
     { plan: "Paid", count: paidAgencies },
+    { plan: "Trial", count: trialAgencies },
     { plan: "Free", count: freeAgencies },
   ]
+
+  const sessionsWith = (action: GenerationActionType, type: GenerationType) => {
+    const ids = new Set(
+      actions.filter((a) => a.actionType === action).map((a) => a.generationSessionId)
+    )
+    return sessionsInRange.filter((s) => s.generationType === type && ids.has(s.id)).length
+  }
 
   const assetUtilization = {
     pressReleaseSessions: pressSessions.length,
     pressReleaseCopies: actionCounts("press_release_copied"),
     pressReleaseDownloads: actionCounts("press_release_downloaded"),
+    pressReleaseCopySessions: sessionsWith("press_release_copied", "new_press_release"),
+    pressReleaseDownloadSessions: sessionsWith("press_release_downloaded", "new_press_release"),
     facebookCopies: actionCounts("facebook_copied"),
+    facebookCopySessions: sessionsWith("facebook_copied", "new_press_release"),
     spanishGenerated: actionCounts("spanish_generated"),
+    spanishSessions: sessionsWith("spanish_generated", "new_press_release"),
     spanishCopies: actionCounts("spanish_copied"),
+    spanishCopySessions: sessionsWith("spanish_copied", "new_press_release"),
     xCopies: actionCounts("x_copied"),
+    xCopySessions: sessionsWith("x_copied", "new_press_release"),
     talkingPointDownloads: actionCounts("talking_points_downloaded"),
+    talkingPointSessions: sessionsWith("talking_points_downloaded", "new_press_release"),
     videoRequestSessions: videoSessions.length,
     videoRequestCopies: actionCounts("video_request_copied"),
     videoRequestDownloads: actionCounts("video_request_downloaded"),
+    videoRequestCopySessions: sessionsWith("video_request_copied", "video_request"),
+    videoRequestDownloadSessions: sessionsWith("video_request_downloaded", "video_request"),
   }
 
   const positiveCount = feedback.filter((f) => f.rating === "positive").length
@@ -898,6 +926,7 @@ export async function getPressCenterDashboard(
       spanishTranslationsGenerated: actionCounts("spanish_generated"),
       totalCopyActions,
       paidAgencies,
+      trialAgencies,
       freeAgencies,
     },
     usageOverTime,

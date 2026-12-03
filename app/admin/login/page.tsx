@@ -34,7 +34,7 @@ export default function AdminLoginPage() {
         router.push("/admin")
         router.refresh()
       } else {
-        setError(data.error ?? "Invalid username or password. Please try again.")
+        setError(data.error ?? "Invalid email or password. Please try again.")
       }
     } catch {
       setError("An error occurred. Please try again.")
@@ -50,7 +50,7 @@ export default function AdminLoginPage() {
           <div className="mx-auto mb-4 flex h-16 w-16 items-center justify-center rounded-2xl bg-[#f2b233]">
             <Shield className="h-8 w-8 text-[#1a365d]" />
           </div>
-          <h1 className="text-2xl font-bold text-white">SaferU Admin</h1>
+          <h1 className="text-2xl font-bold text-white">SaferU</h1>
           <p className="mt-2 text-[#a0c4e8]">Content Management System</p>
         </div>
 
@@ -58,22 +58,22 @@ export default function AdminLoginPage() {
           <CardHeader className="text-center">
             <CardTitle className="flex items-center justify-center gap-2 text-xl">
               <Lock className="h-5 w-5" />
-              Admin Access
+              Sign in
             </CardTitle>
             <CardDescription>
-              Sign in with your admin username or email and password.
+              Sign in with your email and password.
             </CardDescription>
           </CardHeader>
           <CardContent>
             <form onSubmit={handleLogin}>
               <div className="flex flex-col gap-4">
                 <div className="grid gap-2">
-                  <Label htmlFor="identifier">Username or email</Label>
+                  <Label htmlFor="identifier">Email</Label>
                   <Input
                     id="identifier"
-                    type="text"
-                    autoComplete="username"
-                    placeholder="e.g. amodesti or your admin email"
+                    type="email"
+                    autoComplete="email"
+                    placeholder="Enter email"
                     required
                     value={identifier}
                     onChange={(e) => setIdentifier(e.target.value)}
@@ -113,7 +113,7 @@ export default function AdminLoginPage() {
         </Card>
 
         <p className="mt-6 text-center text-sm text-[#a0c4e8]">
-          This area is restricted to SaferU administrators only.
+          This area is restricted.
         </p>
       </div>
     </div>

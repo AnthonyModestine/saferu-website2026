@@ -61,17 +61,18 @@ describe("campaign brand corner reservation", () => {
         style: "Let SaferU Decide",
         hasLogoReference: true,
         logoCorner: "bottom-left",
+        adaptLogoColor: true,
       })
       assert.match(prompt, /BOTTOM-LEFT/i)
       assert.match(prompt, /Preserve proportions/i)
-      assert.match(prompt, /clearly visible/i)
+      assert.match(prompt, /may be recolored/i)
     } finally {
       if (prev === undefined) delete process.env.SAFERU_AI_PROMPT_MODE
       else process.env.SAFERU_AI_PROMPT_MODE = prev
     }
   })
 
-  it("customer logo reference still defaults to bottom-right", () => {
+  it("gives Graphic Studio the logo file to place without redrawing it", () => {
     const prev = process.env.SAFERU_AI_PROMPT_MODE
     process.env.SAFERU_AI_PROMPT_MODE = "original"
     try {
@@ -84,9 +85,12 @@ describe("campaign brand corner reservation", () => {
         style: "Let SaferU Decide",
         hasLogoReference: true,
       })
-      assert.match(prompt, /BOTTOM-RIGHT/i)
-      assert.doesNotMatch(prompt, /BOTTOM-LEFT/i)
-      assert.match(prompt, /never stretch, skew, redraw, recolor/i)
+      assert.match(prompt, /REAL logo file/i)
+      assert.match(prompt, /bottom-right/i)
+      assert.match(prompt, /bottom-left/i)
+      assert.match(prompt, /another open spot/i)
+      assert.match(prompt, /Do not redraw, recolor, stretch/i)
+      assert.doesNotMatch(prompt, /pasted on afterward/i)
     } finally {
       if (prev === undefined) delete process.env.SAFERU_AI_PROMPT_MODE
       else process.env.SAFERU_AI_PROMPT_MODE = prev

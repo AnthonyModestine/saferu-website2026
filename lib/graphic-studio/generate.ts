@@ -152,6 +152,7 @@ export async function generateSafetyGraphic(opts: {
       approvedMessage: opts.approvedMessage,
       hasLogo: Boolean(logo),
       expectedLogoName: opts.expectedLogoName,
+      logoPlacedBySaferU: Boolean(logo) && !opts.adaptLogoColor,
     })
     if (!inspectionResult.ok) {
       return {
@@ -220,6 +221,7 @@ export async function generateSafetyGraphic(opts: {
         approvedMessage: opts.approvedMessage,
         hasLogo: Boolean(logo),
         expectedLogoName: opts.expectedLogoName,
+        logoPlacedBySaferU: Boolean(logo) && !opts.adaptLogoColor,
       })
       if (!inspectionResult.ok) break
       inspection = inspectionResult.data

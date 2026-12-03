@@ -157,8 +157,8 @@ export function SiteTrafficPanel({
             pages are left out.
           </p>
         </div>
-        <Tabs value={grain} onValueChange={(value) => setGrain(value as TrafficGrain)}>
-          <TabsList className="inline-flex h-auto flex-nowrap">
+        <Tabs value={grain} onValueChange={(value) => setGrain(value as TrafficGrain)} className="max-w-full">
+          <TabsList className="inline-flex h-auto max-w-full flex-nowrap overflow-x-auto">
             {GRAINS.map((item) => (
               <TabsTrigger key={item.id} value={item.id} className="px-3 text-sm">
                 {item.label}
@@ -175,19 +175,19 @@ export function SiteTrafficPanel({
         <>
           <div className="grid gap-3 md:grid-cols-3">
             <Card>
-              <CardContent className="pt-6">
+              <CardContent className="px-6 py-6">
                 <p className="text-sm text-slate-500">Page opens</p>
                 <p className="mt-1 text-4xl font-semibold tracking-tight">{report.views.toLocaleString()}</p>
               </CardContent>
             </Card>
             <Card>
-              <CardContent className="pt-6">
+              <CardContent className="px-6 py-6">
                 <p className="text-sm text-slate-500">Different IP addresses</p>
                 <p className="mt-1 text-4xl font-semibold tracking-tight">{report.uniqueIps.toLocaleString()}</p>
               </CardContent>
             </Card>
             <Card>
-              <CardContent className="pt-6">
+              <CardContent className="px-6 py-6">
                 <p className="text-sm text-slate-500">Compared with last year</p>
                 <p className="mt-1 text-2xl font-semibold leading-snug tracking-tight">
                   {report.comparisonReady
@@ -218,31 +218,31 @@ export function SiteTrafficPanel({
           </p>
 
           <section className="overflow-hidden rounded-xl border border-slate-200 bg-white">
-            <div className="border-b border-slate-100 px-4 py-3">
+            <div className="border-b border-slate-100 px-5 py-4">
               <h3 className="font-semibold text-slate-900">Visits by {grainLabel}</h3>
             </div>
             <div className="overflow-x-auto">
               <table className="w-full text-left text-sm">
                 <thead className="bg-slate-50 text-slate-500">
                   <tr>
-                    <th className="px-4 py-2 font-medium">When</th>
-                    <th className="px-4 py-2 font-medium">Page opens</th>
-                    <th className="px-4 py-2 font-medium">IP addresses</th>
+                    <th className="px-5 py-3 font-medium">When</th>
+                    <th className="px-5 py-3 font-medium">Page opens</th>
+                    <th className="px-5 py-3 font-medium">IP addresses</th>
                   </tr>
                 </thead>
                 <tbody>
                   {visited.length === 0 ? (
                     <tr>
-                      <td className="px-4 py-4 text-slate-500" colSpan={3}>
+                      <td className="px-5 py-4 text-slate-500" colSpan={3}>
                         No visits in {rangeLabel}.
                       </td>
                     </tr>
                   ) : (
                     visited.map((point) => (
                       <tr key={point.period} className="border-t border-slate-100">
-                        <td className="px-4 py-2.5">{point.label}</td>
-                        <td className="px-4 py-2.5">{point.views.toLocaleString()}</td>
-                        <td className="px-4 py-2.5">{point.uniqueIps.toLocaleString()}</td>
+                        <td className="px-5 py-3">{point.label}</td>
+                        <td className="px-5 py-3">{point.views.toLocaleString()}</td>
+                        <td className="px-5 py-3">{point.uniqueIps.toLocaleString()}</td>
                       </tr>
                     ))
                   )}
@@ -252,32 +252,32 @@ export function SiteTrafficPanel({
           </section>
 
           <section className="overflow-hidden rounded-xl border border-slate-200 bg-white">
-            <div className="border-b border-slate-100 px-4 py-3">
+            <div className="border-b border-slate-100 px-5 py-4">
               <h3 className="font-semibold text-slate-900">Pages</h3>
             </div>
             <div className="overflow-x-auto">
               <table className="w-full text-left text-sm">
                 <thead className="bg-slate-50 text-slate-500">
                   <tr>
-                    <th className="px-4 py-2 font-medium">Page</th>
-                    <th className="px-4 py-2 font-medium">Page opens</th>
+                    <th className="px-5 py-3 font-medium">Page</th>
+                    <th className="px-5 py-3 font-medium">Page opens</th>
                   </tr>
                 </thead>
                 <tbody>
                   {report.pages.length === 0 ? (
                     <tr>
-                      <td className="px-4 py-4 text-slate-500" colSpan={2}>
+                      <td className="px-5 py-4 text-slate-500" colSpan={2}>
                         No pages yet.
                       </td>
                     </tr>
                   ) : (
                     report.pages.map((page) => (
                       <tr key={page.path} className="border-t border-slate-100">
-                        <td className="px-4 py-2.5">
+                        <td className="px-5 py-3">
                           <span className="font-medium text-slate-900">{pageLabel(page.path)}</span>
                           <span className="mt-0.5 block text-xs text-slate-500">{page.path}</span>
                         </td>
-                        <td className="px-4 py-2.5">{page.views.toLocaleString()}</td>
+                        <td className="px-5 py-3">{page.views.toLocaleString()}</td>
                       </tr>
                     ))
                   )}
@@ -287,7 +287,7 @@ export function SiteTrafficPanel({
           </section>
 
           <section className="overflow-hidden rounded-xl border border-slate-200 bg-white">
-            <div className="border-b border-slate-100 px-4 py-3">
+            <div className="border-b border-slate-100 px-5 py-4">
               <h3 className="font-semibold text-slate-900">IP addresses</h3>
               <p className="mt-1 text-sm text-slate-500">
                 Click an address to see the pages it opened and the city and country it came from.
@@ -297,22 +297,22 @@ export function SiteTrafficPanel({
               <table className="w-full text-left text-sm">
                 <thead className="bg-slate-50 text-slate-500">
                   <tr>
-                    <th className="px-4 py-2 font-medium">IP address</th>
-                    <th className="px-4 py-2 font-medium">Page opens</th>
-                    <th className="px-4 py-2 font-medium">Last visit</th>
+                    <th className="px-5 py-3 font-medium">IP address</th>
+                    <th className="px-5 py-3 font-medium">Page opens</th>
+                    <th className="px-5 py-3 font-medium">Last visit</th>
                   </tr>
                 </thead>
                 <tbody>
                   {report.visitors.length === 0 ? (
                     <tr>
-                      <td className="px-4 py-4 text-slate-500" colSpan={3}>
+                      <td className="px-5 py-4 text-slate-500" colSpan={3}>
                         No IP addresses yet.
                       </td>
                     </tr>
                   ) : (
                     report.visitors.map((visitor) => (
                       <tr key={visitor.ip} className="border-t border-slate-100">
-                        <td className="px-4 py-2.5">
+                        <td className="px-5 py-3">
                           <button
                             type="button"
                             className="font-medium text-blue-800 underline decoration-blue-200 underline-offset-2 hover:decoration-blue-800"
@@ -321,8 +321,8 @@ export function SiteTrafficPanel({
                             {visitor.ip}
                           </button>
                         </td>
-                        <td className="px-4 py-2.5">{visitor.views.toLocaleString()}</td>
-                        <td className="whitespace-nowrap px-4 py-2.5">{easternStamp(visitor.lastSeen)}</td>
+                        <td className="px-5 py-3">{visitor.views.toLocaleString()}</td>
+                        <td className="whitespace-nowrap px-5 py-3">{easternStamp(visitor.lastSeen)}</td>
                       </tr>
                     ))
                   )}

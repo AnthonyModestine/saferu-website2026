@@ -604,6 +604,53 @@ export function isMisidentifiedExpectedLogo(text: string, expectedLogoName: stri
   )
 }
 
+/**
+ * Customer Graphic Studio pastes the official logo file after the picture is made.
+ * Size and corner are chosen by that paste, not by the image model, so a vision
+ * complaint about "reasonably large" or "bottom-right" must not blank the graphic.
+ */
+export function isCompositedLogoLayoutComplaint(text: string): boolean {
+  if (!/\blogo\b/i.test(text)) return false
+  return /bottom-right|bottom-left|reasonably large|too small|smaller than|logo size|logo placement|not in the expected|expected (?:corner|location)|wrong corner|scale/i.test(
+    text
+  )
+}
+
+export function dismissCompositedLogoLayoutComplaints(
+  inspection: GraphicInspection
+): GraphicInspection {
+  const defects = inspection.defects.filter(
+    (defect) =>
+      !isCompositedLogoLayoutComplaint(
+        `${defect.description} ${defect.observation || ""} ${defect.location || ""}`
+      )
+  )
+  if (defects.length === inspection.defects.length) return inspection
+  const accidentalLogo =
+    inspection.accidentalLogo &&
+    defects.some((defect) => defect.category === "agency_branding" && defect.severity === "critical")
+  const hasCritical = accidentalLogo || defects.some((defect) => defect.severity === "critical")
+  let outcome = inspection.outcome
+  if (hasCritical) outcome = "critical_failure"
+  else if (defects.length === 0) outcome = "passed"
+  else if (
+    outcome === "critical_failure" ||
+    outcome === "passed" ||
+    outcome === "passed_with_notes"
+  ) {
+    outcome = "correction_required"
+  }
+  const pass = outcome === "passed" || outcome === "passed_with_notes"
+  return {
+    ...inspection,
+    defects,
+    accidentalLogo,
+    outcome,
+    pass,
+    issues: defects.map((defect) => defect.description),
+  }
+}
+
 export function dismissExpectedLogoIdentityComplaints(
   inspection: GraphicInspection,
   expectedLogoName?: string | null

@@ -10,6 +10,7 @@ import { qaModel } from "@/lib/graphic-studio/constants"
 import { buildCorrectionInstruction } from "@/lib/graphic-studio/qa-correction"
 import {
   applyLogoExpectationGuards,
+  dismissCompositedLogoLayoutComplaints,
   dismissExpectedLogoIdentityComplaints,
   toInspection,
 } from "@/lib/graphic-studio/qa-normalize"
@@ -110,6 +111,11 @@ export async function qaSafetyGraphicInspection(opts: {
   hasLogo: boolean
   /** Weekly Campaigns only. Customer Graphic Studio omits this. */
   expectedLogoName?: string | null
+  /**
+   * Official logo file was pasted after generation. Do not fail the graphic
+   * because a vision model dislikes that logo's size or corner.
+   */
+  logoPlacedBySaferU?: boolean
 }): Promise<AiResult<GraphicInspection>> {
   const model = resolveQaModel()
   const apiKey = process.env.OPENAI_API_KEY?.trim()
@@ -138,7 +144,13 @@ export async function qaSafetyGraphicInspection(opts: {
 
 Approved headline: ${opts.approvedHeadline}
 Approved on-graphic message: ${opts.approvedMessage}
-Agency logo expected on graphic: ${opts.hasLogo ? "yes — bottom-right, reasonably large" : "no"}${
+Agency logo expected on graphic: ${
+              opts.logoPlacedBySaferU
+                ? "yes — the real logo file was given to the image model to place. A readable logo in the bottom-right, the bottom-left, or another open spot is correct. Do not reject it for which corner it uses or for a fixed size. Do not call that logo fabricated just because it is not bottom-right."
+                : opts.hasLogo
+                  ? "yes — bottom-right, reasonably large"
+                  : "no"
+            }${
               opts.expectedLogoName
                 ? `\nThe required logo is the official ${opts.expectedLogoName} logo. A visible "${opts.expectedLogoName}" wordmark is correct. Do not call it the wrong agency logo, and do not expect a police, fire, or city seal.`
                 : ""
@@ -152,7 +164,8 @@ Mandatory factual/safety checks:
 - No wording of essential approved text clipped at edges
 - Visual does not recommend unsafe behavior (showing unsafe action with a clear prohibition mark is OK)
 - NO empty white/blank logo placeholder box
-- If logo expected: real logo bottom-right; accidental_logo=true for empty placeholder OR fake invented badge
+- If the real logo file was given to the image model: a readable logo in either bottom corner or another open spot is correct; accidental_logo=true only for an empty placeholder box or a second invented badge
+- If a logo is expected and SaferU did not paste it: real logo bottom-right; accidental_logo=true for empty placeholder OR fake invented badge
 - If no logo expected: do NOT flag missing logo; accidental_logo=true only for invented agency badge/seal (airbag icons, prohibition marks, and product labels are NOT agency logos)
 
 Put subjective design commentary only in creative_notes[].`,
@@ -194,18 +207,21 @@ Put subjective design commentary only in creative_notes[].`,
       }
     }
 
+    const inspected = dismissExpectedLogoIdentityComplaints(
+      applyLogoExpectationGuards(
+        toInspection(parsed.data, model, {
+          headline: opts.approvedHeadline,
+          message: opts.approvedMessage,
+        }),
+        opts.hasLogo
+      ),
+      opts.expectedLogoName
+    )
     return {
       ok: true,
-      data: dismissExpectedLogoIdentityComplaints(
-        applyLogoExpectationGuards(
-          toInspection(parsed.data, model, {
-            headline: opts.approvedHeadline,
-            message: opts.approvedMessage,
-          }),
-          opts.hasLogo
-        ),
-        opts.expectedLogoName
-      ),
+      data: opts.logoPlacedBySaferU
+        ? dismissCompositedLogoLayoutComplaints(inspected)
+        : inspected,
     }
   } catch (err) {
     const detail = err instanceof Error ? err.message : String(err)

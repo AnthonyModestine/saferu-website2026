@@ -32,6 +32,8 @@ export async function rewriteGraphicCopyForEdit(opts: {
           content: `You revise the words already approved for a public-safety graphic.
 ${CUSTOMER_WORDING_RULE}
 Keep the same safety fact and the action residents should take. Do not add new tips, statistics, or agency names.
+If they describe a mood, such as jolly, festive, or educational, change the headline and message to match and keep the safety fact.
+If they only ask about layout or the picture, return the current headline and message unchanged.
 Headline: under 80 characters. Message: under 420 characters.
 Return JSON only: {"headline":"...","message":"..."}`,
         },

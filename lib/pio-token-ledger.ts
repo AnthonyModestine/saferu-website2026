@@ -362,6 +362,84 @@ export async function summarizeTokenLedger(email: string): Promise<TokenLedgerSu
   }
 }
 
+const PRODUCT_FEATURES = new Set([
+  "graphic_studio",
+  "press_center",
+  "post_generator",
+  "events",
+  "holiday",
+  "translate",
+  "local_ideas",
+  "customize_message",
+])
+
+export async function summarizeTokenUseInRange(
+  startMs: number,
+  endMs: number
+): Promise<{
+  byFeature: { feature: string; tokens: number; agencies: number }[]
+  agenciesUsingMultipleTools: number
+}> {
+  const startSec = Math.floor(startMs / 1000)
+  const endSec = Math.ceil(endMs / 1000)
+  const consume = (entries: TokenLedgerEntry[]) => {
+    const byFeature = new Map<string, { tokens: number; emails: Set<string> }>()
+    const toolsByEmail = new Map<string, Set<string>>()
+    for (const entry of entries) {
+      if (entry.createdAt < startSec || entry.createdAt > endSec) continue
+      if (entry.tokensDelta >= 0) continue
+      if (entry.status !== "completed" && entry.status !== "held" && entry.status !== "adjusted") continue
+      const used = Math.abs(entry.tokensDelta)
+      const row = byFeature.get(entry.feature) ?? { tokens: 0, emails: new Set<string>() }
+      row.tokens += used
+      row.emails.add(entry.email)
+      byFeature.set(entry.feature, row)
+      if (PRODUCT_FEATURES.has(entry.feature) && (entry.status === "completed" || entry.status === "held")) {
+        const tools = toolsByEmail.get(entry.email) ?? new Set<string>()
+        tools.add(entry.feature)
+        toolsByEmail.set(entry.email, tools)
+      }
+    }
+    let agenciesUsingMultipleTools = 0
+    for (const tools of toolsByEmail.values()) {
+      if (tools.size >= 2) agenciesUsingMultipleTools += 1
+    }
+    return {
+      byFeature: [...byFeature.entries()]
+        .map(([feature, row]) => ({ feature, tokens: row.tokens, agencies: row.emails.size }))
+        .sort((a, b) => b.tokens - a.tokens),
+      agenciesUsingMultipleTools,
+    }
+  }
+
+  try {
+    await ensureTokenLedgerSchema()
+    if (isDatabaseConfigured()) {
+      const rows = await getSql()`
+        SELECT email, feature, status, tokens_delta, created_at
+        FROM pio_token_ledger
+        WHERE created_at >= ${startSec}
+          AND created_at <= ${endSec}
+          AND tokens_delta < 0
+          AND status IN ('completed', 'held', 'adjusted')
+      `
+      const entries = (rows as Record<string, unknown>[]).map((row) => ({
+        email: String(row.email),
+        feature: String(row.feature) as TokenLedgerFeature,
+        status: String(row.status) as TokenLedgerStatus,
+        tokensDelta: Number(row.tokens_delta),
+        createdAt: Number(row.created_at),
+      }))
+      return consume(entries as TokenLedgerEntry[])
+    }
+    const store = await readFileStore()
+    return consume(store.entries)
+  } catch (err) {
+    console.warn("[pio-token-ledger] range summary failed:", err instanceof Error ? err.message : err)
+    return { byFeature: [], agenciesUsingMultipleTools: 0 }
+  }
+}
+
 export function contextOrUnknown(ctx?: TokenUsageContext | null): TokenUsageContext {
   return (
     ctx || {

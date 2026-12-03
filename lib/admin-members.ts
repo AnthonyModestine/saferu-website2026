@@ -12,6 +12,7 @@ import { getLastLoginsByEmails } from "@/lib/member-last-login"
 import {
   accessLabel,
   derivePaymentStatus,
+  preferSubscriptionStatus,
   type MemberPaymentStatus,
 } from "@/lib/member-payment-status"
 
@@ -35,7 +36,7 @@ export interface MemberRow {
   createdAt: number
   /** True when the member has an active Stripe subscription right now */
   paid: boolean
-  /** Currently paying, paid in the past, or never paid */
+  /** Currently paying, on a trial, paid in the past, or never paid */
   paymentStatus: MemberPaymentStatus
   access: string
   /** Stripe subscription status if any */
@@ -110,8 +111,9 @@ export async function getMembersList(): Promise<MembersResult> {
             subsByCustomer.set(sub.customer, { status: sub.status, hadAny: true, product: productName })
           } else {
             existing.hadAny = true
-            if (sub.status === "active") {
-              existing.status = "active"
+            const next = preferSubscriptionStatus(existing.status, sub.status)
+            if (next !== existing.status) {
+              existing.status = next
               existing.product = productName
             }
           }
@@ -129,7 +131,11 @@ export async function getMembersList(): Promise<MembersResult> {
         const hasActiveSub = sub?.status === "active"
         const hasSuccessfulCharge = paidCustomerIds.has(c.id)
         const hasAnySubscription = sub?.hadAny ?? false
-        const paymentStatus = derivePaymentStatus(hasActiveSub, hasSuccessfulCharge, hasAnySubscription)
+        const paymentStatus = derivePaymentStatus({
+          subscriptionStatus: sub?.status ?? null,
+          hasSuccessfulCharge,
+          hasAnySubscription,
+        })
         const subscriptionStatus = sub?.status ?? null
         members.push({
           id: c.id,
@@ -213,6 +219,7 @@ export async function getMembersCounts(): Promise<{
   total: number
   paying: number
   pastPayers: number
+  trials: number
   error?: string
 }> {
   await ensureAdmin()
@@ -222,6 +229,7 @@ export async function getMembersCounts(): Promise<{
   let stripeCount = 0
   const stripeEmails = new Set<string>()
   const activeCustomerIds = new Set<string>()
+  const trialCustomerIds = new Set<string>()
   const pastPayerCustomerIds = new Set<string>()
 
   if (stripeClient) {
@@ -238,6 +246,8 @@ export async function getMembersCounts(): Promise<{
         if (sub.customer && typeof sub.customer === "string") {
           if (sub.status === "active") {
             activeCustomerIds.add(sub.customer)
+          } else if (sub.status === "trialing") {
+            trialCustomerIds.add(sub.customer)
           } else {
             pastPayerCustomerIds.add(sub.customer)
           }
@@ -246,21 +256,24 @@ export async function getMembersCounts(): Promise<{
       const chargeRows = await stripeListAll((params) => stripeClient.charges.list(params))
       for (const charge of chargeRows) {
         if (charge.customer && typeof charge.customer === "string" && charge.paid) {
-          if (!activeCustomerIds.has(charge.customer)) {
+          if (!activeCustomerIds.has(charge.customer) && !trialCustomerIds.has(charge.customer)) {
             pastPayerCustomerIds.add(charge.customer)
           }
         }
       }
     } catch (e) {
-      return { total: 0, paying: 0, pastPayers: 0, error: e instanceof Error ? e.message : "Failed to count" }
+      return { total: 0, paying: 0, pastPayers: 0, trials: 0, error: e instanceof Error ? e.message : "Failed to count" }
     }
   }
 
   const freeOnlyCount = freeMembers.filter((m) => !stripeEmails.has(m.email.toLowerCase())).length
   const total = stripeCount + freeOnlyCount
   const paying = activeCustomerIds.size
-  const pastPayers = [...pastPayerCustomerIds].filter((id) => !activeCustomerIds.has(id)).length
-  return { total, paying, pastPayers }
+  const trials = [...trialCustomerIds].filter((id) => !activeCustomerIds.has(id)).length
+  const pastPayers = [...pastPayerCustomerIds].filter(
+    (id) => !activeCustomerIds.has(id) && !trialCustomerIds.has(id)
+  ).length
+  return { total, paying, pastPayers, trials }
 }
 
 /** Revenue summary from Stripe balance and charges. */

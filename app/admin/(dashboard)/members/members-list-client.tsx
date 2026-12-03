@@ -86,6 +86,8 @@ function paymentStatusLabel(status: MemberPaymentStatus): string {
   switch (status) {
     case "active":
       return "Currently paying"
+    case "trial":
+      return "On a trial"
     case "past":
       return "Paid (past)"
     case "never":
@@ -99,6 +101,14 @@ function PaymentBadge({ status }: { status: MemberPaymentStatus }) {
       <span className="inline-flex items-center gap-1 rounded-full bg-green-100 px-2 py-0.5 text-green-800">
         <CreditCard className="h-3.5 w-3.5" />
         Currently paying
+      </span>
+    )
+  }
+  if (status === "trial") {
+    return (
+      <span className="inline-flex items-center gap-1 rounded-full bg-sky-100 px-2 py-0.5 text-sky-900">
+        <CreditCard className="h-3.5 w-3.5" />
+        On a trial
       </span>
     )
   }
@@ -197,7 +207,7 @@ export function MembersListClient({ initialMembers, total, error, unseenIds = []
   const [tempPasswordSaving, setTempPasswordSaving] = useState(false)
   const [tempPasswordError, setTempPasswordError] = useState<string | null>(null)
   const [tempPasswordSuccess, setTempPasswordSuccess] = useState<string | null>(null)
-  const [filterPaid, setFilterPaid] = useState<"all" | "active" | "past" | "never">("all")
+  const [filterPaid, setFilterPaid] = useState<"all" | "active" | "trial" | "past" | "never">("all")
   const [packGranting, setPackGranting] = useState<string | null>(null)
   const [packError, setPackError] = useState<string | null>(null)
   const [expandedId, setExpandedId] = useState<string | null>(null)
@@ -385,6 +395,7 @@ export function MembersListClient({ initialMembers, total, error, unseenIds = []
         if (!email.includes(query) && !name.includes(query) && !id.includes(query)) return false
       }
       if (filterPaid === "active" && m.paymentStatus !== "active") return false
+      if (filterPaid === "trial" && m.paymentStatus !== "trial") return false
       if (filterPaid === "past" && m.paymentStatus !== "past") return false
       if (filterPaid === "never" && m.paymentStatus !== "never") return false
       return true
@@ -601,13 +612,14 @@ export function MembersListClient({ initialMembers, total, error, unseenIds = []
               className="pl-9"
             />
           </div>
-          <Select value={filterPaid} onValueChange={(v) => setFilterPaid(v as "all" | "active" | "past" | "never")}>
-            <SelectTrigger className="w-[160px]" size="sm">
+          <Select value={filterPaid} onValueChange={(v) => setFilterPaid(v as "all" | "active" | "trial" | "past" | "never")}>
+            <SelectTrigger className="w-[190px]" size="sm">
               <SelectValue placeholder="Payment" />
             </SelectTrigger>
             <SelectContent>
               <SelectItem value="all">All payments</SelectItem>
               <SelectItem value="active">Currently paying</SelectItem>
+              <SelectItem value="trial">On a trial</SelectItem>
               <SelectItem value="past">Paid (past)</SelectItem>
               <SelectItem value="never">Never paid</SelectItem>
             </SelectContent>

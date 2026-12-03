@@ -48,11 +48,11 @@ function logoRequirement(
   adaptLogoColor?: boolean
 ): string {
   if (hasLogo) {
-    const corner = logoCorner === "bottom-left" ? "bottom-left" : "bottom-right"
     if (adaptLogoColor) {
+      const corner = logoCorner === "bottom-left" ? "bottom-left" : "bottom-right"
       return `Place the supplied official agency logo once in the ${corner} corner (~14–18% width). Recolor it — white, black, or another fitting color — when that makes it easier to see. Do not put a white box, colored square, plate, or backdrop behind it. Preserve proportions (scale only). Do not invent, stretch, or duplicate logos.`
     }
-    return `Place the supplied official agency logo in the ${corner} corner (~14–18% width). Keep it clearly visible via natural contrast (no colored square/plate/backdrop behind it), preserve proportions (scale only), and reserve clear space so text does not cover it. Do not invent, stretch, recolor, or duplicate logos.`
+    return `Place the supplied official logo file on the graphic, in the bottom-right, the bottom-left, or another open spot where it stays readable. Use that file as given. Scale only. Do not redraw, recolor, stretch, trace, or invent a different badge. No box or plate behind it. Do not cover it with text.`
   }
   if (reserveBrandCorner === "bottom-left" || reserveBrandCorner === "bottom-right") {
     const corner =

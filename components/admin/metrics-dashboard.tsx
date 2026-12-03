@@ -26,7 +26,9 @@ import {
 } from "@/components/ui/tooltip"
 import { CircleHelp } from "lucide-react"
 import { cn } from "@/lib/utils"
+import { MetricsDecisions } from "@/components/admin/metrics-decisions"
 import { SiteTrafficPanel } from "@/components/admin/site-traffic-panel"
+import type { MetricsOutcomes } from "@/lib/metrics-outcomes-types"
 import { METRIC_HELP } from "@/lib/metrics-help"
 import { useIsMobile } from "@/hooks/use-mobile"
 import type { PressCenterDashboard } from "@/lib/pio-analytics"
@@ -46,6 +48,7 @@ interface DashboardData {
   pressCenter: PressCenterDashboard
   content: ContentAnalyticsDashboard
   paymentSegments?: PaymentSegmentAnalytics
+  outcomes?: MetricsOutcomes
 }
 
 const EMPTY_SEGMENTS: PaymentSegmentAnalytics = { segments: [] }
@@ -109,6 +112,15 @@ function normalizeDashboard(raw: Partial<DashboardData> | null | undefined): Das
         videoRequestSessions: 0,
         videoRequestCopies: 0,
         videoRequestDownloads: 0,
+        pressReleaseCopySessions: 0,
+        pressReleaseDownloadSessions: 0,
+        facebookCopySessions: 0,
+        spanishSessions: 0,
+        spanishCopySessions: 0,
+        xCopySessions: 0,
+        talkingPointSessions: 0,
+        videoRequestCopySessions: 0,
+        videoRequestDownloadSessions: 0,
       },
       feedback: {
         positiveCount: pc.feedback?.positiveCount ?? 0,
@@ -126,6 +138,7 @@ function normalizeDashboard(raw: Partial<DashboardData> | null | undefined): Das
       journeys: content.journeys ?? EMPTY_CONTENT.journeys,
     },
     paymentSegments: raw.paymentSegments ?? EMPTY_SEGMENTS,
+    outcomes: raw.outcomes,
   }
 }
 
@@ -212,11 +225,11 @@ function SummaryCards({
   items: { label: string; value: number | string; help?: string }[]
 }) {
   return (
-    <div className="grid grid-cols-2 gap-3 sm:gap-4 lg:grid-cols-3 xl:grid-cols-4">
+    <div className="grid grid-cols-1 gap-4 sm:grid-cols-2 xl:grid-cols-4">
       {items.map((c) => (
         <Card key={c.label}>
-          <CardContent className="p-3 sm:p-4">
-            <p className="inline-flex items-start gap-1 text-[11px] font-medium leading-snug text-gray-500 sm:text-xs">
+          <CardContent className="px-5 py-5">
+            <p className="inline-flex items-start gap-2 text-sm font-medium leading-6 text-gray-500">
               {c.label}
               {c.help ? <MetricHelp text={c.help} className="mt-0.5" /> : null}
             </p>
@@ -256,13 +269,13 @@ function HorizontalBarChart({
   return (
     <div style={{ height: chartHeight }}>
       <ResponsiveContainer width="100%" height="100%">
-        <BarChart data={data} layout="vertical" margin={{ left: 0, right: 8, top: 4, bottom: 4 }}>
+        <BarChart data={data} layout="vertical" margin={{ left: 16, right: 24, top: 8, bottom: 8 }}>
           <CartesianGrid strokeDasharray="3 3" horizontal={false} />
           <XAxis type="number" allowDecimals={false} tick={{ fontSize: isMobile ? 10 : 11 }} />
           <YAxis
             type="category"
             dataKey={categoryKey}
-            width={isMobile ? 96 : 130}
+            width={isMobile ? 112 : 168}
             tick={{ fontSize: isMobile ? 9 : 10 }}
           />
           <RechartsTooltip />
@@ -291,7 +304,7 @@ function VerticalBarChart({
   return (
     <div style={{ height: chartHeight }}>
       <ResponsiveContainer width="100%" height="100%">
-        <BarChart data={data} margin={{ bottom: isMobile ? 48 : 4, left: 0, right: 8 }}>
+        <BarChart data={data} margin={{ top: 8, bottom: isMobile ? 64 : 48, left: 8, right: 24 }}>
           <CartesianGrid strokeDasharray="3 3" />
           <XAxis
             dataKey={categoryKey}
@@ -301,7 +314,7 @@ function VerticalBarChart({
             textAnchor="end"
             height={isMobile ? 72 : 60}
           />
-          <YAxis allowDecimals={false} tick={{ fontSize: isMobile ? 10 : 11 }} width={isMobile ? 28 : 36} />
+          <YAxis allowDecimals={false} tick={{ fontSize: isMobile ? 10 : 11 }} width={isMobile ? 36 : 44} />
           <RechartsTooltip />
           <Legend wrapperStyle={{ fontSize: isMobile ? 11 : 12 }} />
           {bars.map((b) => (
@@ -391,14 +404,15 @@ export function MetricsDashboardView() {
     if (!pc) return []
     const u = pc.assetUtilization
     return [
-      { name: "PR Copy", used: u.pressReleaseCopies, total: u.pressReleaseSessions },
-      { name: "PR PDF", used: u.pressReleaseDownloads, total: u.pressReleaseSessions },
-      { name: "Facebook", used: u.facebookCopies, total: u.pressReleaseSessions },
-      { name: "Spanish", used: u.spanishGenerated, total: u.pressReleaseSessions },
-      { name: "X Post", used: u.xCopies, total: u.pressReleaseSessions },
-      { name: "Talking Pts", used: u.talkingPointDownloads, total: u.pressReleaseSessions },
-      { name: "Video Copy", used: u.videoRequestCopies, total: u.videoRequestSessions },
-      { name: "Video PDF", used: u.videoRequestDownloads, total: u.videoRequestSessions },
+      { name: "PR copy", used: u.pressReleaseCopySessions, total: u.pressReleaseSessions },
+      { name: "PR PDF", used: u.pressReleaseDownloadSessions, total: u.pressReleaseSessions },
+      { name: "Facebook", used: u.facebookCopySessions, total: u.pressReleaseSessions },
+      { name: "Spanish made", used: u.spanishSessions, total: u.pressReleaseSessions },
+      { name: "Spanish copy", used: u.spanishCopySessions, total: u.pressReleaseSessions },
+      { name: "X post", used: u.xCopySessions, total: u.pressReleaseSessions },
+      { name: "Talking points", used: u.talkingPointSessions, total: u.pressReleaseSessions },
+      { name: "Video copy", used: u.videoRequestCopySessions, total: u.videoRequestSessions },
+      { name: "Video PDF", used: u.videoRequestDownloadSessions, total: u.videoRequestSessions },
     ].map((row) => ({ ...row, rate: pct(row.used, row.total) }))
   }, [pc])
 
@@ -513,7 +527,7 @@ export function MetricsDashboardView() {
 
   return (
     <TooltipProvider delayDuration={200}>
-    <div className="space-y-4 p-4 sm:space-y-6 sm:p-6 lg:p-8">
+    <div className="space-y-6 px-5 py-6 sm:px-8 sm:py-8 lg:px-10">
       <div>
         <h1 className="text-2xl font-bold text-gray-900 sm:text-3xl">Metrics</h1>
         <p className="mt-1 text-sm text-gray-500 sm:text-base">
@@ -569,7 +583,7 @@ export function MetricsDashboardView() {
       </Card>
 
       <Tabs value={section} onValueChange={(v) => setSection(v as SectionTab)}>
-        <div className="-mx-4 overflow-x-auto px-4 sm:mx-0 sm:px-0">
+        <div className="overflow-x-auto pb-1">
           <TabsList className="inline-flex h-auto w-max min-w-full flex-nowrap gap-1 sm:min-w-0">
             <TabsTrigger value="overview" className="px-2.5 text-xs sm:px-3 sm:text-sm">Overview</TabsTrigger>
             <TabsTrigger value="traffic" className="px-2.5 text-xs sm:px-3 sm:text-sm">Traffic</TabsTrigger>
@@ -594,6 +608,13 @@ export function MetricsDashboardView() {
         </TabsContent>
 
         <TabsContent value="overview" className="mt-6 space-y-6">
+          {data?.outcomes ? (
+            <MetricsDecisions
+              outcomes={data.outcomes}
+              segments={paymentSegments}
+              library={content?.totals ?? { views: 0, copies: 0, downloads: 0 }}
+            />
+          ) : null}
           <SummaryCards
             items={[
               { label: "Total Agencies", value: pc.summary.totalAgencies, help: METRIC_HELP.totalAgencies },
@@ -624,10 +645,10 @@ export function MetricsDashboardView() {
                   <ChartEmpty message="No generation sessions in this period." />
                 ) : (
                   <ResponsiveContainer width="100%" height="100%">
-                    <LineChart data={usageChart}>
+                    <LineChart data={usageChart} margin={{ top: 8, right: 16, left: 8, bottom: 8 }}>
                       <CartesianGrid strokeDasharray="3 3" />
                       <XAxis dataKey="label" tick={{ fontSize: 11 }} />
-                      <YAxis allowDecimals={false} tick={{ fontSize: 11 }} width={32} />
+                      <YAxis allowDecimals={false} tick={{ fontSize: 11 }} width={40} />
                       <RechartsTooltip />
                       <Legend />
                       <Line type="monotone" dataKey="newPressReleaseSessions" name="Press Release" stroke="#1470AF" strokeWidth={2} dot={false} />
@@ -654,10 +675,10 @@ export function MetricsDashboardView() {
                   <ChartEmpty message="No signups in this period." />
                 ) : (
                   <ResponsiveContainer width="100%" height="100%">
-                    <BarChart data={signupsChart}>
+                    <BarChart data={signupsChart} margin={{ top: 8, right: 16, left: 8, bottom: 8 }}>
                       <CartesianGrid strokeDasharray="3 3" />
                       <XAxis dataKey="label" tick={{ fontSize: 11 }} />
-                      <YAxis allowDecimals={false} tick={{ fontSize: 11 }} width={32} />
+                      <YAxis allowDecimals={false} tick={{ fontSize: 11 }} width={40} />
                       <RechartsTooltip />
                       <Bar dataKey="count" name="Signups" fill="#059669" radius={[4, 4, 0, 0]} />
                     </BarChart>
@@ -692,7 +713,7 @@ export function MetricsDashboardView() {
               <ChartTitle
                 title="Output utilization (%)"
                 help={METRIC_HELP.outputUtilization}
-                description="How often generated assets are copied or downloaded"
+                description="Share of drafts where that piece was used at least once. 100% means every draft was used."
               />
             </CardHeader>
             <CardContent>
@@ -707,6 +728,7 @@ export function MetricsDashboardView() {
               { label: "New Signups", value: pc.summary.newSignups, help: METRIC_HELP.newSignups },
               { label: "Total Agencies", value: pc.summary.totalAgencies, help: METRIC_HELP.totalAgencies },
               { label: "Paid", value: pc.summary.paidAgencies, help: METRIC_HELP.paidAgencies },
+              { label: "Trial", value: pc.summary.trialAgencies ?? 0, help: METRIC_HELP.trialAgencies },
               { label: "Free", value: pc.summary.freeAgencies, help: METRIC_HELP.freeAgencies },
             ]}
           />
@@ -724,10 +746,10 @@ export function MetricsDashboardView() {
                   <ChartEmpty message="No signups in this period." />
                 ) : (
                   <ResponsiveContainer width="100%" height="100%">
-                    <BarChart data={signupsChart}>
+                    <BarChart data={signupsChart} margin={{ top: 8, right: 16, left: 8, bottom: 8 }}>
                       <CartesianGrid strokeDasharray="3 3" />
                       <XAxis dataKey="label" tick={{ fontSize: 11 }} />
-                      <YAxis allowDecimals={false} width={32} />
+                      <YAxis allowDecimals={false} width={40} />
                       <RechartsTooltip />
                       <Bar dataKey="count" name="Signups" fill="#059669" radius={[4, 4, 0, 0]} />
                     </BarChart>
@@ -758,19 +780,19 @@ export function MetricsDashboardView() {
                 description="Signups, registered agencies, and generation activity by type"
               />
             </CardHeader>
-            <CardContent className="overflow-x-auto -mx-1 px-1 sm:mx-0 sm:px-0">
+            <CardContent className="overflow-x-auto px-2 sm:px-4">
               <table className="min-w-[720px] w-full text-sm">
                 <thead>
                   <tr className="border-b text-left text-gray-500">
-                    <th className="py-2 pr-4 font-medium">Department Type</th>
-                    <th className="py-2 pr-4 font-medium">New Signups</th>
-                    <th className="py-2 pr-4 font-medium">Registered</th>
-                    <th className="py-2 pr-4 font-medium">Active</th>
-                    <th className="py-2 pr-4 font-medium">Sessions</th>
-                    <th className="py-2 pr-4 font-medium">Downloads</th>
-                    <th className="py-2 pr-4 font-medium">Copies</th>
-                    <th className="py-2 pr-4 font-medium">👍</th>
-                    <th className="py-2 pr-4 font-medium">👎</th>
+                    <th className="px-4 py-3 font-medium">Department Type</th>
+                    <th className="px-4 py-3 font-medium">New Signups</th>
+                    <th className="px-4 py-3 font-medium">Registered</th>
+                    <th className="px-4 py-3 font-medium">Active</th>
+                    <th className="px-4 py-3 font-medium">Sessions</th>
+                    <th className="px-4 py-3 font-medium">Downloads</th>
+                    <th className="px-4 py-3 font-medium">Copies</th>
+                    <th className="px-4 py-3 font-medium">👍</th>
+                    <th className="px-4 py-3 font-medium">👎</th>
                   </tr>
                 </thead>
                 <tbody>
@@ -779,15 +801,15 @@ export function MetricsDashboardView() {
                   ) : (
                     pc.agencyTypeBreakdown.map((row) => (
                       <tr key={row.type} className="border-b border-gray-100">
-                        <td className="py-2 pr-4 font-medium">{row.type}</td>
-                        <td className="py-2 pr-4">{row.signups}</td>
-                        <td className="py-2 pr-4">{row.agencies}</td>
-                        <td className="py-2 pr-4">{row.activeAgencies}</td>
-                        <td className="py-2 pr-4">{row.totalSessions}</td>
-                        <td className="py-2 pr-4">{row.downloads}</td>
-                        <td className="py-2 pr-4">{row.copies}</td>
-                        <td className="py-2 pr-4 text-green-700">{row.positiveFeedback}</td>
-                        <td className="py-2 pr-4 text-amber-800">{row.negativeFeedback}</td>
+                        <td className="px-4 py-3 font-medium">{row.type}</td>
+                        <td className="px-4 py-3">{row.signups}</td>
+                        <td className="px-4 py-3">{row.agencies}</td>
+                        <td className="px-4 py-3">{row.activeAgencies}</td>
+                        <td className="px-4 py-3">{row.totalSessions}</td>
+                        <td className="px-4 py-3">{row.downloads}</td>
+                        <td className="px-4 py-3">{row.copies}</td>
+                        <td className="px-4 py-3 text-green-700">{row.positiveFeedback}</td>
+                        <td className="px-4 py-3 text-amber-800">{row.negativeFeedback}</td>
                       </tr>
                     ))
                   )}
@@ -847,21 +869,21 @@ export function MetricsDashboardView() {
                 description="Click column headers to sort"
               />
             </CardHeader>
-            <CardContent className="overflow-x-auto -mx-1 px-1 sm:mx-0 sm:px-0">
+            <CardContent className="overflow-x-auto px-2 sm:px-4">
               <table className="min-w-[720px] w-full text-sm">
                 <thead>
                   <tr className="border-b text-left text-gray-500">
-                    <th className="py-2 pr-4 font-medium">Agency</th>
-                    <th className="py-2 pr-4 font-medium">Type</th>
-                    <th className="py-2 pr-4 font-medium">Plan</th>
-                    <th className="py-2 pr-4 font-medium cursor-pointer" onClick={() => toggleSort("lastActive")}>Last Active</th>
-                    <th className="py-2 pr-4 font-medium">PR</th>
-                    <th className="py-2 pr-4 font-medium">Video</th>
-                    <th className="py-2 pr-4 font-medium cursor-pointer" onClick={() => toggleSort("totalSessions")}>Total</th>
-                    <th className="py-2 pr-4 font-medium cursor-pointer" onClick={() => toggleSort("downloads")}>Downloads</th>
-                    <th className="py-2 pr-4 font-medium">Copies</th>
-                    <th className="py-2 pr-4 font-medium">Spanish</th>
-                    <th className="py-2 pr-4 font-medium cursor-pointer" onClick={() => toggleSort("feedbackScore")}>Feedback</th>
+                    <th className="px-4 py-3 font-medium">Agency</th>
+                    <th className="px-4 py-3 font-medium">Type</th>
+                    <th className="px-4 py-3 font-medium">Plan</th>
+                    <th className="px-4 py-3 font-medium cursor-pointer" onClick={() => toggleSort("lastActive")}>Last Active</th>
+                    <th className="px-4 py-3 font-medium">PR</th>
+                    <th className="px-4 py-3 font-medium">Video</th>
+                    <th className="px-4 py-3 font-medium cursor-pointer" onClick={() => toggleSort("totalSessions")}>Total</th>
+                    <th className="px-4 py-3 font-medium cursor-pointer" onClick={() => toggleSort("downloads")}>Downloads</th>
+                    <th className="px-4 py-3 font-medium">Copies</th>
+                    <th className="px-4 py-3 font-medium">Spanish</th>
+                    <th className="px-4 py-3 font-medium cursor-pointer" onClick={() => toggleSort("feedbackScore")}>Feedback</th>
                   </tr>
                 </thead>
                 <tbody>
@@ -870,17 +892,17 @@ export function MetricsDashboardView() {
                   ) : (
                     sortedAgencies.map((a) => (
                       <tr key={`${a.agencyName}-${a.lastActive}`} className="border-b border-gray-100">
-                        <td className="py-2 pr-4 font-medium text-gray-900">{a.agencyName}</td>
-                        <td className="py-2 pr-4">{a.agencyType}</td>
-                        <td className="py-2 pr-4">{a.plan}</td>
-                        <td className="py-2 pr-4">{formatDate(a.lastActive)}</td>
-                        <td className="py-2 pr-4">{a.newPressReleaseSessions}</td>
-                        <td className="py-2 pr-4">{a.videoRequestSessions}</td>
-                        <td className="py-2 pr-4">{a.totalSessions}</td>
-                        <td className="py-2 pr-4">{a.downloads}</td>
-                        <td className="py-2 pr-4">{a.copies}</td>
-                        <td className="py-2 pr-4">{a.spanishTranslations}</td>
-                        <td className="py-2 pr-4">{a.feedbackScore != null ? `${a.feedbackScore}%` : "—"}</td>
+                        <td className="px-4 py-3 font-medium text-gray-900">{a.agencyName}</td>
+                        <td className="px-4 py-3">{a.agencyType}</td>
+                        <td className="px-4 py-3">{a.plan}</td>
+                        <td className="px-4 py-3">{formatDate(a.lastActive)}</td>
+                        <td className="px-4 py-3">{a.newPressReleaseSessions}</td>
+                        <td className="px-4 py-3">{a.videoRequestSessions}</td>
+                        <td className="px-4 py-3">{a.totalSessions}</td>
+                        <td className="px-4 py-3">{a.downloads}</td>
+                        <td className="px-4 py-3">{a.copies}</td>
+                        <td className="px-4 py-3">{a.spanishTranslations}</td>
+                        <td className="px-4 py-3">{a.feedbackScore != null ? `${a.feedbackScore}%` : "—"}</td>
                       </tr>
                     ))
                   )}
@@ -910,10 +932,10 @@ export function MetricsDashboardView() {
                   <ChartEmpty message="No feedback yet." />
                 ) : (
                   <ResponsiveContainer width="100%" height="100%">
-                    <BarChart data={feedbackSummaryChart}>
+                    <BarChart data={feedbackSummaryChart} margin={{ top: 8, right: 16, left: 8, bottom: 8 }}>
                       <CartesianGrid strokeDasharray="3 3" />
                       <XAxis dataKey="name" />
-                      <YAxis allowDecimals={false} width={32} />
+                      <YAxis allowDecimals={false} width={40} />
                       <RechartsTooltip />
                       <Bar dataKey="count" radius={[4, 4, 0, 0]}>
                         <Cell fill="#059669" />

@@ -5,48 +5,21 @@
 import { stripe } from "@/lib/stripe"
 import { stripeListAll } from "@/lib/stripe-list-all"
 import { getFreeMembers } from "@/lib/members-store"
+import {
+  derivePaymentStatus,
+  preferSubscriptionStatus,
+  type MemberPaymentInfo,
+  type MemberPaymentStatus,
+} from "@/lib/member-payment-status-rules"
 
-export type MemberPaymentStatus = "active" | "past" | "never"
-
-export interface MemberPaymentInfo {
-  status: MemberPaymentStatus
-  subscriptionStatus: string | null
-}
-
-export function derivePaymentStatus(
-  hasActiveSub: boolean,
-  hasSuccessfulCharge: boolean,
-  hasAnySubscription: boolean
-): MemberPaymentStatus {
-  if (hasActiveSub) return "active"
-  if (hasSuccessfulCharge || hasAnySubscription) return "past"
-  return "never"
-}
-
-export function paymentStatusLabel(status: MemberPaymentStatus): string {
-  switch (status) {
-    case "active":
-      return "Currently paying"
-    case "past":
-      return "Paid (past)"
-    case "never":
-      return "Never paid"
-  }
-}
-
-export function accessLabel(
-  paymentStatus: MemberPaymentStatus,
-  subscriptionStatus: string | null
-): string {
-  if (paymentStatus === "active") return "Press Center Subscriber"
-  if (paymentStatus === "past") {
-    if (subscriptionStatus && subscriptionStatus !== "active") {
-      return `Lapsed (${subscriptionStatus})`
-    }
-    return "Paid in the past"
-  }
-  return "Free"
-}
+export {
+  accessLabel,
+  derivePaymentStatus,
+  paymentStatusLabel,
+  preferSubscriptionStatus,
+  type MemberPaymentInfo,
+  type MemberPaymentStatus,
+} from "@/lib/member-payment-status-rules"
 
 /** Email (lowercase) → payment status for all registered members. */
 export async function getMemberPaymentStatusMap(): Promise<Map<string, MemberPaymentInfo>> {
@@ -70,7 +43,7 @@ export async function getMemberPaymentStatusMap(): Promise<Map<string, MemberPay
         subsByCustomer.set(sub.customer, { status: sub.status, hadAny: true })
       } else {
         existing.hadAny = true
-        if (sub.status === "active") existing.status = "active"
+        existing.status = preferSubscriptionStatus(existing.status, sub.status)
       }
     }
   }
@@ -88,11 +61,14 @@ export async function getMemberPaymentStatusMap(): Promise<Map<string, MemberPay
     if (!c.email) continue
     const email = c.email.toLowerCase()
     const sub = subsByCustomer.get(c.id)
-    const hasActiveSub = sub?.status === "active"
     const hasSuccessfulCharge = paidCustomerIds.has(c.id)
     const hasAnySubscription = sub?.hadAny ?? false
     map.set(email, {
-      status: derivePaymentStatus(hasActiveSub, hasSuccessfulCharge, hasAnySubscription),
+      status: derivePaymentStatus({
+        subscriptionStatus: sub?.status ?? null,
+        hasSuccessfulCharge,
+        hasAnySubscription,
+      }),
       subscriptionStatus: sub?.status ?? null,
     })
   }

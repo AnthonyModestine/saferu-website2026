@@ -7,6 +7,7 @@ import assert from "node:assert/strict"
 import { describe, it } from "node:test"
 import {
   applyLogoExpectationGuards,
+  dismissCompositedLogoLayoutComplaints,
   dismissExpectedLogoIdentityComplaints,
   toInspection,
 } from "./qa-normalize"
@@ -142,6 +143,65 @@ describe("QA contradiction hardening", () => {
       "test-model"
     )
     assert.ok(!inspection.issues.some((i) => /headline matches approved/i.test(i)))
+  })
+
+  it("does not blank a graphic when the pasted logo is called too small or off-corner", () => {
+    const raw = toInspection(
+      {
+        pass: false,
+        issues: [
+          "Logo is present but not in the expected bottom-right location and is smaller than reasonably large.",
+        ],
+        accidental_logo: false,
+        outcome: "correction_required",
+        notes: [],
+        defects: [
+          {
+            category: "agency_branding",
+            severity: "major",
+            description:
+              "Logo is present but not in the expected bottom-right location and is smaller than reasonably large.",
+          },
+        ],
+      },
+      "test-model"
+    )
+    const guarded = dismissCompositedLogoLayoutComplaints(raw)
+    assert.equal(guarded.defects.length, 0)
+    assert.equal(guarded.pass, true)
+    assert.equal(guarded.outcome, "passed")
+  })
+
+  it("still blocks a pasted-logo graphic that shows an unsafe practice", () => {
+    const raw = toInspection(
+      {
+        pass: false,
+        issues: [
+          "Logo is smaller than reasonably large.",
+          "Graphic recommends leaving a candle unattended.",
+        ],
+        accidental_logo: false,
+        outcome: "critical_failure",
+        notes: [],
+        defects: [
+          {
+            category: "agency_branding",
+            severity: "major",
+            description: "Logo is smaller than reasonably large.",
+          },
+          {
+            category: "safety_accuracy",
+            severity: "critical",
+            description: "Graphic recommends leaving a candle unattended.",
+          },
+        ],
+      },
+      "test-model"
+    )
+    const guarded = dismissCompositedLogoLayoutComplaints(raw)
+    assert.equal(guarded.defects.length, 1)
+    assert.equal(guarded.pass, false)
+    assert.equal(guarded.outcome, "critical_failure")
   })
 
   it("drops missing-logo complaints when no logo was expected", () => {
