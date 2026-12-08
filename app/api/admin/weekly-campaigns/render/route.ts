@@ -5,6 +5,7 @@ import {
   renderNextPendingPostInBatch,
   renderWeeklyCampaignPost,
 } from "@/lib/weekly-campaigns/render-post"
+import { sanitizeCampaignError } from "@/lib/weekly-campaigns/sanitize"
 import type { CampaignLogoPlacement } from "@/lib/weekly-campaigns/types"
 
 export const maxDuration = 300
@@ -55,7 +56,7 @@ export async function POST(request: Request) {
     const result = await renderNextPendingPost(batchId, campaignId)
     return NextResponse.json({ ok: true, ...result })
   } catch (err) {
-    const message = err instanceof Error ? err.message : "Failed to render graphic"
+    const message = sanitizeCampaignError(err, "Failed to render graphic")
     if (/already generating/i.test(message)) {
       return NextResponse.json({ ok: false, busy: true, error: message })
     }

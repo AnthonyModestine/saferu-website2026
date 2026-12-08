@@ -153,7 +153,11 @@ export async function generateSafetyArtwork(opts: {
       }
     }
 
-    const artwork = await generateArtworkTextOnly(prompt, openai, model, quality)
+    let artwork = await generateArtworkTextOnly(prompt, openai, model, quality)
+    if (!artwork) {
+      // One retry for transient provider failures (common on images.generate).
+      artwork = await generateArtworkTextOnly(prompt, openai, model, quality)
+    }
     if (!artwork) {
       return { ok: false, reason: "openai_error", detail: "Image generation failed." }
     }

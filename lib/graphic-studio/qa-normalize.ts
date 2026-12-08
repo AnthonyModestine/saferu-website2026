@@ -546,7 +546,39 @@ export function applyLogoExpectationGuards(
 
   if (!hasLogo) {
     defects = defects.filter(
-      (d) => !/\bmissing (?:expected )?logo\b|\blogo (?:is )?missing\b|\bno logo present\b/i.test(d.description)
+      (d) =>
+        !/\bmissing (?:expected )?logo\b|\blogo (?:is )?missing\b|\bno logo present\b/i.test(
+          d.description
+        )
+    )
+
+    // Weekly Campaigns (and any reserve-corner path) leave clear space for a
+    // post-paste logo. Vision models often flag that as an "empty logo box" /
+    // accidental_logo — that must not kill the graphic before SaferU pastes.
+    const reservedCornerFalsePositive = (text: string) =>
+      /\b(?:empty|blank|white|reserved|placeholder)\b.{0,40}\b(?:logo|brand|corner|box)\b|\blogo (?:placeholder|box|reserve)/i.test(
+        text
+      )
+
+    if (
+      accidentalLogo &&
+      (defects.length === 0 ||
+        defects.every((d) =>
+          reservedCornerFalsePositive(
+            `${d.description} ${d.observation || ""} ${d.location || ""}`
+          )
+        ))
+    ) {
+      accidentalLogo = false
+    }
+    defects = defects.filter(
+      (d) =>
+        !(
+          d.category === "agency_branding" &&
+          reservedCornerFalsePositive(
+            `${d.description} ${d.observation || ""} ${d.location || ""}`
+          )
+        )
     )
 
     const airbagFalsePositive = defects.some((d) =>

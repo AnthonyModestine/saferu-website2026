@@ -16,6 +16,7 @@ import {
   listWeeklyCampaignBatches,
   saveWeeklyCampaignBatch,
 } from "@/lib/weekly-campaigns/store"
+import { sanitizeCampaignError } from "@/lib/weekly-campaigns/sanitize"
 import type { WeeklyCampaignBatch, WeeklyCampaignPost } from "@/lib/weekly-campaigns/types"
 
 export type AutomationStepResult = {
@@ -237,7 +238,7 @@ export async function runCampaignAutomationStep(opts: {
           batch: updated,
         })
       } catch (err) {
-        const message = err instanceof Error ? err.message : "Graphic generation failed"
+        const message = sanitizeCampaignError(err)
         if (/already generating/i.test(message)) {
           return finish({
             ok: true,

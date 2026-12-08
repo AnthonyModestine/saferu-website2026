@@ -163,10 +163,10 @@ Mandatory factual/safety checks:
 - Approved headline/message meaning present and readable (minor punctuation/case ok)
 - No wording of essential approved text clipped at edges
 - Visual does not recommend unsafe behavior (showing unsafe action with a clear prohibition mark is OK)
-- NO empty white/blank logo placeholder box
+- NO empty white/blank logo placeholder box — EXCEPT when no logo is expected on this artwork yet (Agency logo expected = no). In that case a clear empty bottom corner is intentional reserved space for a later official logo paste; do NOT set accidental_logo for that alone.
 - If the real logo file was given to the image model: a readable logo in either bottom corner or another open spot is correct; accidental_logo=true only for an empty placeholder box or a second invented badge
 - If a logo is expected and SaferU did not paste it: real logo bottom-right; accidental_logo=true for empty placeholder OR fake invented badge
-- If no logo expected: do NOT flag missing logo; accidental_logo=true only for invented agency badge/seal (airbag icons, prohibition marks, and product labels are NOT agency logos)
+- If no logo expected: do NOT flag missing logo; do NOT flag a clear reserved bottom corner; accidental_logo=true only for invented agency badge/seal (airbag icons, prohibition marks, and product labels are NOT agency logos)
 
 Put subjective design commentary only in creative_notes[].`,
             },

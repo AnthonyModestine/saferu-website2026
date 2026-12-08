@@ -1418,7 +1418,7 @@ export function WeeklyCampaignsClient() {
                           {(post.failureReason || post.error) && (
                             <p className="text-xs text-red-600">
                               {/logo/i.test(post.failureReason || post.error || "")
-                                ? "Use Redo image. The new picture is made by the image model with the SaferU logo."
+                                ? "Retry this graphic. SaferU pastes the official logo after the picture is made — the model does not redraw it."
                                 : post.failureReason || post.error}
                             </p>
                           )}

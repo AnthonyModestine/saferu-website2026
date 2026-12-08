@@ -6,7 +6,10 @@ import { ensureCampaignCaptionHashtags } from "@/lib/weekly-campaigns/social-has
 import { focusCampaignPostOnArticle } from "@/lib/weekly-campaigns/focus-post"
 import { generateCampaignSafetyGraphic } from "@/lib/weekly-campaigns/generate-graphic"
 import { markCampaignPostsForRedo, REDO_IMAGE_NOTE } from "@/lib/weekly-campaigns/redo-images"
-import { sanitizeCampaignError } from "@/lib/weekly-campaigns/sanitize"
+import {
+  formatCampaignGraphicFailure,
+  sanitizeCampaignError,
+} from "@/lib/weekly-campaigns/sanitize"
 import {
   getWeeklyCampaignBatch,
   saveWeeklyCampaignBatch,
@@ -236,7 +239,7 @@ export async function renderWeeklyCampaignPost(opts: {
     }
 
     if (!graphic.ok) {
-      const detail = sanitizeCampaignError(graphic.detail || graphic.reason)
+      const detail = formatCampaignGraphicFailure(graphic.reason, graphic.detail)
       latestPost.status = "failed"
       latestPost.error = detail
       latestPost.failureReason = detail
@@ -395,7 +398,9 @@ export async function renderNextPendingPost(
       renderedPostId,
       renderDurationMs,
       failed: failed || undefined,
-      error: failed ? livePost?.failureReason || livePost?.error : undefined,
+      error: failed
+        ? sanitizeCampaignError(livePost?.failureReason || livePost?.error)
+        : undefined,
     }
   } catch (err) {
     // Persist failure already handled inside renderWeeklyCampaignPost; return
@@ -410,9 +415,10 @@ export async function renderNextPendingPost(
       renderedPostId,
       failed: true,
       error:
-        livePost?.failureReason ||
-        livePost?.error ||
-        (err instanceof Error ? err.message : "Graphic generation failed"),
+        sanitizeCampaignError(
+          livePost?.failureReason || livePost?.error || err,
+          "Graphic generation failed"
+        ),
     }
   }
 }
@@ -478,7 +484,7 @@ export async function renderNextPendingPostInBatch(
         remaining,
         campaignId: campaign.id,
         failed: true,
-        error: err instanceof Error ? err.message : "Graphic generation failed",
+        error: sanitizeCampaignError(err, "Graphic generation failed"),
       }
     }
   }

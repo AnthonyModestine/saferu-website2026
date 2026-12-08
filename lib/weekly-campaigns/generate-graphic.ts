@@ -17,6 +17,7 @@ import {
 import { campaignImageModel } from "@/lib/weekly-campaigns/campaign-models"
 import { storeGraphicStudioImageFromDataUrl } from "@/lib/graphic-studio/store-image"
 import { consumeCampaignGraphicTestForceFail } from "@/lib/weekly-campaigns/graphic-test-hooks"
+import { formatCampaignGraphicFailure } from "@/lib/weekly-campaigns/sanitize"
 import {
   SAFERU_CAMPAIGN_LOGO_PATH,
   type CampaignLogoPlacement,
@@ -147,6 +148,9 @@ export async function generateCampaignSafetyGraphic(opts: {
     opts.post.visualConcept?.trim() || opts.post.topic?.trim() || opts.post.headline
 
   // No agencyLogoUrl — OpenAI must not redraw the SaferU mark.
+  // keepModelGraphic: deliver artwork even if vision QA is picky about the
+  // reserved empty corner; SaferU pastes the exact logo next.
+  // Do NOT pass expectedLogoName here — logo is not on the AI artwork yet.
   const graphic = await generateSafetyGraphic({
     approvedHeadline: opts.post.headline,
     approvedMessage: opts.post.message,
@@ -162,13 +166,15 @@ export async function generateCampaignSafetyGraphic(opts: {
     deadlineMs: CAMPAIGN_GRAPHIC_DEADLINE_MS,
     imageModel: campaignImageModel(),
     glanceableCopy: true,
+    keepModelGraphic: true,
   })
 
   if (!graphic.ok) {
+    const reason = graphic.reason || "graphic_failed"
     return {
       ok: false,
-      reason: graphic.reason || "graphic_failed",
-      detail: graphic.detail || "Graphic generation failed",
+      reason,
+      detail: formatCampaignGraphicFailure(reason, graphic.detail),
     }
   }
   if (!graphic.data.imageDataUrl) {
@@ -196,24 +202,63 @@ export async function generateCampaignSafetyGraphic(opts: {
       : reserveCorner
 
   // Exact official PNG — no plate/square backdrop.
-  const brandedBuffer = await compositeAgencyLogo(unbrandedBuffer, logo, {
-    placement: resolved,
-    size: logoSize,
-    contrastTreatment: false,
-    scrubUnderlay: true,
-  })
+  let brandedBuffer: Buffer
+  try {
+    brandedBuffer = await compositeAgencyLogo(unbrandedBuffer, logo, {
+      placement: resolved,
+      size: logoSize,
+      contrastTreatment: false,
+      scrubUnderlay: true,
+    })
+  } catch (err) {
+    console.warn(
+      "[weekly-campaigns] logo composite with scrub failed; retrying without scrub:",
+      err instanceof Error ? err.message : err
+    )
+    try {
+      brandedBuffer = await compositeAgencyLogo(unbrandedBuffer, logo, {
+        placement: resolved,
+        size: logoSize,
+        contrastTreatment: false,
+        scrubUnderlay: false,
+      })
+    } catch (err2) {
+      const detail =
+        err2 instanceof Error ? err2.message : "Logo composite failed"
+      return {
+        ok: false,
+        reason: "branding_failed",
+        detail: formatCampaignGraphicFailure("branding_failed", detail),
+      }
+    }
+  }
 
   const idBase = `${opts.campaign.id}-${opts.post.id}-${Date.now().toString(36)}`
-  const [unbrandedStored, brandedStored] = await Promise.all([
-    storeGraphicStudioImageFromDataUrl(
-      `${idBase}-unbranded`,
-      bufferToDataUrl(unbrandedBuffer)
-    ),
-    storeGraphicStudioImageFromDataUrl(
-      `${idBase}-branded`,
-      bufferToDataUrl(brandedBuffer)
-    ),
-  ])
+  let unbrandedStored: { url: string }
+  let brandedStored: { url: string }
+  try {
+    ;[unbrandedStored, brandedStored] = await Promise.all([
+      storeGraphicStudioImageFromDataUrl(
+        `${idBase}-unbranded`,
+        bufferToDataUrl(unbrandedBuffer)
+      ),
+      storeGraphicStudioImageFromDataUrl(
+        `${idBase}-branded`,
+        bufferToDataUrl(brandedBuffer)
+      ),
+    ])
+  } catch (err) {
+    return {
+      ok: false,
+      reason: "storage_failed",
+      detail: formatCampaignGraphicFailure(
+        "storage_failed",
+        err instanceof Error
+          ? err.message
+          : "Graphic was created but could not be saved. Retry this post."
+      ),
+    }
+  }
 
   return {
     ok: true,
@@ -227,7 +272,9 @@ export async function generateCampaignSafetyGraphic(opts: {
     generationModel: graphic.data.generationModel,
     corrections: graphic.data.correctionsAttempted || 0,
     qaPassed: graphic.data.qaPassed,
-    reviewWarning: null,
+    reviewWarning: graphic.data.qaPassed
+      ? null
+      : "Picture delivered; SaferU pasted the official logo. Review wording if needed.",
     logoVisibilityReason: "saferu_pasted_official_logo",
   }
 }
