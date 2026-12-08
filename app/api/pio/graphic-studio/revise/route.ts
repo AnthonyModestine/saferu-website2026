@@ -17,6 +17,8 @@ import {
 import { TOKEN_ESTIMATES } from "@/lib/openai-usage"
 import { recordGraphicQualityEvent } from "@/lib/graphic-studio/quality-metrics"
 import { graphicImageIsUsable } from "@/lib/graphic-studio/graphic-billing"
+import { normalizeAgencyLogoScale } from "@/lib/agency-logo-size"
+import { getStoredAgencySettings } from "@/lib/agency-settings-store"
 
 export const maxDuration = 300
 
@@ -77,6 +79,10 @@ export async function POST(request: Request) {
       session.memberId,
       typeof body.agencyLogoUrl === "string" ? body.agencyLogoUrl : null
     )
+    const storedAgency = await getStoredAgencySettings(session.memberId)
+    const logoSize = normalizeAgencyLogoScale(
+      body.logoScale ?? body.logoSize ?? storedAgency?.logoScale
+    )
 
     const result = await reviseSafetyGraphic({
       currentImageDataUrl: imageDataUrl,
@@ -84,6 +90,7 @@ export async function POST(request: Request) {
       approvedHeadline: headline,
       approvedMessage: message,
       agencyLogoUrl,
+      logoSize,
       replaceWords,
     })
 

@@ -6,6 +6,7 @@
 import { mkdir, readFile, writeFile } from "fs/promises"
 import path from "path"
 import { ensureSchema, getSql, isDatabaseConfigured } from "@/lib/db"
+import { normalizeAgencyLogoScale } from "@/lib/agency-logo-size"
 
 const DATA_DIR = path.join(process.cwd(), "data")
 const STORE_PATH = path.join(DATA_DIR, "agency-settings.json")
@@ -23,6 +24,11 @@ export type StoredAgencySettings = {
   serviceZips: string
   boilerplate: string
   logoUrl: string | null
+  /**
+   * On-graphic logo width as percent of the graphic (8–24). Default 16.
+   * Older profiles may still send logoSize presets; those are mapped here.
+   */
+  logoScale: number
   contactName: string
   contactPhone: string
   contactPhone2: string
@@ -66,7 +72,14 @@ function normalize(input: Partial<StoredAgencySettings>): StoredAgencySettings {
         ? input.logoUrl.slice(0, 900_000)
         : typeof input.logoUrl === "string" && input.logoUrl.startsWith("/")
           ? input.logoUrl.slice(0, 300)
-          : null,
+          : typeof input.logoUrl === "string" &&
+              input.logoUrl.startsWith("https://") &&
+              input.logoUrl.includes(".public.blob.vercel-storage.com")
+            ? input.logoUrl.slice(0, 500)
+            : null,
+    logoScale: normalizeAgencyLogoScale(
+      input.logoScale ?? (input as { logoSize?: unknown }).logoSize
+    ),
     contactName: String(input.contactName || "").trim().slice(0, 80),
     contactPhone: String(input.contactPhone || "").trim().slice(0, 40),
     contactPhone2: String(input.contactPhone2 || "").trim().slice(0, 40),

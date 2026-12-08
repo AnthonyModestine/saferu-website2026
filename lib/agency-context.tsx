@@ -10,6 +10,10 @@ import {
 import { prefetchPostOpportunities } from "@/lib/post-generator/prefetch-briefing"
 import { PRESS_CENTER_FEATURES } from "@/lib/press-center-features"
 import { readScopedRaw, writeScopedRaw } from "@/lib/member-storage-scope"
+import {
+  AGENCY_LOGO_SCALE_DEFAULT,
+  normalizeAgencyLogoScale,
+} from "@/lib/agency-logo-size"
 
 const STORAGE_KEY = "pio_agency_settings"
 
@@ -31,6 +35,8 @@ interface AgencySettings {
   serviceZips: string
   boilerplate: string
   logoUrl: string | null
+  /** Logo width on graphics as percent of canvas width (8–24). */
+  logoScale: number
   contactName: string
   contactPhone: string
   contactPhone2: string
@@ -58,6 +64,7 @@ const defaultSettings: AgencySettings = {
   serviceZips: "",
   boilerplate: "",
   logoUrl: null,
+  logoScale: AGENCY_LOGO_SCALE_DEFAULT,
   contactName: "",
   contactPhone: "",
   contactPhone2: "",
@@ -134,6 +141,10 @@ function loadStored(): AgencySettings {
       }
       if (typeof merged.county !== "string") merged.county = ""
       if (typeof merged.serviceZips !== "string") merged.serviceZips = ""
+      merged.logoScale = normalizeAgencyLogoScale(
+        (merged as { logoScale?: unknown; logoSize?: unknown }).logoScale ??
+          (merged as { logoSize?: unknown }).logoSize
+      )
       const sanitized = sanitizeSettings(merged)
       const withTesting = withLocalTestingDefaults(sanitized)
       writeScopedRaw(STORAGE_KEY, JSON.stringify(withTesting))

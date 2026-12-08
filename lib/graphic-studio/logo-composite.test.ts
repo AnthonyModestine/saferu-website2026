@@ -188,6 +188,24 @@ describe("visible logo bounds sizing", () => {
     const pick = await chooseAutoLogoPlacement(artwork, 300, 120, 40)
     assert.equal(pick, "bottom-right")
   })
+
+  it("auto placement avoids a text-like high-edge corner", async () => {
+    const sharp = await getSharp()
+    // Quiet left corner (flat blue), texty right corner (vertical stripes ≈ letters).
+    const base = await solidPng(GRAPHIC_WIDTH, GRAPHIC_HEIGHT, { r: 40, g: 80, b: 160 })
+    const stripe = await solidPng(18, 280, { r: 250, g: 250, b: 250 })
+    const composites = []
+    for (let i = 0; i < 16; i++) {
+      composites.push({
+        input: stripe,
+        left: GRAPHIC_WIDTH - 420 + i * 22,
+        top: GRAPHIC_HEIGHT - 300,
+      })
+    }
+    const artwork = await sharp(base).composite(composites).png().toBuffer()
+    const pick = await chooseAutoLogoPlacement(artwork, 300, 120, 40)
+    assert.equal(pick, "bottom-left")
+  })
 })
 
 describe("transparent logo paste — no blur plate", () => {

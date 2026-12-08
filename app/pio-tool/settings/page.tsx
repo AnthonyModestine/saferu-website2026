@@ -17,6 +17,8 @@ import {
 import { Textarea } from "@/components/ui/textarea"
 import { Save, Upload, Building2, X, CreditCard, ExternalLink, Sparkles } from "lucide-react"
 import { useAgency, DEMO_AGENCY_LOGO_URL } from "@/lib/agency-context"
+import { AGENCY_LOGO_SCALE_DEFAULT } from "@/lib/agency-logo-size"
+import { AgencyLogoScaleControl } from "@/components/pio/agency-logo-scale-control"
 import { DEPARTMENT_TYPES, type SupportedDepartmentType } from "@/lib/department-types"
 import { isLocalHostname } from "@/lib/local-preview"
 import { useSubscription } from "@/lib/use-subscription"
@@ -427,7 +429,8 @@ export default function AgencySettingsPage() {
         <CardHeader>
           <CardTitle>Agency Logo</CardTitle>
           <CardDescription>
-            Upload your agency logo. The downloaded PDF includes a finalized version of your press release with your agency's logo on it.
+            Upload your agency logo for press releases and Graphic Studio. Choose how large it
+            should appear on safety graphics.
           </CardDescription>
         </CardHeader>
         <CardContent className="space-y-4">
@@ -483,6 +486,12 @@ export default function AgencySettingsPage() {
                 )}
             </div>
           </div>
+          <AgencyLogoScaleControl
+            logoUrl={settings.logoUrl}
+            value={settings.logoScale ?? AGENCY_LOGO_SCALE_DEFAULT}
+            disabled={locked}
+            onChange={(scale) => updateSettings({ logoScale: scale })}
+          />
         </CardContent>
       </Card>
 

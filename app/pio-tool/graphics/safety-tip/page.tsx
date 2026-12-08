@@ -10,6 +10,8 @@ import { Label } from "@/components/ui/label"
 import { Textarea } from "@/components/ui/textarea"
 import { PostMediaLightbox } from "@/components/post-media-lightbox"
 import { useAgency } from "@/lib/agency-context"
+import { AGENCY_LOGO_SCALE_DEFAULT } from "@/lib/agency-logo-size"
+import { AgencyLogoScaleControl } from "@/components/pio/agency-logo-scale-control"
 import { GraphicStudioSelect } from "@/components/pio/graphic-studio-select"
 import {
   SAFETY_GRAPHIC_STYLES,
@@ -69,7 +71,7 @@ const COPY_ADJUSTMENTS = [
 ] as const
 
 export default function SafetyTipGraphicPage() {
-  const { settings } = useAgency()
+  const { settings, updateSettings, persistSettings } = useAgency()
   const { handleTokenError } = useTokenPackPurchase()
   const [topic, setTopic] = useState("")
   const [style, setStyle] = useState<SafetyGraphicStyle>("Let SaferU Decide")
@@ -105,6 +107,7 @@ export default function SafetyTipGraphicPage() {
 
   const agencyPayload = {
     agencyName: settings.agencyName,
+    logoScale: settings.logoScale ?? AGENCY_LOGO_SCALE_DEFAULT,
     agencyLogoUrl: (() => {
       const url = settings.logoUrl?.trim() || ""
       if (!url) return null
@@ -614,6 +617,15 @@ export default function SafetyTipGraphicPage() {
                   )}
                 </Button>
               </div>
+              <AgencyLogoScaleControl
+                logoUrl={settings.logoUrl}
+                value={settings.logoScale ?? AGENCY_LOGO_SCALE_DEFAULT}
+                disabled={busy}
+                onChange={(scale) => updateSettings({ logoScale: scale })}
+                onChangeCommitted={() => {
+                  void persistSettings()
+                }}
+              />
               <Button
                 type="button"
                 onClick={() => void generateGraphic()}

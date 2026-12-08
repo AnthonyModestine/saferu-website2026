@@ -18,6 +18,7 @@ import {
   type LogoAsset,
 } from "@/lib/graphic-studio/logo-assets"
 import { compositeAgencyLogo } from "@/lib/graphic-studio/logo-composite"
+import { normalizeAgencyLogoScale } from "@/lib/agency-logo-size"
 import { buildReviseImagePrompt } from "@/lib/graphic-studio/prompts"
 import { qaSafetyGraphicInspection } from "@/lib/graphic-studio/qa"
 
@@ -37,18 +38,19 @@ export type RevisedSafetyGraphic = {
 async function pasteExactLogo(
   artwork: Buffer,
   logo: LogoAsset,
-  placement: "bottom-left" | "bottom-right" = "bottom-right"
+  placement: "bottom-left" | "bottom-right" | "auto" = "auto",
+  size: number | "small" | "medium" | "large" = 16
 ): Promise<Buffer> {
   try {
     return await compositeAgencyLogo(artwork, logo.buffer, {
       placement,
-      size: "medium",
+      size,
       scrubUnderlay: true,
     })
   } catch {
     return compositeAgencyLogo(artwork, logo.buffer, {
       placement,
-      size: "medium",
+      size,
       scrubUnderlay: false,
     })
   }
@@ -72,6 +74,8 @@ export async function reviseSafetyGraphicBuffer(opts: {
    * Used by the customer generate loop: messaging QA/revise first, logo paste last.
    */
   deferLogoPaste?: boolean
+  /** Agency Settings logo scale percent (8–24) or legacy preset. */
+  logoSize?: number | "small" | "medium" | "large" | null
 }): Promise<AiResult<{ buffer: Buffer; model: string }>> {
   const apiKey = process.env.OPENAI_API_KEY?.trim()
   if (!apiKey) return { ok: false, reason: "missing_api_key" }
@@ -82,6 +86,7 @@ export async function reviseSafetyGraphicBuffer(opts: {
   const { model, quality } = resolveImageModelAndQuality()
   const lockExactLogo = Boolean(opts.lockExactLogo)
   const deferLogoPaste = Boolean(opts.deferLogoPaste)
+  const logoSize = normalizeAgencyLogoScale(opts.logoSize)
   const prompt = buildReviseImagePrompt({
     editRequest,
     approvedHeadline: opts.approvedHeadline,
@@ -128,7 +133,7 @@ export async function reviseSafetyGraphicBuffer(opts: {
     let pastedExactLogo = false
     if (lockExactLogo && opts.logo && !deferLogoPaste) {
       try {
-        buffer = await pasteExactLogo(buffer, opts.logo)
+        buffer = await pasteExactLogo(buffer, opts.logo, "auto", logoSize)
         pastedExactLogo = true
       } catch (err) {
         // Keep the revised artwork — caller can warn that branding is missing.
@@ -162,10 +167,15 @@ export async function reviseSafetyGraphicBuffer(opts: {
 export async function pasteAgencyLogoAfterMessagingQa(
   artwork: Buffer,
   logo: LogoAsset,
-  placement: "bottom-left" | "bottom-right" = "bottom-right"
+  /**
+   * Prefer "auto": pick the quieter bottom corner so the logo does not cover
+   * on-graphic words or important detail. Explicit corners still allowed.
+   */
+  placement: "bottom-left" | "bottom-right" | "auto" = "auto",
+  size: number | "small" | "medium" | "large" = 16
 ): Promise<{ buffer: Buffer; logoApplied: boolean }> {
   try {
-    const buffer = await pasteExactLogo(artwork, logo, placement)
+    const buffer = await pasteExactLogo(artwork, logo, placement, size)
     return { buffer, logoApplied: true }
   } catch (err) {
     const detail = err instanceof Error ? err.message : String(err)
@@ -183,6 +193,8 @@ export async function reviseSafetyGraphic(opts: {
   approvedHeadline: string
   approvedMessage: string
   agencyLogoUrl?: string | null
+  /** Agency Settings logo scale percent (8–24) or legacy preset. */
+  logoSize?: number | "small" | "medium" | "large" | null
   replaceWords?: boolean
 }): Promise<AiResult<RevisedSafetyGraphic>> {
   const editRequest = opts.editRequest.trim()
@@ -194,6 +206,7 @@ export async function reviseSafetyGraphic(opts: {
   }
 
   const logo = await loadLogoAsset(opts.agencyLogoUrl)
+  const logoSize = normalizeAgencyLogoScale(opts.logoSize)
   const revised = await reviseSafetyGraphicBuffer({
     currentBuffer,
     editRequest,
@@ -202,6 +215,7 @@ export async function reviseSafetyGraphic(opts: {
     logo,
     replaceWords: opts.replaceWords,
     lockExactLogo: Boolean(logo),
+    logoSize,
   })
   if (!revised.ok) return revised
 

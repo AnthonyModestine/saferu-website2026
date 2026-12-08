@@ -189,7 +189,7 @@ headline, message, message_format, visual_concept, important_visual_details, sou
 
 function logoInstruction(
   hasLogoReference: boolean,
-  reserveBrandCorner?: "bottom-left" | "bottom-right" | null,
+  reserveBrandCorner?: "bottom-left" | "bottom-right" | "either-bottom" | null,
   /**
    * Weekly Campaigns preferred corner when the logo may be recolored.
    * Graphic Studio places the file in either bottom corner or another open spot.
@@ -222,6 +222,13 @@ NEVER add a colored square, rectangle, plate, pill, badge backdrop, or highlight
 Keep headline and message text off the logo.
 One logo only. No empty logo placeholder box.
 If you cannot place the file unchanged, do not recreate it.`
+  }
+  if (reserveBrandCorner === "either-bottom") {
+    return `BRANDING SPACE — THE OFFICIAL LOGO IS PASTED ON AFTERWARD
+Keep BOTH bottom corners clear of headline text, message text, people faces, and important objects (~18% of the canvas width each).
+Put the headline and body copy higher in the frame so a logo can sit cleanly in either bottom corner without covering words.
+Do NOT draw any logo, badge, seal, patch, crest, wordmark, or empty logo box.
+Do not trace, recolor, stretch, or approximate an agency logo. You must not paint it. The agency's real logo file is placed on top, unchanged, into the clearer bottom corner.`
   }
   if (reserveBrandCorner === "bottom-left" || reserveBrandCorner === "bottom-right") {
     const corner =
@@ -283,7 +290,7 @@ export function buildOriginalSaferuImagePrompt(opts: {
   visualNotes: string
   style: string
   hasLogoReference: boolean
-  reserveBrandCorner?: "bottom-left" | "bottom-right" | null
+  reserveBrandCorner?: "bottom-left" | "bottom-right" | "either-bottom" | null
   logoCorner?: "bottom-left" | "bottom-right" | null
   adaptLogoColor?: boolean
 }): string {
@@ -355,7 +362,7 @@ export function buildOptimizedImagePrompt(opts: {
   topic?: string
   audience?: string
   creativeStrategy?: CreativeStrategy | null
-  reserveBrandCorner?: "bottom-left" | "bottom-right" | null
+  reserveBrandCorner?: "bottom-left" | "bottom-right" | "either-bottom" | null
   logoCorner?: "bottom-left" | "bottom-right" | null
   adaptLogoColor?: boolean
 }): string {
@@ -429,9 +436,9 @@ export function buildImagePrompt(opts: {
   creativeStrategy?: CreativeStrategy | null
   /**
    * When logo is NOT attached (hasLogoReference false), optionally reserve a corner
-   * for programmatic branding. Customer Graphic Studio leaves this unset.
+   * (or both bottom corners) for programmatic branding.
    */
-  reserveBrandCorner?: "bottom-left" | "bottom-right" | null
+  reserveBrandCorner?: "bottom-left" | "bottom-right" | "either-bottom" | null
   /**
    * Weekly Campaigns corner when the logo may be recolored.
    * Graphic Studio leaves this unset and may place the file in either corner or an open spot.

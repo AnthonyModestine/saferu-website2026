@@ -37,6 +37,8 @@ export type CampaignAutomationState = {
   updatedAt: string
   postsCompleted: number
   postsFailed: number
+  /** Consecutive graphic attempts that returned no usable image. Resets on success. */
+  consecutiveGraphicFailures: number
   planAttempts: number
   usage: CampaignUsage
   reviewSummary: string | null
@@ -56,6 +58,7 @@ export function defaultAutomationState(): CampaignAutomationState {
     updatedAt: new Date().toISOString(),
     postsCompleted: 0,
     postsFailed: 0,
+    consecutiveGraphicFailures: 0,
     planAttempts: 0,
     usage: {
       textCalls: 0,
@@ -73,10 +76,13 @@ export function defaultAutomationState(): CampaignAutomationState {
 function normalize(raw: Partial<CampaignAutomationState> | null | undefined): CampaignAutomationState {
   const base = defaultAutomationState()
   if (!raw || typeof raw !== "object") return base
+  const consecutive = Number(raw.consecutiveGraphicFailures)
   return {
     ...base,
     ...raw,
     enabled: raw.enabled !== false,
+    consecutiveGraphicFailures:
+      Number.isFinite(consecutive) && consecutive > 0 ? Math.floor(consecutive) : 0,
     usage: { ...base.usage, ...(raw.usage || {}) },
   }
 }

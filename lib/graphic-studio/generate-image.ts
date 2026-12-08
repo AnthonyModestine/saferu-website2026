@@ -97,7 +97,7 @@ export async function generateSafetyArtwork(opts: {
   audience?: string
   creativeStrategy?: CreativeStrategy | null
   /** Campaign-only: reserve corner when logo is null for post-composite branding. */
-  reserveBrandCorner?: "bottom-left" | "bottom-right" | null
+  reserveBrandCorner?: "bottom-left" | "bottom-right" | "either-bottom" | null
   /**
    * Preferred corner when logo is attached.
    * Customer Graphic Studio leaves unset → bottom-right default in prompts.
@@ -127,7 +127,6 @@ export async function generateSafetyArtwork(opts: {
   // Generate artwork with a reserved corner, then paste the exact Agency Settings file.
   // Weekly Campaigns may still attach a logo when they opt into recolor (adaptLogoColor).
   const lockExactLogo = Boolean(opts.logo) && !opts.adaptLogoColor
-  const exactCorner = opts.logoCorner === "bottom-left" ? "bottom-left" : "bottom-right"
 
   const prompt = buildImagePrompt({
     approvedHeadline: opts.approvedHeadline,
@@ -143,8 +142,9 @@ export async function generateSafetyArtwork(opts: {
     topic: opts.topic,
     audience: opts.audience,
     creativeStrategy: opts.creativeStrategy,
+    // Keep both bottom corners clear; SaferU auto-picks the quieter one at paste time.
     reserveBrandCorner: lockExactLogo
-      ? exactCorner
+      ? "either-bottom"
       : opts.logo
         ? null
         : opts.reserveBrandCorner ?? null,

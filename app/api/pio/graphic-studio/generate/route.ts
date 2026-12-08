@@ -23,6 +23,8 @@ import {
 } from "@/lib/pio-graphic-studio-types"
 import { recordGraphicQualityEvent } from "@/lib/graphic-studio/quality-metrics"
 import { phase3ConfigSnapshot } from "@/lib/ai-config/phase3"
+import { normalizeAgencyLogoScale } from "@/lib/agency-logo-size"
+import { getStoredAgencySettings } from "@/lib/agency-settings-store"
 
 export const maxDuration = 300
 
@@ -69,6 +71,10 @@ export async function POST(request: Request) {
       session.memberId,
       typeof body.agencyLogoUrl === "string" ? body.agencyLogoUrl : null
     )
+    const storedAgency = await getStoredAgencySettings(session.memberId)
+    const logoSize = normalizeAgencyLogoScale(
+      body.logoScale ?? body.logoSize ?? storedAgency?.logoScale
+    )
 
     if (category && !isSafetyTipCategory(category)) {
       await abandonAiTokens(session.email, reservation.reservationId, reservation.reserved)
@@ -106,6 +112,7 @@ export async function POST(request: Request) {
       visualNotes,
       style,
       agencyLogoUrl,
+      logoSize,
       topic,
       audience,
       creativeStrategy,

@@ -14,12 +14,15 @@ export function GraphicStudioSelect({
   label,
   value,
   options,
+  labels,
   onChange,
 }: {
   id: string
   label: string
   value: string
   options: readonly string[]
+  /** Optional display labels keyed by option value. */
+  labels?: Record<string, string>
   onChange: (value: string) => void
 }) {
   return (
@@ -32,7 +35,7 @@ export function GraphicStudioSelect({
         <SelectContent>
           {options.map((option) => (
             <SelectItem key={option} value={option}>
-              {option}
+              {labels?.[option] || option}
             </SelectItem>
           ))}
         </SelectContent>

@@ -17,6 +17,10 @@ import {
   saveWeeklyCampaignBatch,
 } from "@/lib/weekly-campaigns/store"
 import { sanitizeCampaignError } from "@/lib/weekly-campaigns/sanitize"
+import {
+  CONSECUTIVE_GRAPHIC_FAILURE_WARNING,
+  shouldWarnConsecutiveGraphicFailures,
+} from "@/lib/weekly-campaigns/graphic-streak"
 import type { WeeklyCampaignBatch, WeeklyCampaignPost } from "@/lib/weekly-campaigns/types"
 
 export type AutomationStepResult = {
@@ -132,6 +136,7 @@ export async function runCampaignAutomationStep(opts: {
       state.startedAt = now.toISOString()
       state.postsCompleted = 0
       state.postsFailed = 0
+      state.consecutiveGraphicFailures = 0
       state.planAttempts = 0
       state.stopReason = null
       state.lastError = null
@@ -221,14 +226,29 @@ export async function runCampaignAutomationStep(opts: {
         state.usage.estimatedUsd += CAMPAIGN_COST_ESTIMATES.imageUsd
         rememberModel(state, post?.imageModel)
         rememberModel(state, post?.visualQaModel)
-        if (post?.status === "ready") state.postsCompleted += 1
-        else {
+        if (post?.status === "ready") {
+          state.postsCompleted += 1
+          state.consecutiveGraphicFailures = 0
+        } else {
           state.postsFailed += 1
           state.usage.failures += 1
+          state.consecutiveGraphicFailures = (state.consecutiveGraphicFailures || 0) + 1
         }
         if (post?.logoSource === "programmatic_composite_last_resort") {
           state.usage.corrections += 1
           state.usage.estimatedUsd += CAMPAIGN_COST_ESTIMATES.correctionUsd
+        }
+        if (shouldWarnConsecutiveGraphicFailures(state.consecutiveGraphicFailures || 0)) {
+          state.phase = "stopped"
+          state.stopReason = CONSECUTIVE_GRAPHIC_FAILURE_WARNING
+          state.lastError = state.stopReason
+          return finish({
+            ok: false,
+            action: "stopped",
+            continue: false,
+            message: state.stopReason,
+            batch: updated,
+          })
         }
         return finish({
           ok: true,
@@ -252,15 +272,26 @@ export async function runCampaignAutomationStep(opts: {
         state.usage.failures += 1
         state.usage.estimatedUsd += CAMPAIGN_COST_ESTIMATES.imageUsd
         state.postsFailed += 1
+        state.consecutiveGraphicFailures = (state.consecutiveGraphicFailures || 0) + 1
         state.lastError = message
         const rateLimited = /429|rate limit/i.test(message)
+        const streakStopped = shouldWarnConsecutiveGraphicFailures(
+          state.consecutiveGraphicFailures || 0
+        )
+        if (streakStopped) {
+          state.phase = "stopped"
+          state.stopReason = CONSECUTIVE_GRAPHIC_FAILURE_WARNING
+          state.lastError = state.stopReason
+        }
         return finish({
           ok: false,
-          action: rateLimited ? "stopped" : "rendered",
-          continue: !rateLimited,
+          action: rateLimited || streakStopped ? "stopped" : "rendered",
+          continue: !rateLimited && !streakStopped,
           message: rateLimited
             ? "OpenAI rate limit reached. Generation will resume on the next scheduled check."
-            : message,
+            : streakStopped
+              ? state.stopReason || message
+              : message,
         })
       }
     }

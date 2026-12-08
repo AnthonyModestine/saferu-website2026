@@ -33,6 +33,7 @@ import {
 import type { SafetyResearchResult } from "@/lib/graphic-studio/schemas"
 import type { CreativeStrategy } from "@/lib/ai-intelligence/creative-strategy"
 import { resolveImageModelAndQuality } from "@/lib/ai-config/phase2"
+import { normalizeAgencyLogoScale } from "@/lib/agency-logo-size"
 
 /** Combined end-to-end wall clock for generate + corrections (ms). */
 export const GENERATION_DEADLINE_MS = 240_000
@@ -155,12 +156,17 @@ export async function generateSafetyGraphic(opts: {
    * When agencyLogoUrl is null/omitted, optionally reserve a corner for later
    * programmatic branding. Customer Graphic Studio does not pass this.
    */
-  reserveBrandCorner?: "bottom-left" | "bottom-right" | null
+  reserveBrandCorner?: "bottom-left" | "bottom-right" | "either-bottom" | null
   /**
    * Preferred corner when agencyLogoUrl is set.
    * Customer Graphic Studio leaves unset → bottom-right (unchanged).
    */
   logoCorner?: "bottom-left" | "bottom-right" | null
+  /**
+   * Agency Settings logo scale for customer Graphic Studio paste.
+   * Percent of graphic width (8–24) or legacy small/medium/large.
+   */
+  logoSize?: number | "small" | "medium" | "large" | null
   /** Weekly Campaigns only. Omitted by customer Graphic Studio. */
   imageModel?: string | null
   /** Weekly Campaigns only. Names the logo the vision check must accept. */
@@ -194,7 +200,7 @@ export async function generateSafetyGraphic(opts: {
   const deadlineMs = opts.deadlineMs ?? GENERATION_DEADLINE_MS
   /** Customer Press Center path: exact Agency Settings paste after messaging QA. */
   const customerExactLogo = Boolean(logo) && !opts.adaptLogoColor && !opts.keepModelGraphic
-  const exactCorner = opts.logoCorner === "bottom-left" ? "bottom-left" : "bottom-right"
+  const logoSize = normalizeAgencyLogoScale(opts.logoSize)
 
   const timeLeft = () => deadlineMs - (Date.now() - started)
 
@@ -323,6 +329,7 @@ export async function generateSafetyGraphic(opts: {
         // Keep corner clear; paste only after messaging passes (customerExactLogo).
         lockExactLogo: customerExactLogo || (Boolean(logo) && !opts.adaptLogoColor),
         deferLogoPaste: customerExactLogo,
+        logoSize,
       })
       if (!revised.ok) break
 
@@ -352,7 +359,13 @@ export async function generateSafetyGraphic(opts: {
     if (inspectionIsShipable(inspection)) {
       // Messaging verified — now paste the exact Agency Settings logo (customer path).
       if (customerExactLogo && logo) {
-        const pasted = await pasteAgencyLogoAfterMessagingQa(buffer, logo, exactCorner)
+        // Auto-pick the quieter bottom corner so we don't cover words/subjects.
+        const pasted = await pasteAgencyLogoAfterMessagingQa(
+          buffer,
+          logo,
+          "auto",
+          logoSize
+        )
         buffer = pasted.buffer
         lastBuffer = buffer
         lastLogoApplied = pasted.logoApplied

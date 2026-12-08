@@ -43,7 +43,12 @@ export type VisibleLogoBounds = {
 
 export type LogoCompositeOptions = {
   placement?: LogoCompositePlacement
-  size?: LogoCompositeSize
+  /**
+   * Preset (`small`/`medium`/`large`) or continuous scale:
+   * - fraction 0.08–0.24
+   * - percent 8–24
+   */
+  size?: LogoCompositeSize | number
   /**
    * Opt-in only. Default is NO contrast plate — a colored square/backdrop
    * behind the logo looks unprofessional. Campaigns never enable this.
@@ -71,9 +76,18 @@ export type LogoCompositeOptions = {
 
 export function resolveLogoTargetWidth(
   graphicWidth: number,
-  size: LogoCompositeSize = "medium"
+  size: LogoCompositeSize | number = "medium"
 ): number {
-  return Math.round(graphicWidth * LOGO_VISIBLE_WIDTH_FRACTIONS[size])
+  let fraction: number
+  if (typeof size === "number" && Number.isFinite(size)) {
+    fraction = size > 1 ? size / 100 : size
+    fraction = Math.min(0.24, Math.max(0.08, fraction))
+  } else if (size === "small" || size === "medium" || size === "large") {
+    fraction = LOGO_VISIBLE_WIDTH_FRACTIONS[size]
+  } else {
+    fraction = LOGO_VISIBLE_WIDTH_FRACTIONS.medium
+  }
+  return Math.round(graphicWidth * fraction)
 }
 
 /**
@@ -301,12 +315,19 @@ export async function knockOutSolidLogoBackdrop(logo: Buffer): Promise<{
   return { buffer, knockedOut: true }
 }
 
+type CornerStats = {
+  meanLuma: number
+  variance: number
+  /** Mean local luma gradient — high when the corner has text or fine detail. */
+  edgeDensity: number
+}
+
 async function sampleCornerLuminance(
   artwork: Buffer,
   corner: "bottom-left" | "bottom-right",
   boxW: number,
   boxH: number
-): Promise<{ meanLuma: number; variance: number }> {
+): Promise<CornerStats> {
   const sharp = await getSharp()
   const left =
     corner === "bottom-left" ? LOGO_MARGIN_LEFT : GRAPHIC_WIDTH - LOGO_MARGIN_RIGHT - boxW
@@ -322,20 +343,33 @@ async function sampleCornerLuminance(
     .raw()
     .toBuffer({ resolveWithObject: true })
 
+  const width = info.width
+  const height = info.height
+  const lumaAt = (x: number, y: number) => {
+    const i = (y * width + x) * 3
+    return 0.2126 * data[i]! + 0.7152 * data[i + 1]! + 0.0722 * data[i + 2]!
+  }
+
   let sum = 0
   let sumSq = 0
-  const n = info.width * info.height
-  for (let i = 0; i < n; i++) {
-    const r = data[i * 3]!
-    const g = data[i * 3 + 1]!
-    const b = data[i * 3 + 2]!
-    const luma = 0.2126 * r + 0.7152 * g + 0.0722 * b
-    sum += luma
-    sumSq += luma * luma
+  let edgeSum = 0
+  let edgeN = 0
+  const n = width * height
+  for (let y = 0; y < height; y++) {
+    for (let x = 0; x < width; x++) {
+      const luma = lumaAt(x, y)
+      sum += luma
+      sumSq += luma * luma
+      if (x + 1 < width && y + 1 < height) {
+        edgeSum += Math.abs(luma - lumaAt(x + 1, y)) + Math.abs(luma - lumaAt(x, y + 1))
+        edgeN += 1
+      }
+    }
   }
   const meanLuma = n > 0 ? sum / n : 128
   const variance = n > 0 ? Math.max(0, sumSq / n - meanLuma * meanLuma) : 0
-  return { meanLuma, variance }
+  const edgeDensity = edgeN > 0 ? edgeSum / edgeN : 0
+  return { meanLuma, variance, edgeDensity }
 }
 
 async function sampleLogoDominantLuma(logo: Buffer): Promise<number> {
@@ -360,8 +394,9 @@ async function sampleLogoDominantLuma(logo: Buffer): Promise<number> {
 }
 
 /**
- * Pick the corner with better logo visibility: prefer quieter, more contrasting
- * backgrounds over busy/similar-luma regions.
+ * Pick the corner that will not cover words / important detail:
+ * prefer quieter, lower edge-density corners with decent logo contrast.
+ * High edge density is a strong proxy for on-graphic text.
  */
 export async function chooseAutoLogoPlacement(
   artwork: Buffer,
@@ -372,10 +407,16 @@ export async function chooseAutoLogoPlacement(
   const left = await sampleCornerLuminance(artwork, "bottom-left", logoBoxW, logoBoxH)
   const right = await sampleCornerLuminance(artwork, "bottom-right", logoBoxW, logoBoxH)
 
-  const score = (s: { meanLuma: number; variance: number }) => {
+  // Hard prefer the quieter corner when one side looks like text / fine lettering.
+  const denserIsRight = right.edgeDensity > left.edgeDensity * 1.35
+  const denserIsLeft = left.edgeDensity > right.edgeDensity * 1.35
+  if (denserIsRight && right.edgeDensity > 10) return "bottom-left"
+  if (denserIsLeft && left.edgeDensity > 10) return "bottom-right"
+
+  const score = (s: CornerStats) => {
     const contrast = Math.abs(s.meanLuma - logoLuma)
-    // Penalize busy backgrounds (high variance) and low contrast.
-    return contrast * 1.4 - Math.sqrt(s.variance) * 0.35
+    // Edge density still matters for near ties: covering letters is worst.
+    return contrast * 1.2 - Math.sqrt(s.variance) * 0.25 - s.edgeDensity * 6
   }
 
   return score(left) >= score(right) ? "bottom-left" : "bottom-right"
@@ -434,7 +475,7 @@ export async function compositeAgencyLogo(
 
   const useLegacy = opts?.useLegacyMaxBox === true || opts?.size === undefined
   // Campaign path always passes size; legacy callers omit size → keep prior max-box.
-  const size: LogoCompositeSize = opts?.size ?? "medium"
+  const size: LogoCompositeSize | number = opts?.size ?? "medium"
   // Never default-on: size alone must not imply a square contrast plate.
   const contrastEnabled = opts?.contrastTreatment === true
   const allowKnockOut = opts?.knockOutSolidBackdrop !== false

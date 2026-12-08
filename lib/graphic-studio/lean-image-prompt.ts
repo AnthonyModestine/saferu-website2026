@@ -30,8 +30,8 @@ export type LeanImagePromptInput = {
   importantVisualDetails?: string[]
   /** Pre-filtered constraints (used as-is when provided). */
   essentialSafetyConstraints?: string[]
-  /** Campaign-only: reserve corner for programmatic logo when no logo is attached. */
-  reserveBrandCorner?: "bottom-left" | "bottom-right" | null
+  /** Reserve corner(s) for programmatic logo when no logo is attached. */
+  reserveBrandCorner?: "bottom-left" | "bottom-right" | "either-bottom" | null
   /**
    * Preferred corner when a logo reference is attached.
    * Customer Graphic Studio leaves this unset → bottom-right default.
@@ -43,7 +43,7 @@ export type LeanImagePromptInput = {
 
 function logoRequirement(
   hasLogo: boolean,
-  reserveBrandCorner?: "bottom-left" | "bottom-right" | null,
+  reserveBrandCorner?: "bottom-left" | "bottom-right" | "either-bottom" | null,
   logoCorner?: "bottom-left" | "bottom-right" | null,
   adaptLogoColor?: boolean
 ): string {
@@ -52,7 +52,10 @@ function logoRequirement(
       const corner = logoCorner === "bottom-left" ? "bottom-left" : "bottom-right"
       return `Place the supplied official agency logo once in the ${corner} corner (~14–18% width). Recolor it — white, black, or another fitting color — when that makes it easier to see. Do not put a white box, colored square, plate, or backdrop behind it. Preserve proportions (scale only). Do not invent, stretch, or duplicate logos.`
     }
-    return `Place the supplied official logo file on the graphic, in the bottom-right, the bottom-left, or another open spot where it stays readable. Use that file as given. Scale only. Do not redraw, recolor, stretch, trace, or invent a different badge. No box or plate behind it. Do not cover it with text.`
+    return `Place the supplied official logo file on the graphic, in the bottom-right, the bottom-left, or another open spot where it stays readable. The logo is untouchable. Scale only so it fits. That is the only change allowed. Do not edit, distort, redraw, recolor, stretch, skew, rotate, trace, crop, warp, or invent a different badge. Do not change its colors, letters, shapes, spacing, or proportions. No box or plate behind it. Do not cover it with text. The request never applies to the logo.`
+  }
+  if (reserveBrandCorner === "either-bottom") {
+    return `Keep BOTH bottom corners clear of headline text, message text, faces, and important subjects (~18% width each). Put copy higher so a logo can sit cleanly in either bottom corner. Do NOT draw any logo, badge, seal, wordmark, or placeholder. The official logo is pasted afterward into the clearer bottom corner, unchanged.`
   }
   if (reserveBrandCorner === "bottom-left" || reserveBrandCorner === "bottom-right") {
     const corner =

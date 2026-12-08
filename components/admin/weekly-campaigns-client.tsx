@@ -22,6 +22,7 @@ import {
   Plus,
   Maximize2,
   ImageIcon,
+  AlertTriangle,
 } from "lucide-react"
 import { CampaignShareEmail } from "@/components/admin/campaign-share-email"
 import { weekSlotShortfall } from "@/lib/weekly-campaigns/campaign-choices"
@@ -35,6 +36,10 @@ import type {
   WeeklyCampaignPost,
 } from "@/lib/weekly-campaigns/types"
 import { MAX_CAMPAIGN_POSTS } from "@/lib/weekly-campaigns/types"
+import {
+  CONSECUTIVE_GRAPHIC_FAILURE_WARNING,
+  shouldWarnConsecutiveGraphicFailures,
+} from "@/lib/weekly-campaigns/graphic-streak"
 
 const THEME_LABEL: Record<string, string> = {
   seasonal: "Seasonal",
@@ -160,6 +165,8 @@ export function WeeklyCampaignsClient() {
   const [redoingId, setRedoingId] = useState<string | null>(null)
   const [error, setError] = useState<string | null>(null)
   const [notice, setNotice] = useState<string | null>(null)
+  /** Sticky admin alert after 3 graphics fail in a row with no usable image. */
+  const [graphicStreakWarning, setGraphicStreakWarning] = useState<string | null>(null)
   const [librarySection, setLibrarySection] = useState<LibrarySection>("current")
   const [genProgress, setGenProgress] = useState<GenLoadboard | null>(null)
   const [automation, setAutomation] = useState<{
@@ -168,6 +175,7 @@ export function WeeklyCampaignsClient() {
       phase?: string
       postsCompleted?: number
       postsFailed?: number
+      consecutiveGraphicFailures?: number
       lastSuccessAt?: string | null
       lastError?: string | null
       stopReason?: string | null
@@ -242,6 +250,21 @@ export function WeeklyCampaignsClient() {
     void load()
     void loadAutomation()
   }, [load, loadAutomation])
+
+  useEffect(() => {
+    const streak = automation?.state?.consecutiveGraphicFailures || 0
+    const stop = automation?.state?.stopReason || ""
+    if (
+      shouldWarnConsecutiveGraphicFailures(streak) ||
+      /3 graphics failed in a row/i.test(stop)
+    ) {
+      setGraphicStreakWarning(
+        stop && /3 graphics failed in a row/i.test(stop)
+          ? stop
+          : CONSECUTIVE_GRAPHIC_FAILURE_WARNING
+      )
+    }
+  }, [automation?.state?.consecutiveGraphicFailures, automation?.state?.stopReason])
 
   const fillAttempt = useRef<string | null>(null)
   const slotShortfall = batch
@@ -327,6 +350,8 @@ export function WeeklyCampaignsClient() {
       setError(null)
       setBatch(sourceBatch)
       let current = sourceBatch
+      let consecutiveFails = 0
+      let stoppedForStreak = false
       let board = buildLoadboardFromCampaign(
         current.campaigns.find((c) => c.id === campaign.id) || campaign
       )
@@ -350,6 +375,21 @@ export function WeeklyCampaignsClient() {
         setGenProgress(board)
       }
 
+      const noteOutcome = (ok: boolean) => {
+        if (ok) {
+          consecutiveFails = 0
+          setGraphicStreakWarning(null)
+          return false
+        }
+        consecutiveFails += 1
+        if (shouldWarnConsecutiveGraphicFailures(consecutiveFails)) {
+          setGraphicStreakWarning(CONSECUTIVE_GRAPHIC_FAILURE_WARNING)
+          setError(CONSECUTIVE_GRAPHIC_FAILURE_WARNING)
+          return true
+        }
+        return false
+      }
+
       try {
         const liveCampaign =
           current.campaigns.find((c) => c.id === campaign.id) || campaign
@@ -358,6 +398,7 @@ export function WeeklyCampaignsClient() {
         )
 
         for (const post of queue) {
+          if (stoppedForStreak) break
           const postStarted = Date.now()
           let finished = false
           let networkTries = 0
@@ -412,9 +453,11 @@ export function WeeklyCampaignsClient() {
                 )
                 markRow(post.id, "failed")
                 finished = true
+                if (noteOutcome(false)) stoppedForStreak = true
                 continue
               }
 
+              noteOutcome(true)
               const durations = [...board.completedDurationsMs, durationMs]
               const avgMs = Math.round(
                 durations.reduce((sum, n) => sum + n, 0) / durations.length
@@ -449,6 +492,7 @@ export function WeeklyCampaignsClient() {
                   ?.posts.find((p) => p.id === post.id)
                 if (livePost?.status === "ready" && livePost.imageUrl) {
                   markRow(post.id, "complete", Date.now() - requestStartedAt)
+                  noteOutcome(true)
                   finished = true
                   continue
                 }
@@ -465,6 +509,7 @@ export function WeeklyCampaignsClient() {
               if (aborted || networkTries >= 2) {
                 markRow(post.id, "failed")
                 finished = true
+                if (noteOutcome(false)) stoppedForStreak = true
               } else {
                 await new Promise((r) => setTimeout(r, 4000))
               }
@@ -473,7 +518,10 @@ export function WeeklyCampaignsClient() {
             }
           }
 
-          if (!finished) markRow(post.id, "failed")
+          if (!finished) {
+            markRow(post.id, "failed")
+            if (noteOutcome(false)) stoppedForStreak = true
+          }
         }
 
         const live = current.campaigns.find((c) => c.id === campaign.id)
@@ -484,9 +532,11 @@ export function WeeklyCampaignsClient() {
         }
         const failed = live?.posts.filter((p) => p.status === "failed").length || 0
         setNotice(
-          failed
-            ? `Finished “${campaign.title}” with ${failed} failed post(s). Use Retry on those posts.`
-            : `Graphics ready for “${campaign.title}”.`
+          stoppedForStreak
+            ? `Stopped “${campaign.title}” after 3 failed graphics in a row. Use Retry after checking the issue.`
+            : failed
+              ? `Finished “${campaign.title}” with ${failed} failed post(s). Use Retry on those posts.`
+              : `Graphics ready for “${campaign.title}”.`
         )
       } catch (err) {
         setError(err instanceof Error ? err.message : "Graphic generation failed")
@@ -1035,6 +1085,29 @@ export function WeeklyCampaignsClient() {
         </div>
       </div>
 
+      {graphicStreakWarning ? (
+        <div
+          role="alert"
+          className="flex flex-wrap items-start justify-between gap-3 rounded-lg border border-amber-300 bg-amber-50 px-4 py-3 text-sm text-amber-950"
+        >
+          <div className="flex min-w-0 items-start gap-2">
+            <AlertTriangle className="mt-0.5 h-5 w-5 shrink-0 text-amber-700" aria-hidden />
+            <div>
+              <p className="font-semibold text-amber-950">Graphic generation streak failure</p>
+              <p className="mt-0.5 text-amber-900">{graphicStreakWarning}</p>
+            </div>
+          </div>
+          <Button
+            size="sm"
+            variant="outline"
+            className="border-amber-300 bg-white text-amber-950 hover:bg-amber-100"
+            onClick={() => setGraphicStreakWarning(null)}
+          >
+            Dismiss
+          </Button>
+        </div>
+      ) : null}
+
       {serverBusy ? (
         <div className="flex items-center gap-2 rounded-lg border border-sky-200 bg-sky-50 px-4 py-3 text-sm text-sky-950">
           <Loader2 className="h-4 w-4 animate-spin" />
@@ -1054,6 +1127,14 @@ export function WeeklyCampaignsClient() {
                 <p className="mt-1 text-slate-600">
                   {automation.state.postsFailed} picture
                   {automation.state.postsFailed === 1 ? "" : "s"} need a new image.
+                </p>
+              ) : null}
+              {shouldWarnConsecutiveGraphicFailures(
+                automation.state?.consecutiveGraphicFailures || 0
+              ) ? (
+                <p className="mt-1 font-medium text-amber-800">
+                  {automation.state?.consecutiveGraphicFailures} failed graphic attempts in a
+                  row — generation stopped until you retry.
                 </p>
               ) : null}
             </div>

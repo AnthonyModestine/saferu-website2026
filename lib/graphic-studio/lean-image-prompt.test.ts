@@ -154,8 +154,8 @@ describe("lean image prompt", () => {
     assert.doesNotMatch(prompt, /Speech bubble/)
   })
 
-  it("customer exact-logo path reserves a corner instead of asking the model to paint the logo", () => {
-    // Mirrors generate-image lockExactLogo: hasLogoReference false + reserveBrandCorner.
+  it("customer exact-logo path reserves both bottom corners instead of asking the model to paint the logo", () => {
+    // Mirrors generate-image lockExactLogo: hasLogoReference false + either-bottom.
     const prompt = compileLeanImagePrompt({
       approvedHeadline: "Keep Exits Clear",
       approvedMessage: "Never block hallways with e-scooter chargers.",
@@ -163,9 +163,10 @@ describe("lean image prompt", () => {
       communicationObjective: "Keep exits clear of charging scooters",
       style: "Modern",
       hasLogoReference: false,
-      reserveBrandCorner: "bottom-right",
+      reserveBrandCorner: "either-bottom",
     })
-    assert.match(prompt, /official logo file is pasted on afterward/i)
+    assert.match(prompt, /BOTH bottom corners clear/i)
+    assert.match(prompt, /pasted afterward into the clearer bottom corner/i)
     assert.doesNotMatch(prompt, /Place the supplied official/)
     assert.doesNotMatch(prompt, /Second attached image/)
   })
