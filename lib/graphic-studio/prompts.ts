@@ -212,13 +212,16 @@ NEVER add a white box, colored square, rectangle, plate, pill, badge backdrop, o
 Preserve proportions — scale only; never stretch, skew, or invent a different badge.
 One logo only. No empty logo placeholder box.`
     }
-    return `AGENCY BRANDING
+    return `AGENCY BRANDING — THE LOGO IS UNTOUCHABLE
 Second attached image = the agency's REAL logo file. Place that file on the graphic.
 Put it in the bottom-right corner, the bottom-left corner, or another open spot where it stays readable.
-Use the file as given. Scale it only so it fits. Do not redraw, recolor, stretch, skew, trace, crop the mark, or invent a different badge.
+You may scale the file so it fits. That is the only change allowed.
+Do not edit, distort, redraw, recolor, stretch, skew, rotate, trace, crop, warp, restyle, outline, or invent a different badge.
+Do not change its colors, letters, shapes, spacing, or proportions. Do not redraw it from memory.
 NEVER add a colored square, rectangle, plate, pill, badge backdrop, or highlight box behind the logo.
 Keep headline and message text off the logo.
-One logo only. No empty logo placeholder box.`
+One logo only. No empty logo placeholder box.
+If you cannot place the file unchanged, do not recreate it.`
   }
   if (reserveBrandCorner === "bottom-left" || reserveBrandCorner === "bottom-right") {
     const corner =
@@ -738,21 +741,25 @@ export function buildReviseImagePrompt(opts: {
   hasLogo: boolean
   /** The headline and message are the new wording. Replace the lettering on the current graphic. */
   replaceWords?: boolean
-  /** The real logo file is attached. Place it without redrawing it. */
+  /**
+   * SaferU pastes the official logo file after this edit.
+   * Do not ask the model to place an attached logo file.
+   */
   exactLogoAfter?: boolean
 }): string {
   const logoRules = opts.exactLogoAfter
-    ? `AGENCY LOGO — PLACE THE ATTACHED FILE
-The second image is the agency's real logo file.
-Place that file on the graphic in the bottom-right, the bottom-left, or another open spot where it stays readable.
-Use the file as given. Scale it only. Do not redraw, recolor, stretch, skew, trace, or invent a different badge.
-Do not add a box or plate behind it. Keep text off the logo. One logo only.`
+    ? `AGENCY LOGO — PASTED AFTERWARD
+Do not draw, invent, redraw, recolor, stretch, or approximate any agency logo, badge, seal, patch, or crest.
+Leave the bottom-right corner clear of new text and important subjects so the official logo file can be pasted unchanged after this edit.
+If a logo already appears on the graphic, do not try to fix or replace it — SaferU re-applies the official file.
+The edit request never applies to branding.`
     : opts.hasLogo
-    ? `AGENCY LOGO — DO NOT TOUCH
-The current graphic already includes the real agency logo (also attached as a reference image).
-- Do NOT move, redraw, recolor, restyle, crop, replace, duplicate, or remove the agency logo.
+    ? `AGENCY LOGO — DO NOT EDIT OR DISTORT IT
+The current graphic already includes the real agency logo. The attached file is that same logo.
+- Do NOT edit, distort, move, redraw, recolor, restyle, crop, warp, replace, duplicate, or remove the agency logo.
+- Do NOT change its colors, letters, shapes, spacing, or proportions.
 - Do NOT invent a new badge, seal, patch, or crest.
-- Leave the existing logo exactly as it appears.`
+- Leave the existing logo exactly as it appears. The edit request never applies to the logo.`
     : `Do not invent a fake department badge, seal, patch, crest, or logo.`
 
   const wording = opts.replaceWords

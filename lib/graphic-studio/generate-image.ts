@@ -6,6 +6,7 @@ import { resolveImageModelAndQuality } from "@/lib/ai-config/phase2"
 import { GRAPHIC_SIZE } from "@/lib/graphic-studio/constants"
 import type { CreativeStrategy } from "@/lib/ai-intelligence/creative-strategy"
 import { buildImagePrompt } from "@/lib/graphic-studio/prompts"
+import { compositeAgencyLogo } from "@/lib/graphic-studio/logo-composite"
 import { createBlankCanvasBuffer, type LogoAsset } from "@/lib/graphic-studio/logo-assets"
 
 /** gpt-image-2.5-sunburst supports 2048x1152; OpenAI SDK types may lag behind. */
@@ -52,8 +53,8 @@ async function generateArtworkWithLogo(
   quality: string
 ): Promise<GeneratedArtwork | null> {
   try {
-    // Blank 16:9 canvas + real agency logo. OpenAI must place the logo ON the graphic
-    // (scale only) — we no longer paste a logo afterward.
+    // Blank 16:9 canvas + logo reference for adaptLogoColor / model-placed paths only.
+    // Customer Graphic Studio pastes the exact Agency Settings file after generation.
     const canvas = await createBlankCanvasBuffer()
     const canvasFile = await toFile(canvas, "canvas.png", { type: "image/png" })
     const ext = logo.mimeType.includes("jpeg") || logo.mimeType.includes("jpg") ? "jpg" : "png"
@@ -117,8 +118,12 @@ export async function generateSafetyArtwork(opts: {
   const model = opts.imageModel?.trim() || resolved.model
   const quality = opts.imageModel?.trim() ? "high" : resolved.quality
 
-  // Graphic Studio and Weekly Campaigns both hand the logo file to OpenAI.
-  // Campaigns may recolor it. Graphic Studio must place the file unchanged.
+  // Customer Graphic Studio: never let the image model paint the agency logo.
+  // Generate artwork with a reserved corner, then paste the exact Agency Settings file.
+  // Weekly Campaigns may still attach a logo when they opt into recolor (adaptLogoColor).
+  const lockExactLogo = Boolean(opts.logo) && !opts.adaptLogoColor
+  const exactCorner = opts.logoCorner === "bottom-left" ? "bottom-left" : "bottom-right"
+
   const prompt = buildImagePrompt({
     approvedHeadline: opts.approvedHeadline,
     approvedMessage: opts.approvedMessage,
@@ -127,14 +132,18 @@ export async function generateSafetyArtwork(opts: {
     importantVisualDetails: opts.importantVisualDetails,
     visualNotes: opts.visualNotes || "",
     style: opts.style,
-    hasLogoReference: Boolean(opts.logo),
-    logoWidth: opts.logo?.width,
-    logoHeight: opts.logo?.height,
+    hasLogoReference: lockExactLogo ? false : Boolean(opts.logo),
+    logoWidth: lockExactLogo ? undefined : opts.logo?.width,
+    logoHeight: lockExactLogo ? undefined : opts.logo?.height,
     topic: opts.topic,
     audience: opts.audience,
     creativeStrategy: opts.creativeStrategy,
-    reserveBrandCorner: opts.logo ? null : opts.reserveBrandCorner ?? null,
-    logoCorner: opts.adaptLogoColor ? opts.logoCorner ?? null : null,
+    reserveBrandCorner: lockExactLogo
+      ? exactCorner
+      : opts.logo
+        ? null
+        : opts.reserveBrandCorner ?? null,
+    logoCorner: lockExactLogo ? null : opts.logo ? opts.logoCorner ?? null : null,
     adaptLogoColor: opts.adaptLogoColor,
     glanceableCopy: opts.glanceableCopy,
   })
@@ -143,7 +152,8 @@ export async function generateSafetyArtwork(opts: {
     const { default: OpenAI } = await import("openai")
     const openai = new OpenAI({ apiKey })
 
-    if (opts.logo) {
+    // Recolor / model-placed path only (campaigns). Customer path uses paste-after below.
+    if (opts.logo && !lockExactLogo) {
       const withLogo = await generateArtworkWithLogo(prompt, opts.logo, openai, model, quality)
       if (withLogo) return { ok: true, data: { ...withLogo, promptUsed: prompt } }
       return {
@@ -161,6 +171,40 @@ export async function generateSafetyArtwork(opts: {
     if (!artwork) {
       return { ok: false, reason: "openai_error", detail: "Image generation failed." }
     }
+
+    if (lockExactLogo && opts.logo) {
+      try {
+        artwork.buffer = await compositeAgencyLogo(artwork.buffer, opts.logo.buffer, {
+          placement: exactCorner,
+          size: "medium",
+          scrubUnderlay: true,
+        })
+        artwork.model = `${artwork.model}+exact-logo`
+      } catch (compositeErr) {
+        // Scrub can fail on odd corner samples — paste without scrub rather than blanking.
+        console.warn(
+          "[graphic-studio/generate-image] logo composite with scrub failed; retrying without scrub:",
+          compositeErr instanceof Error ? compositeErr.message : compositeErr
+        )
+        try {
+          artwork.buffer = await compositeAgencyLogo(artwork.buffer, opts.logo.buffer, {
+            placement: exactCorner,
+            size: "medium",
+            scrubUnderlay: false,
+          })
+          artwork.model = `${artwork.model}+exact-logo`
+        } catch (retryErr) {
+          const detail = retryErr instanceof Error ? retryErr.message : String(retryErr)
+          console.error("[graphic-studio/generate-image] logo composite failed:", detail)
+          return {
+            ok: false,
+            reason: "openai_error",
+            detail: "Could not place the agency logo file on the graphic.",
+          }
+        }
+      }
+    }
+
     return { ok: true, data: { ...artwork, promptUsed: prompt } }
   } catch (err) {
     const detail = err instanceof Error ? err.message : String(err)

@@ -113,6 +113,31 @@ describe("customer-facing Graphic Studio failure copy", () => {
     }
     assert.match(graphicStudioErrorMessage("openai_error", "boom"), /not charged/i)
   })
+  it("only real logo placement failures point customers to Agency Settings", () => {
+    assert.match(
+      graphicStudioErrorMessage(
+        "openai_error",
+        "Could not place the agency logo file on the graphic."
+      ),
+      /Agency Settings/i
+    )
+    assert.match(
+      graphicStudioErrorMessage(
+        "openai_error",
+        "OpenAI could not generate the graphic with your agency logo."
+      ),
+      /Agency Settings/i
+    )
+    // Generic provider failures must not blame the customer's logo setup.
+    assert.doesNotMatch(
+      graphicStudioErrorMessage("openai_error", "Image generation failed."),
+      /Agency Settings/i
+    )
+    assert.doesNotMatch(
+      graphicStudioErrorMessage("openai_error", "model overloaded"),
+      /Agency Settings|agency logo/i
+    )
+  })
   it("payload carries the structured code", () => {
     assert.equal(graphicStudioErrorPayload("qa_failed", "x").code, "qa_failed")
   })

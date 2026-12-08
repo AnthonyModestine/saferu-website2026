@@ -637,9 +637,9 @@ export function isMisidentifiedExpectedLogo(text: string, expectedLogoName: stri
 }
 
 /**
- * Customer Graphic Studio pastes the official logo file after the picture is made.
- * Size and corner are chosen by that paste, not by the image model, so a vision
- * complaint about "reasonably large" or "bottom-right" must not blank the graphic.
+ * When SaferU pastes the official logo after the picture is made (customer Graphic
+ * Studio agency logo, campaign SaferU mark), size and corner come from that paste.
+ * A vision complaint about "reasonably large" or "bottom-right" must not blank it.
  */
 export function isCompositedLogoLayoutComplaint(text: string): boolean {
   if (!/\blogo\b/i.test(text)) return false

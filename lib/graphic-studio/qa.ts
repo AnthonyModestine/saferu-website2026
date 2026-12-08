@@ -112,8 +112,8 @@ export async function qaSafetyGraphicInspection(opts: {
   /** Weekly Campaigns only. Customer Graphic Studio omits this. */
   expectedLogoName?: string | null
   /**
-   * Official logo file was pasted after generation. Do not fail the graphic
-   * because a vision model dislikes that logo's size or corner.
+   * Official logo file was pasted by SaferU after generation (customer Graphic Studio
+   * and campaign branding). Do not fail because a vision model dislikes size/corner.
    */
   logoPlacedBySaferU?: boolean
 }): Promise<AiResult<GraphicInspection>> {
@@ -146,7 +146,7 @@ Approved headline: ${opts.approvedHeadline}
 Approved on-graphic message: ${opts.approvedMessage}
 Agency logo expected on graphic: ${
               opts.logoPlacedBySaferU
-                ? "yes — the real logo file was given to the image model to place. A readable logo in the bottom-right, the bottom-left, or another open spot is correct. Do not reject it for which corner it uses or for a fixed size. Do not call that logo fabricated just because it is not bottom-right."
+                ? "yes — SaferU pasted the official logo file onto this finished graphic. A readable logo in the bottom-right or bottom-left is correct. Do not reject it for which corner it uses or for a fixed size. Do not call that pasted logo fabricated."
                 : opts.hasLogo
                   ? "yes — bottom-right, reasonably large"
                   : "no"
@@ -164,7 +164,7 @@ Mandatory factual/safety checks:
 - No wording of essential approved text clipped at edges
 - Visual does not recommend unsafe behavior (showing unsafe action with a clear prohibition mark is OK)
 - NO empty white/blank logo placeholder box — EXCEPT when no logo is expected on this artwork yet (Agency logo expected = no). In that case a clear empty bottom corner is intentional reserved space for a later official logo paste; do NOT set accidental_logo for that alone.
-- If the real logo file was given to the image model: a readable logo in either bottom corner or another open spot is correct; accidental_logo=true only for an empty placeholder box or a second invented badge
+- If SaferU pasted the official logo: a readable logo in either bottom corner is correct; accidental_logo=true only for an empty placeholder box or a second invented badge
 - If a logo is expected and SaferU did not paste it: real logo bottom-right; accidental_logo=true for empty placeholder OR fake invented badge
 - If no logo expected: do NOT flag missing logo; do NOT flag a clear reserved bottom corner; accidental_logo=true only for invented agency badge/seal (airbag icons, prohibition marks, and product labels are NOT agency logos)
 

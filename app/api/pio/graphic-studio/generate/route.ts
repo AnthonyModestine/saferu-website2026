@@ -176,8 +176,9 @@ export async function POST(request: Request) {
     }
 
     const logoApplied = Boolean(result.data.logoApplied)
-    const logoWarning =
-      agencyLogoUrl && !logoApplied
+    const logoWarning = !agencyLogoUrl
+      ? "This graphic was created without an agency logo. Add your logo in Agency Settings so future graphics include your branding."
+      : !logoApplied
         ? "Your agency logo could not be loaded, so this graphic was created without it. Check your logo in Agency Settings."
         : null
 

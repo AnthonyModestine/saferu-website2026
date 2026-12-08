@@ -41,7 +41,7 @@ export type GeneratedSafetyGraphic = {
   correctionsAttempted?: number
   /** Internal asset retained when inspection unavailable — never ship as verified. */
   unverifiedAssetPreserved?: boolean
-  /** True when the agency logo asset was loaded and sent to the image model. */
+  /** True when the agency logo asset was loaded and applied (exact paste or model-placed). */
   logoApplied?: boolean
   /**
    * Prominent customer-facing warning: the graphic is delivered but its approved text

@@ -57,7 +57,13 @@ export function graphicStudioErrorMessage(
     if (lower.includes("429")) {
       return "Graphic Studio is busy right now. You were not charged. Wait a minute and try again."
     }
-    if (lower.includes("logo")) {
+    // Only blame Agency Settings when we truly could not load/paste the logo file.
+    // Do not map every OpenAI failure that happens to mention "logo".
+    if (
+      /could not place the agency logo file|could not (?:load|generate).*agency logo|agency logo file/i.test(
+        detail || ""
+      )
+    ) {
       return "We couldn't place your agency logo on the graphic. You were not charged. Check your logo in Agency Settings, then try again."
     }
     return "We couldn't create this right now. You were not charged. Please try again."

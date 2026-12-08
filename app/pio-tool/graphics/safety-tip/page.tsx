@@ -105,11 +105,16 @@ export default function SafetyTipGraphicPage() {
 
   const agencyPayload = {
     agencyName: settings.agencyName,
-    agencyLogoUrl:
-      settings.logoUrl &&
-      (settings.logoUrl.startsWith("/") || settings.logoUrl.startsWith("data:"))
-        ? settings.logoUrl
-        : null,
+    agencyLogoUrl: (() => {
+      const url = settings.logoUrl?.trim() || ""
+      if (!url) return null
+      if (url.startsWith("/") || url.startsWith("data:")) return url
+      // Blob logos from Agency Settings — server also resolves from stored settings.
+      if (url.startsWith("https://") && url.includes(".public.blob.vercel-storage.com")) {
+        return url
+      }
+      return null
+    })(),
   }
 
   const prepareMessage = async () => {
@@ -650,11 +655,11 @@ export default function SafetyTipGraphicPage() {
                     <p className="text-xl font-semibold tracking-tight text-white">
                       {revising ? "Applying your edit…" : "Creating your graphic…"}
                     </p>
-                    <p className="max-w-sm text-sm leading-relaxed text-[#94A3B8]">
-                      {revising
-                        ? "Only the change you asked for — agency logo stays untouched."
-                        : "This may take a moment — Rome wasn't built in a day."}
-                    </p>
+                    {revising ? null : (
+                      <p className="max-w-sm text-sm leading-relaxed text-[#94A3B8]">
+                        This may take a moment — Rome wasn&apos;t built in a day.
+                      </p>
+                    )}
                   </div>
                   <div className="w-56 space-y-2">
                     <div
