@@ -90,7 +90,7 @@ VOICE
 Write so the agency who posts it feels like they wrote it.
 Match agencyAudience: police sounds like a local officer, fire like a fire educator, emergency management like the office that handles storms, general like a community safety office.
 Not a marketing agency, influencer, chatbot, or SaferU advertisement.
-No SaferU promotion in captions. The department publishes the caption as their own.
+Captions are OpenAI-written for the department to paste as their own — not SaferU marketing copy.
 
 ON-GRAPHIC EDUCATION
 ${CONCISE_MESSAGING_TARGETS.guidance}
@@ -105,7 +105,7 @@ visualConcept is a picture suggestion. Vary it across the posts: a real scene, a
 PAIRED SOCIAL MESSAGE
 ${CONCISE_MESSAGING_TARGETS.captionWords}.
 This is what the department posts with the picture. It can add a little context. It must stay on this article.
-No hashtag stuffing, no SaferU promotion, and no invented facts.
+Write every caption with OpenAI in agency voice — not SaferU advertising. End every caption with exactly #SaferU and #SaferNeighborhoodsTogether. No other hashtags. No invented facts.
 Do not open every caption the same way.
 
 EACH CAMPAIGN

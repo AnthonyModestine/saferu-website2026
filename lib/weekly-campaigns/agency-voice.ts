@@ -45,5 +45,5 @@ When the reason helps, say it in a few words. Example: keep the tree three feet 
 Sometimes, not on every post, leave the literal placeholder [agency name] so the department can type its own name. Example: "[agency name] wishes you a happy New Year." Do not invent a city or department name, and do not put the placeholder on every graphic.
 The headline and the words on the graphic must serve the goal of this article. A holiday article needs a holiday message, not a generic tip that leaves the occasion out. Do not add a different lesson.
 ${SHARED_GRAPHIC_PLACE_RULE}
-The social message is what that department pastes under the picture. Sound spoken and specific, not like a press release or a template. No stock openings such as "We encourage everyone" or "This holiday season". No SaferU promotion, no hashtags, and no invented facts.`
+The social message is what that department pastes under the picture. Sound spoken and specific, not like a press release or a template. No stock openings such as "We encourage everyone" or "This holiday season". Write the caption as OpenAI-generated agency copy — not SaferU advertising. End every social message with exactly #SaferU and #SaferNeighborhoodsTogether (no other hashtags). No invented facts.`
 }

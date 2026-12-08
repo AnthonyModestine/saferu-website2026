@@ -16,6 +16,8 @@ describe("campaign caption adjustments", () => {
       assert.match(item.instructions, /social message/i)
       assert.match(item.instructions, /goal of this article/i)
       assert.match(item.instructions, /do not change the headline/i)
+      assert.match(item.instructions, /#SaferU/)
+      assert.match(item.instructions, /#SaferNeighborhoodsTogether/)
     }
     assert.equal(captionAdjustment("louder"), null)
   })

@@ -8,6 +8,7 @@ import { defaultCreativeBrief } from "@/lib/weekly-campaigns/creative-brief"
 import { CONCISE_MESSAGING_TARGETS } from "@/lib/weekly-campaigns/creative-brief"
 import { buildCampaignDateContext } from "@/lib/weekly-campaigns/date-context"
 import { rebrandCampaignGraphic } from "@/lib/weekly-campaigns/generate-graphic"
+import { ensureCampaignCaptionHashtags } from "@/lib/weekly-campaigns/social-hashtags"
 import {
   getWeeklyCampaignBatch,
   saveWeeklyCampaignBatch,
@@ -113,7 +114,7 @@ function plannedPostFromDraft(
     messageFormat: p.messageFormat,
     visualConcept: p.visualConcept.trim(),
     importantVisualDetails: p.importantVisualDetails.map((d) => d.trim()).filter(Boolean),
-    caption: p.caption.trim(),
+    caption: ensureCampaignCaptionHashtags(p.caption.trim()),
     imageUrl: null,
     status: "planned",
     logoPlacement,
@@ -374,7 +375,7 @@ Return one replacement post with fields: topic, headline, message, messageFormat
   post.messageFormat = next.messageFormat
   post.visualConcept = next.visualConcept.trim()
   post.importantVisualDetails = next.importantVisualDetails.map((d) => d.trim()).filter(Boolean)
-  post.caption = next.caption.trim()
+  post.caption = ensureCampaignCaptionHashtags(next.caption.trim())
   post.imageUrl = null
   post.unbrandedImageUrl = null
   post.logoComposited = false
@@ -748,7 +749,9 @@ function applyStructuredOps(
           Boolean(op.importantVisualDetails)
         if (op.headline !== undefined) post.headline = op.headline.trim()
         if (op.message !== undefined) post.message = op.message.trim()
-        if (op.caption !== undefined) post.caption = op.caption.trim()
+        if (op.caption !== undefined) {
+          post.caption = ensureCampaignCaptionHashtags(op.caption.trim())
+        }
         if (op.visualConcept !== undefined) post.visualConcept = op.visualConcept.trim()
         if (op.importantVisualDetails) {
           post.importantVisualDetails = op.importantVisualDetails.map((d) => d.trim()).filter(Boolean)
@@ -760,7 +763,7 @@ function applyStructuredOps(
       case "update_post_caption": {
         const post = campaign.posts.find((p) => p.id === op.postId)
         if (!post) throw new Error(`Post not found: ${op.postId}`)
-        post.caption = op.caption.trim()
+        post.caption = ensureCampaignCaptionHashtags(op.caption.trim())
         break
       }
       case "set_logo_placement": {
@@ -984,7 +987,9 @@ export async function updateCampaignPostMessage(opts: {
       opts.headline !== undefined || opts.message !== undefined
     if (opts.headline !== undefined) post.headline = opts.headline.trim()
     if (opts.message !== undefined) post.message = opts.message.trim()
-    if (opts.caption !== undefined) post.caption = opts.caption.trim()
+    if (opts.caption !== undefined) {
+      post.caption = ensureCampaignCaptionHashtags(opts.caption.trim())
+    }
     if (graphicTextChanged && post.imageUrl) post.graphicStale = true
     await saveWeeklyCampaignBatch(batch)
     return batch
@@ -1001,9 +1006,10 @@ export async function updateCampaignPostMessage(opts: {
   const fields = opts.fields?.length
     ? opts.fields
     : (["headline", "message", "caption"] as const)
-  const system = `You rewrite SaferU campaign post copy so it sounds like the department wrote it.
+  const system = `You rewrite campaign post copy with OpenAI so it sounds like the department wrote it — not SaferU advertising.
 ${CONCISE_RULES}
 The headline and the words on the graphic must serve the goal of this article.
+When rewriting caption, end with exactly #SaferU and #SaferNeighborhoodsTogether and no other hashtags.
 Only return the requested fields. Preserve that goal unless instructed otherwise.
 ${dateCtx.promptBlock}
 Return JSON only.`
@@ -1037,7 +1043,7 @@ Return JSON with only those fields.`
     graphicTextChanged = true
   }
   if (fields.includes("caption") && parsed.caption) {
-    post.caption = String(parsed.caption).trim()
+    post.caption = ensureCampaignCaptionHashtags(String(parsed.caption).trim())
   }
   if (graphicTextChanged && post.imageUrl) post.graphicStale = true
   await saveWeeklyCampaignBatch(batch)
@@ -1265,7 +1271,7 @@ Return one replacement with: topic, headline, message, messageFormat, visualConc
     messageFormat: next.messageFormat,
     visualConcept: next.visualConcept.trim(),
     importantVisualDetails: next.importantVisualDetails.map((d) => d.trim()).filter(Boolean),
-    caption: next.caption.trim(),
+    caption: ensureCampaignCaptionHashtags(next.caption.trim()),
     proposedAt: new Date().toISOString(),
   }
   await saveWeeklyCampaignBatch(batch)
@@ -1311,7 +1317,7 @@ export async function acceptReplaceCampaignPost(opts: {
   post.messageFormat = next.messageFormat
   post.visualConcept = next.visualConcept
   post.importantVisualDetails = next.importantVisualDetails
-  post.caption = next.caption
+  post.caption = ensureCampaignCaptionHashtags(next.caption)
   post.imageUrl = null
   post.unbrandedImageUrl = null
   post.logoComposited = false

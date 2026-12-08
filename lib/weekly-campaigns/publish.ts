@@ -9,6 +9,7 @@ import { loadVisibility, persistVisibility } from "@/lib/content-visibility-pers
 import { revalidateContentPages } from "@/lib/revalidate-content"
 import { shortArticleBlurb } from "@/lib/article-blurb"
 import { campaignPublishGateError } from "@/lib/weekly-campaigns/publish-gate"
+import { ensureCampaignCaptionHashtags } from "@/lib/weekly-campaigns/social-hashtags"
 import {
   getWeeklyCampaignBatch,
   saveWeeklyCampaignBatch,
@@ -140,7 +141,16 @@ export async function decideWeeklyCampaign(opts: {
   if (!created) throw new Error("Could not create What's New article")
 
   for (const post of campaign.posts) {
-    const caption = post.caption.trim() || post.message
+    const raw = post.caption.trim()
+    if (!raw) {
+      throw new Error(
+        `Post "${post.headline}" is missing an OpenAI social caption. Rewrite the caption before publishing.`
+      )
+    }
+    const caption = ensureCampaignCaptionHashtags(raw)
+    const twitter = ensureCampaignCaptionHashtags(
+      raw.length > 240 ? `${raw.slice(0, 240).trim()}…` : raw
+    ).slice(0, 280)
     addPost({
       categoryId: CATEGORY_ID,
       subcategoryId: SUBCATEGORY_ID,
@@ -152,7 +162,7 @@ export async function decideWeeklyCampaign(opts: {
       captions: {
         facebook: caption,
         instagram: caption,
-        twitter: caption.slice(0, 280),
+        twitter,
       },
     })
   }

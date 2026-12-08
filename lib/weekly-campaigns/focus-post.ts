@@ -6,6 +6,7 @@ import {
   isRetryableModelError,
 } from "@/lib/weekly-campaigns/campaign-models"
 import { normalizeMessageFormat } from "@/lib/weekly-campaigns/draft-normalize"
+import { ensureCampaignCaptionHashtags } from "@/lib/weekly-campaigns/social-hashtags"
 import type { WeeklyCampaign, WeeklyCampaignPost } from "@/lib/weekly-campaigns/types"
 
 const focusedCopySchema = z.object({
@@ -81,7 +82,7 @@ export async function focusCampaignPostOnArticle(
       if (!parsed.success) continue
       post.headline = parsed.data.headline
       post.message = parsed.data.message
-      post.caption = parsed.data.caption
+      post.caption = ensureCampaignCaptionHashtags(parsed.data.caption)
       post.messageFormat = normalizeMessageFormat(parsed.data.messageFormat)
       return true
     } catch (err) {

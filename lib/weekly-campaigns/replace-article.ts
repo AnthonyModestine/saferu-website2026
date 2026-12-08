@@ -14,6 +14,7 @@ import { agencyCopyRules } from "@/lib/weekly-campaigns/agency-voice"
 import { campaignFromModelJson, normalizeMessageFormat } from "@/lib/weekly-campaigns/draft-normalize"
 import { weekSlotFilled, weekSlotShortfall } from "@/lib/weekly-campaigns/campaign-choices"
 import { weekKeyFor } from "@/lib/weekly-campaigns/schedule"
+import { ensureCampaignCaptionHashtags } from "@/lib/weekly-campaigns/social-hashtags"
 import {
   getLatestOpenBatch,
   getWeeklyCampaignBatch,
@@ -148,7 +149,7 @@ function campaignFromDraft(
     messageFormat: post.messageFormat,
     visualConcept: post.visualConcept.trim(),
     importantVisualDetails: post.importantVisualDetails,
-    caption: post.caption.trim(),
+    caption: ensureCampaignCaptionHashtags(post.caption.trim()),
     imageUrl: null,
     status: "planned",
     logoPlacement: "auto",

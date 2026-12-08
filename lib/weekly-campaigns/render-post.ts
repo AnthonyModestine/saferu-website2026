@@ -1,7 +1,8 @@
 import "server-only"
 
-import { generateSafetySocialCaption } from "@/lib/graphic-studio/social-caption"
 import { agencyCopyRules, agencyVoiceName, articleGoalLines } from "@/lib/weekly-campaigns/agency-voice"
+import { generateCampaignSocialCaption } from "@/lib/weekly-campaigns/social-caption"
+import { ensureCampaignCaptionHashtags } from "@/lib/weekly-campaigns/social-hashtags"
 import { focusCampaignPostOnArticle } from "@/lib/weekly-campaigns/focus-post"
 import { generateCampaignSafetyGraphic } from "@/lib/weekly-campaigns/generate-graphic"
 import { markCampaignPostsForRedo, REDO_IMAGE_NOTE } from "@/lib/weekly-campaigns/redo-images"
@@ -276,17 +277,18 @@ export async function renderWeeklyCampaignPost(opts: {
     latestPost.pendingGraphicPreview = null
     latestPost.renderCompletedAt = new Date().toISOString()
 
-    if (!latestPost.caption.trim()) {
-      const captionResult = await generateSafetySocialCaption({
-        topic: latestPost.topic,
-        headline: latestPost.headline,
-        message: latestPost.message,
-        agencyName: agencyVoiceName(latestCampaign.agencyAudience),
-        agencyVoiceBrief: `${articleGoalLines(latestCampaign)}\n${agencyCopyRules(latestCampaign.agencyAudience)}\nThe social message must serve the goal of this article and sound like that department wrote it.`,
-      })
-      if (captionResult.ok && captionResult.data.trim()) {
-        latestPost.caption = captionResult.data.trim()
-      }
+    // Always (re)write the social caption with OpenAI — agency voice, not SaferU ads.
+    const captionResult = await generateCampaignSocialCaption({
+      topic: latestPost.topic,
+      headline: latestPost.headline,
+      message: latestPost.message,
+      agencyName: agencyVoiceName(latestCampaign.agencyAudience),
+      agencyVoiceBrief: `${articleGoalLines(latestCampaign)}\n${agencyCopyRules(latestCampaign.agencyAudience)}\nThe social message must serve the goal of this article and sound like that department wrote it.`,
+    })
+    if (captionResult.ok && captionResult.data.trim()) {
+      latestPost.caption = ensureCampaignCaptionHashtags(captionResult.data.trim())
+    } else if (latestPost.caption.trim()) {
+      latestPost.caption = ensureCampaignCaptionHashtags(latestPost.caption)
     }
 
     latestPost.status = "ready"

@@ -11,6 +11,7 @@ import { weekKeyFor } from "@/lib/weekly-campaigns/schedule"
 import { gatherNationalCurrentEvents } from "@/lib/weekly-campaigns/current-events-search"
 import { campaignTimingText, offSeasonReason } from "@/lib/weekly-campaigns/season-fit"
 import { listWeeklyCampaignBatches, saveWeeklyCampaignBatch } from "@/lib/weekly-campaigns/store"
+import { ensureCampaignCaptionHashtags } from "@/lib/weekly-campaigns/social-hashtags"
 import type {
   CampaignCreativeBrief,
   CampaignTheme,
@@ -185,7 +186,7 @@ export async function planWeeklyCampaignBatch(): Promise<WeeklyCampaignBatch> {
       messageFormat: p.messageFormat,
       visualConcept: p.visualConcept.trim(),
       importantVisualDetails: p.importantVisualDetails.map((d) => d.trim()).filter(Boolean),
-      caption: p.caption.trim(),
+      caption: ensureCampaignCaptionHashtags(p.caption.trim()),
       imageUrl: null,
       status: "planned",
       logoPlacement: "auto",
