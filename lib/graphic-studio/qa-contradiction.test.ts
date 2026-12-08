@@ -227,6 +227,32 @@ describe("QA contradiction hardening", () => {
     assert.equal(guarded.pass, true)
   })
 
+  it("does not kill unbranded campaign art for a reserved empty logo corner", () => {
+    const raw = toInspection(
+      {
+        pass: false,
+        issues: ["Empty white logo placeholder box in the bottom-right corner"],
+        accidental_logo: true,
+        outcome: "critical_failure",
+        notes: [],
+        defects: [
+          {
+            category: "agency_branding",
+            severity: "critical",
+            description: "Empty white logo placeholder box in the bottom-right corner",
+            observation: "Reserved blank corner for branding",
+            location: "bottom-right",
+          },
+        ],
+      },
+      "test-model"
+    )
+    const guarded = applyLogoExpectationGuards(raw, false)
+    assert.equal(guarded.accidentalLogo, false)
+    assert.equal(guarded.defects.length, 0)
+    assert.equal(guarded.pass, true)
+  })
+
   it("demotes airbag icon mistaken as accidental logo when no agency logo expected", () => {
     const raw = toInspection(
       {
