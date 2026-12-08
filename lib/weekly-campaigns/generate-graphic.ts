@@ -9,7 +9,7 @@ import {
   resolveLogoTargetWidth,
 } from "@/lib/graphic-studio/logo-composite"
 import { GRAPHIC_WIDTH } from "@/lib/graphic-studio/constants"
-import { bufferToDataUrl, dataUrlToBuffer, loadLogoAsset } from "@/lib/graphic-studio/logo-assets"
+import { bufferToDataUrl, dataUrlToBuffer } from "@/lib/graphic-studio/logo-assets"
 import {
   campaignPictureLean,
   normalizeCampaignCreativeBrief,
@@ -40,7 +40,7 @@ export type CampaignGraphicResult = {
   logoSize: CampaignLogoSize
   /** True when SaferU branding is present on the final image. */
   logoComposited: true
-  /** How branding was finalized — prefer ai_reference. */
+  /** How branding was finalized — prefer programmatic_composite (exact asset). */
   logoSource: CampaignLogoSource
   generationModel?: string
   visualQaModel?: string
@@ -63,17 +63,15 @@ async function loadSaferuLogoBuffer(): Promise<Buffer> {
   return readFile(filePath)
 }
 
-/**
- * One Graphic Studio generation per post — same function, same logo edit path,
- * same prompt. Stay under the serverless limit so the next post can start.
- */
+/** Stay under the serverless limit so the next post can start. */
 const CAMPAIGN_GRAPHIC_DEADLINE_MS = 120_000
 
 /**
- * Weekly Campaigns graphic = Graphic Studio output.
- * Official SaferU logo is attached the same way a department logo is attached
- * in Graphic Studio (images.edit reference). No second regeneration, no
- * visibility reject, and no website logo paste.
+ * Weekly Campaigns graphic generation:
+ * 1. OpenAI designs the safety graphic with a reserved bottom corner (no logo drawing).
+ * 2. SaferU programmatically pastes the exact official `/images/saferu-logo.png`
+ *    into bottom-left or bottom-right — never an AI-redrawn/edited wordmark.
+ * Customer Graphic Studio is unchanged (still attaches department logos to the model).
  */
 export async function generateCampaignSafetyGraphic(opts: {
   campaign: WeeklyCampaign
@@ -81,18 +79,9 @@ export async function generateCampaignSafetyGraphic(opts: {
   logoPlacement?: CampaignLogoPlacement
   logoSize?: CampaignLogoSize
   revisionInstructions?: string
-  /** Batch weekLabel / createdAt for holiday-year date context. */
   weekLabel?: string | null
   createdAt?: string | null
-  /**
-   * @deprecated Preview force-fail header removed before Production.
-   * Kept as a no-op parameter so callers compile; only NODE_ENV=test hooks work.
-   */
   forceProviderFailure?: boolean
-  /**
-   * Allow last-resort sharp composite when AI branding fails twice.
-   * Default true so generation does not brick; result is flagged clearly.
-   */
   allowProgrammaticLastResort?: boolean
 }): Promise<CampaignGraphicResult> {
   if (consumeCampaignGraphicTestForceFail()) {
@@ -119,14 +108,17 @@ export async function generateCampaignSafetyGraphic(opts: {
         ? "bottom-right"
         : "bottom-left"
 
-  const logo = await loadLogoAsset(SAFERU_CAMPAIGN_LOGO_PATH)
-  if (!logo) {
+  let logo: Buffer
+  try {
+    logo = await loadSaferuLogoBuffer()
+  } catch {
     return {
       ok: false,
       reason: "logo_missing",
       detail: "SaferU logo asset could not be loaded for branding",
     }
   }
+
   const brief = normalizeCampaignCreativeBrief({
     ...opts.campaign,
     weekLabel: opts.weekLabel,
@@ -135,18 +127,18 @@ export async function generateCampaignSafetyGraphic(opts: {
   const revision =
     opts.revisionInstructions?.trim() || opts.post.revisionInstructions?.trim() || ""
   const visualNotes = [
-    `DESIGN: You choose the layout and composition. For this post, lean toward ${campaignPictureLean(opts.post.id)}. A cartoon or a light joke is welcome when it teaches the lesson, such as an elf getting pulled over. A straight scene is welcome when that teaches it better. Do not make every graphic in the campaign the same kind of picture.`,
+    `DESIGN: You choose the layout and composition. For this post, lean toward ${campaignPictureLean(opts.post.id)}. A cartoon or a light joke is welcome when it teaches the lesson. A straight scene is welcome when that teaches it better. Do not make every graphic in the campaign the same kind of picture.`,
     `Do not copy one template across the campaign. This post should look like its own graphic.`,
     `TYPE SIZE: The headline and the full safety message must be large enough to read on a phone. Do not shrink the message into small print.`,
     `SAFETY FOCUS: The picture and the words are about this article, not a generic version of the lesson.`,
     `ARTICLE: ${opts.campaign.title}`,
     `ARTICLE GOAL: ${opts.campaign.summary}`,
     `WHY THIS WEEK: ${opts.campaign.whyThisWeek}`,
-    `WORDS: Print the headline and message exactly. You choose how they sit. The words can teach a little more than a slogan, such as why the action matters. A resident has a couple of seconds. A couple of tips is fine. Do not overload the graphic or add tips that are not in the message. If the words include [agency name], print that placeholder. Do not replace it with a city or department. Do not print a state, city, or region, even if the article names one. Say our area when the words do.`,
+    `WORDS: Print the headline and message exactly. You choose how they sit. The words can teach a little more than a slogan. A resident has a couple of seconds. Do not overload the graphic. If the words include [agency name], print that placeholder. Do not replace it with a city or department. Do not print a state, city, or region.`,
     `SEASON: ${brief.holidaySeasonalContext}`,
     `AUDIENCE: ${opts.campaign.agencyAudience || "general public safety agencies"}`,
-    `LOGO: place the attached SaferU wordmark once in the ${reserveCorner} corner. Recolor it — white, black, or another color that fits the picture — when that makes it easier to see. Do not put a white box or any plate behind it. Do not draw a second logo.`,
-    `AVOID: commercial logos, invented badges, cropped type.`,
+    `BRANDING RESERVE: Leave clear empty space in the ${reserveCorner} corner for the official SaferU logo. Do NOT draw, paint, invent, or approximate any SaferU logo, wordmark, badge, or brand mark — SaferU pastes the exact logo file after you finish.`,
+    `AVOID: commercial logos, invented badges, cropped type, fake SaferU branding.`,
     revision ? `REVISION: ${revision}` : "",
   ]
     .filter(Boolean)
@@ -154,6 +146,7 @@ export async function generateCampaignSafetyGraphic(opts: {
   const visualConcept =
     opts.post.visualConcept?.trim() || opts.post.topic?.trim() || opts.post.headline
 
+  // No agencyLogoUrl — OpenAI must not redraw the SaferU mark.
   const graphic = await generateSafetyGraphic({
     approvedHeadline: opts.post.headline,
     approvedMessage: opts.post.message,
@@ -162,15 +155,12 @@ export async function generateCampaignSafetyGraphic(opts: {
     importantVisualDetails: opts.post.importantVisualDetails,
     visualNotes,
     style: "Choose the strongest design for this lesson",
-    agencyLogoUrl: SAFERU_CAMPAIGN_LOGO_PATH,
+    agencyLogoUrl: null,
+    reserveBrandCorner: reserveCorner,
     topic: opts.post.topic,
     audience: "General Community",
     deadlineMs: CAMPAIGN_GRAPHIC_DEADLINE_MS,
-    logoCorner: reserveCorner,
     imageModel: campaignImageModel(),
-    expectedLogoName: "SaferU",
-    keepModelGraphic: true,
-    adaptLogoColor: true,
     glanceableCopy: true,
   })
 
@@ -181,45 +171,69 @@ export async function generateCampaignSafetyGraphic(opts: {
       detail: graphic.detail || "Graphic generation failed",
     }
   }
-  if (!graphic.data.logoApplied || !graphic.data.imageDataUrl) {
+  if (!graphic.data.imageDataUrl) {
     return {
       ok: false,
-      reason: "logo_missing",
-      detail: "Graphic Studio did not receive the official SaferU logo.",
+      reason: "invalid_image",
+      detail: "Generated graphic missing image data",
     }
   }
 
-  const buffer = dataUrlToBuffer(graphic.data.imageDataUrl)
-  if (!buffer) {
+  const unbrandedBuffer = dataUrlToBuffer(graphic.data.imageDataUrl)
+  if (!unbrandedBuffer) {
     return { ok: false, reason: "invalid_image", detail: "Generated graphic could not be decoded" }
   }
 
+  const targetW = resolveLogoTargetWidth(GRAPHIC_WIDTH, logoSize)
+  const resolved =
+    requested === "auto"
+      ? await chooseAutoLogoPlacement(
+          unbrandedBuffer,
+          targetW,
+          Math.round(targetW * 0.45),
+          45
+        )
+      : reserveCorner
+
+  // Exact official PNG — no plate/square backdrop.
+  const brandedBuffer = await compositeAgencyLogo(unbrandedBuffer, logo, {
+    placement: resolved,
+    size: logoSize,
+    contrastTreatment: false,
+    scrubUnderlay: true,
+  })
+
   const idBase = `${opts.campaign.id}-${opts.post.id}-${Date.now().toString(36)}`
-  const brandedStored = await storeGraphicStudioImageFromDataUrl(
-    `${idBase}-branded`,
-    bufferToDataUrl(buffer)
-  )
+  const [unbrandedStored, brandedStored] = await Promise.all([
+    storeGraphicStudioImageFromDataUrl(
+      `${idBase}-unbranded`,
+      bufferToDataUrl(unbrandedBuffer)
+    ),
+    storeGraphicStudioImageFromDataUrl(
+      `${idBase}-branded`,
+      bufferToDataUrl(brandedBuffer)
+    ),
+  ])
 
   return {
     ok: true,
     brandedImageUrl: brandedStored.url,
-    unbrandedImageUrl: null,
-    logoPlacement: reserveCorner,
-    logoPlacementResolved: reserveCorner,
+    unbrandedImageUrl: unbrandedStored.url,
+    logoPlacement: requested === "auto" ? "auto" : resolved,
+    logoPlacementResolved: resolved,
     logoSize,
     logoComposited: true,
-    logoSource: "ai_reference",
+    logoSource: "programmatic_composite",
     generationModel: graphic.data.generationModel,
     corrections: graphic.data.correctionsAttempted || 0,
     qaPassed: graphic.data.qaPassed,
     reviewWarning: null,
-    logoVisibilityReason: "model_placed_attached_logo",
+    logoVisibilityReason: "saferu_pasted_official_logo",
   }
 }
 
 /**
- * @deprecated Prefer AI regenerate. Re-composite only for emergency recovery of
- * an existing unbranded base — callers must surface the last-resort flag.
+ * Re-apply the exact SaferU logo to an existing unbranded base (no AI call).
  */
 export async function rebrandCampaignGraphic(opts: {
   unbrandedImageUrl: string
@@ -232,7 +246,7 @@ export async function rebrandCampaignGraphic(opts: {
       brandedImageUrl: string
       logoPlacementResolved: "bottom-left" | "bottom-right"
       logoSize: CampaignLogoSize
-      logoSource: "programmatic_composite_last_resort"
+      logoSource: "programmatic_composite"
     }
   | { ok: false; detail: string }
 > {
@@ -273,6 +287,7 @@ export async function rebrandCampaignGraphic(opts: {
       placement: resolved,
       size: logoSize,
       contrastTreatment: false,
+      scrubUnderlay: true,
     })
     const stored = await storeGraphicStudioImageFromDataUrl(
       `${opts.storageId}-rebrand-${Date.now().toString(36)}`,
@@ -283,7 +298,7 @@ export async function rebrandCampaignGraphic(opts: {
       brandedImageUrl: stored.url,
       logoPlacementResolved: resolved,
       logoSize,
-      logoSource: "programmatic_composite_last_resort",
+      logoSource: "programmatic_composite",
     }
   } catch (err) {
     return {

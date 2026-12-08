@@ -38,11 +38,16 @@ export type CampaignIntendedPublishPreset =
 
 export type CampaignLogoPlacement = "bottom-left" | "bottom-right" | "auto"
 
-/** SaferU logo scale hint for AI placement / last-resort composite. Medium (~16% visible width) is the default. */
+/** SaferU logo scale for programmatic composite. Medium (~16% visible width) is the default. */
 export type CampaignLogoSize = "small" | "medium" | "large"
 
-/** How SaferU branding landed on the final graphic. Prefer ai_reference. */
+/**
+ * How SaferU branding landed on the final graphic.
+ * Prefer programmatic_composite — exact official PNG pasted by SaferU (OpenAI must not redraw it).
+ * ai_reference / last_resort remain for older drafts.
+ */
 export type CampaignLogoSource =
+  | "programmatic_composite"
   | "ai_reference"
   | "programmatic_composite_last_resort"
 
@@ -116,7 +121,7 @@ export type WeeklyCampaignPost = {
   graphicStale?: boolean
   /** SaferU branding present on the current imageUrl (AI or last-resort). */
   logoComposited?: boolean
-  /** How branding was applied — prefer ai_reference; last-resort is flagged. */
+  /** How branding was applied — prefer programmatic_composite (exact asset). */
   logoSource?: CampaignLogoSource
   /** Image model that produced the current graphic. */
   imageModel?: string

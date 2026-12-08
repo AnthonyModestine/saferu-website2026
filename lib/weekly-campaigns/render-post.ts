@@ -269,7 +269,7 @@ export async function renderWeeklyCampaignPost(opts: {
     latestPost.graphicStale = false
     if (graphic.logoSource === "programmatic_composite_last_resort") {
       console.warn(
-        `[weekly-campaigns] Post ${latestPost.id} used last-resort programmatic logo overlay` +
+        `[weekly-campaigns] Post ${latestPost.id} used last-resort logo overlay` +
           (graphic.reviewWarning ? `: ${graphic.reviewWarning}` : "")
       )
     }
