@@ -179,7 +179,7 @@ export async function POST(request: Request) {
     const logoWarning = !agencyLogoUrl
       ? "This graphic was created without an agency logo. Add your logo in Agency Settings so future graphics include your branding."
       : !logoApplied
-        ? "Your agency logo could not be loaded, so this graphic was created without it. Check your logo in Agency Settings."
+        ? "Your agency logo could not be applied to this graphic. Check your logo file in Agency Settings, then try again or edit this graphic."
         : null
 
     const graphicId = crypto.randomUUID()

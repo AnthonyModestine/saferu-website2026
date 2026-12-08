@@ -116,17 +116,18 @@ export async function reviseSafetyGraphicBuffer(opts: {
     if (!b64) return { ok: false, reason: "empty_response" }
 
     let buffer = Buffer.from(b64, "base64")
+    let pastedExactLogo = false
     if (lockExactLogo && opts.logo) {
       try {
         buffer = await pasteExactLogo(buffer, opts.logo)
+        pastedExactLogo = true
       } catch (err) {
+        // Keep the revised artwork — caller can warn that branding is missing.
         const detail = err instanceof Error ? err.message : String(err)
-        console.error("[graphic-studio/revise] logo composite failed:", detail)
-        return {
-          ok: false,
-          reason: "openai_error",
-          detail: "Could not place the agency logo file on the graphic.",
-        }
+        console.error(
+          "[graphic-studio/revise] logo composite failed; delivering unbranded revision:",
+          detail
+        )
       }
     }
 
@@ -134,7 +135,11 @@ export async function reviseSafetyGraphicBuffer(opts: {
       ok: true,
       data: {
         buffer,
-        model: lockExactLogo ? `${model}+revise+exact-logo` : `${model}+revise`,
+        model: pastedExactLogo
+          ? `${model}+revise+exact-logo`
+          : lockExactLogo
+            ? `${model}+revise+logo-pending`
+            : `${model}+revise`,
       },
     }
   } catch (err) {

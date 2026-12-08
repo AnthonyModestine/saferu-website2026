@@ -6,6 +6,8 @@
 import assert from "node:assert/strict"
 import { describe, it } from "node:test"
 import {
+  customerGraphicReviewFallback,
+  inspectionHasHardSafetyBlock,
   inspectionIsShipable,
   inspectionNeedsCorrection,
   inspectionUnavailable,
@@ -52,5 +54,36 @@ describe("graphic inspection outcomes", () => {
       inspectedAt: new Date().toISOString(),
     }
     assert.equal(inspectionIsShipable(inspection), true)
+  })
+
+  it("customer fallback delivers soft QA with charge, hard safety without charge", () => {
+    const unavailable = makeUnavailableInspection("gpt-4o-mini", "timeout")
+    const soft = customerGraphicReviewFallback(unavailable)
+    assert.equal(soft.billable, true)
+    assert.match(soft.warning, /quality check/i)
+
+    const branding = makeCriticalInspection("gpt-4o-mini", [
+      {
+        category: "agency_branding",
+        severity: "critical",
+        description: "Logo looks slightly soft",
+      },
+    ])
+    assert.equal(inspectionHasHardSafetyBlock(branding), false)
+    const brandingFallback = customerGraphicReviewFallback(branding)
+    assert.equal(brandingFallback.billable, true)
+    assert.match(brandingFallback.warning, /Review required/i)
+
+    const unsafe = makeCriticalInspection("gpt-4o-mini", [
+      {
+        category: "safety_accuracy",
+        severity: "critical",
+        description: "Shows water on a grease fire as recommended",
+      },
+    ])
+    assert.equal(inspectionHasHardSafetyBlock(unsafe), true)
+    const unsafeFallback = customerGraphicReviewFallback(unsafe)
+    assert.equal(unsafeFallback.billable, false)
+    assert.match(unsafeFallback.warning, /not charged/i)
   })
 })

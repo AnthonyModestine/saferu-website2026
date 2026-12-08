@@ -11,6 +11,7 @@ import {
   MIN_USABLE_GRAPHIC_BYTES,
 } from "@/lib/graphic-studio/graphic-billing"
 import {
+  customerGraphicReviewFallback,
   inspectionIsShipable,
   inspectionIsTextOnlyIssue,
   inspectionNeedsCorrection,
@@ -63,6 +64,41 @@ function graphicIsDeliverable(buffer: Buffer | null | undefined): buffer is Buff
   return Boolean(buffer && buffer.length >= MIN_USABLE_GRAPHIC_BYTES)
 }
 
+function deliverWithReview(
+  buffer: Buffer,
+  opts: {
+    model: string
+    prompt: string
+    corrections: number
+    logoApplied: boolean
+    inspection: GraphicInspection
+    billable: boolean
+    warning: string
+    textFidelityReason: GeneratedSafetyGraphic["textFidelityReason"]
+  }
+): AiResult<GeneratedSafetyGraphic> {
+  console.warn(
+    `[graphic-studio] Delivering with review warning (${opts.textFidelityReason}); billable=${opts.billable}`
+  )
+  return {
+    ok: true,
+    data: {
+      imageDataUrl: bufferToDataUrl(buffer),
+      generationModel: opts.model,
+      qaPassed: false,
+      qaIssues: opts.inspection.issues,
+      inspectionOutcome: opts.inspection.outcome,
+      promptUsed: opts.prompt,
+      correctionsAttempted: opts.corrections,
+      logoApplied: opts.logoApplied,
+      reviewWarning: opts.warning,
+      billable: opts.billable,
+      textFidelityReason: opts.textFidelityReason,
+      unverifiedAssetPreserved: opts.inspection.outcome === "inspection_unavailable",
+    },
+  }
+}
+
 export async function generateSafetyGraphic(opts: {
   approvedHeadline: string
   approvedMessage: string
@@ -109,9 +145,11 @@ export async function generateSafetyGraphic(opts: {
   const logo = await loadLogoAsset(opts.agencyLogoUrl)
   let lastIssues: string[] = []
   let lastOutcome: GraphicInspection["outcome"] | undefined
+  let lastInspection: GraphicInspection | null = null
   let lastBuffer: Buffer | null = null
   let lastModel = resolveImageModelAndQuality().model
   let lastPrompt = ""
+  let lastLogoApplied = Boolean(logo)
   let correctionsUsed = 0
   const started = Date.now()
   const deadlineMs = opts.deadlineMs ?? GENERATION_DEADLINE_MS
@@ -145,16 +183,43 @@ export async function generateSafetyGraphic(opts: {
     lastModel = artworkResult.data.model
     lastBuffer = buffer
     lastPrompt = artworkResult.data.promptUsed
+    lastLogoApplied =
+      typeof artworkResult.data.logoApplied === "boolean"
+        ? artworkResult.data.logoApplied
+        : Boolean(logo)
 
     let inspectionResult = await qaSafetyGraphicInspection({
       artwork: buffer,
       approvedHeadline: opts.approvedHeadline,
       approvedMessage: opts.approvedMessage,
-      hasLogo: Boolean(logo),
+      hasLogo: lastLogoApplied,
       expectedLogoName: opts.expectedLogoName,
-      logoPlacedBySaferU: Boolean(logo) && !opts.adaptLogoColor,
+      logoPlacedBySaferU: lastLogoApplied && !opts.adaptLogoColor,
     })
     if (!inspectionResult.ok) {
+      // Rare hard QA transport failure — still keep artwork for the customer.
+      if (graphicIsDeliverable(buffer) && !opts.keepModelGraphic) {
+        return deliverWithReview(buffer, {
+          model: lastModel,
+          prompt: lastPrompt,
+          corrections: correctionsUsed,
+          logoApplied: lastLogoApplied,
+          inspection: {
+            outcome: "inspection_unavailable",
+            pass: false,
+            accidentalLogo: false,
+            defects: [],
+            issues: [inspectionResult.detail || "Quality inspection failed."],
+            notes: [],
+            model: lastModel,
+            inspectedAt: new Date().toISOString(),
+          },
+          billable: true,
+          warning:
+            "Review required — SaferU could not finish the automatic quality check on this graphic. Read every word and check the picture carefully before posting.",
+          textFidelityReason: "unverified",
+        })
+      }
       return {
         ok: false,
         reason: "qa_failed",
@@ -165,6 +230,7 @@ export async function generateSafetyGraphic(opts: {
     let inspection = inspectionResult.data
     lastIssues = inspection.issues
     lastOutcome = inspection.outcome
+    lastInspection = inspection
 
     if (opts.keepModelGraphic && graphicIsDeliverable(buffer)) {
       return {
@@ -177,7 +243,7 @@ export async function generateSafetyGraphic(opts: {
           inspectionOutcome: inspection.outcome,
           promptUsed: lastPrompt,
           correctionsAttempted: 0,
-          logoApplied: Boolean(logo),
+          logoApplied: lastLogoApplied,
           reviewWarning: null,
           billable: true,
           textFidelityReason: inspectionIsShipable(inspection) ? "verified" : "unverified",
@@ -214,19 +280,24 @@ export async function generateSafetyGraphic(opts: {
       buffer = revised.data.buffer
       lastBuffer = buffer
       lastModel = revised.data.model
+      // Exact-logo revise re-pastes; model string includes +exact-logo when paste succeeded.
+      if (Boolean(logo) && !opts.adaptLogoColor) {
+        lastLogoApplied = /exact-logo/i.test(revised.data.model) || lastLogoApplied
+      }
 
       inspectionResult = await qaSafetyGraphicInspection({
         artwork: buffer,
         approvedHeadline: opts.approvedHeadline,
         approvedMessage: opts.approvedMessage,
-        hasLogo: Boolean(logo),
+        hasLogo: lastLogoApplied,
         expectedLogoName: opts.expectedLogoName,
-        logoPlacedBySaferU: Boolean(logo) && !opts.adaptLogoColor,
+        logoPlacedBySaferU: lastLogoApplied && !opts.adaptLogoColor,
       })
       if (!inspectionResult.ok) break
       inspection = inspectionResult.data
       lastIssues = inspection.issues
       lastOutcome = inspection.outcome
+      lastInspection = inspection
     }
 
     if (inspectionIsShipable(inspection)) {
@@ -240,7 +311,7 @@ export async function generateSafetyGraphic(opts: {
           inspectionOutcome: inspection.outcome,
           promptUsed: lastPrompt,
           correctionsAttempted: correctionsUsed,
-          logoApplied: Boolean(logo),
+          logoApplied: lastLogoApplied,
           reviewWarning: null,
           billable: true,
           textFidelityReason: "verified",
@@ -253,25 +324,16 @@ export async function generateSafetyGraphic(opts: {
     // charge when the wording is confirmed materially wrong (caller abandons the reservation).
     if (inspectionIsTextOnlyIssue(inspection) && graphicIsDeliverable(buffer)) {
       const decision = graphicTextReviewDecision(inspection)
-      console.warn(
-        `[graphic-studio] Delivering with review warning (${decision.reason}); billable=${decision.billable}`
-      )
-      return {
-        ok: true,
-        data: {
-          imageDataUrl: bufferToDataUrl(buffer),
-          generationModel: lastModel,
-          qaPassed: false,
-          qaIssues: inspection.issues,
-          inspectionOutcome: inspection.outcome,
-          promptUsed: lastPrompt,
-          correctionsAttempted: correctionsUsed,
-          logoApplied: Boolean(logo),
-          reviewWarning: decision.warning,
-          billable: decision.billable,
-          textFidelityReason: decision.reason,
-        },
-      }
+      return deliverWithReview(buffer, {
+        model: lastModel,
+        prompt: lastPrompt,
+        corrections: correctionsUsed,
+        logoApplied: lastLogoApplied,
+        inspection,
+        billable: decision.billable,
+        warning: decision.warning || "Review required — check the wording before posting.",
+        textFidelityReason: decision.reason,
+      })
     }
 
     if (inspectionUnavailable(inspection)) {
@@ -280,6 +342,20 @@ export async function generateSafetyGraphic(opts: {
         inspection.issues.join("; ")
       )
       if (attempt < MAX_GENERATION_ATTEMPTS && timeLeft() > 30_000) continue
+      // Final attempt: deliver rather than blank paid artwork.
+      if (graphicIsDeliverable(buffer)) {
+        const fallback = customerGraphicReviewFallback(inspection)
+        return deliverWithReview(buffer, {
+          model: lastModel,
+          prompt: lastPrompt,
+          corrections: correctionsUsed,
+          logoApplied: lastLogoApplied,
+          inspection,
+          billable: fallback.billable,
+          warning: fallback.warning,
+          textFidelityReason: fallback.textFidelityReason,
+        })
+      }
       break
     }
 
@@ -288,9 +364,60 @@ export async function generateSafetyGraphic(opts: {
       inspection.issues.join("; ") || inspection.outcome
     )
     if (attempt < MAX_GENERATION_ATTEMPTS && timeLeft() > 30_000) continue
+
+    // Exhausted retries: still deliver usable artwork with a review warning.
+    if (graphicIsDeliverable(buffer)) {
+      const fallback = customerGraphicReviewFallback(inspection)
+      return deliverWithReview(buffer, {
+        model: lastModel,
+        prompt: lastPrompt,
+        corrections: correctionsUsed,
+        logoApplied: lastLogoApplied,
+        inspection,
+        billable: fallback.billable,
+        warning: fallback.warning,
+        textFidelityReason: fallback.textFidelityReason,
+      })
+    }
   }
 
-  void lastBuffer
+  // Deadline / attempt exhaustion with a usable buffer from an earlier attempt.
+  if (graphicIsDeliverable(lastBuffer) && lastInspection) {
+    const fallback = customerGraphicReviewFallback(lastInspection)
+    return deliverWithReview(lastBuffer, {
+      model: lastModel,
+      prompt: lastPrompt,
+      corrections: correctionsUsed,
+      logoApplied: lastLogoApplied,
+      inspection: lastInspection,
+      billable: fallback.billable,
+      warning: fallback.warning,
+      textFidelityReason: fallback.textFidelityReason,
+    })
+  }
+
+  if (graphicIsDeliverable(lastBuffer)) {
+    return deliverWithReview(lastBuffer, {
+      model: lastModel,
+      prompt: lastPrompt,
+      corrections: correctionsUsed,
+      logoApplied: lastLogoApplied,
+      inspection: {
+        outcome: lastOutcome || "inspection_unavailable",
+        pass: false,
+        accidentalLogo: false,
+        defects: [],
+        issues: lastIssues,
+        notes: [],
+        model: lastModel,
+        inspectedAt: new Date().toISOString(),
+      },
+      billable: true,
+      warning:
+        "Review required — SaferU could not finish verifying this graphic. Check it carefully before posting.",
+      textFidelityReason: "unverified",
+    })
+  }
 
   if (lastOutcome === "inspection_unavailable") {
     return {

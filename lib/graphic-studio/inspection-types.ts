@@ -118,6 +118,62 @@ export function inspectionUnavailable(inspection: GraphicInspection): boolean {
   return inspection.outcome === "inspection_unavailable"
 }
 
+/** Confirmed unsafe-practice recommendation — deliver for edit, but do not charge. */
+export function inspectionHasHardSafetyBlock(inspection: GraphicInspection): boolean {
+  return inspection.defects.some(
+    (d) => d.category === "safety_accuracy" && d.severity === "critical"
+  )
+}
+
+/**
+ * Customer Graphic Studio: after corrections are exhausted, decide whether to still
+ * hand the customer a usable graphic (with a review warning) instead of blanking it.
+ * Hard safety blocks are delivered but not billable. Soft QA / unavailable → deliver + bill.
+ */
+export function customerGraphicReviewFallback(
+  inspection: GraphicInspection
+): {
+  billable: boolean
+  warning: string
+  textFidelityReason: "unverified" | "possible_text_issue" | "materially_wrong_text"
+} {
+  if (inspectionUnavailable(inspection)) {
+    return {
+      billable: true,
+      textFidelityReason: "unverified",
+      warning:
+        "Review required — SaferU could not finish the automatic quality check on this graphic. Read every word and check the picture carefully before posting.",
+    }
+  }
+
+  if (inspectionHasHardSafetyBlock(inspection)) {
+    const detail =
+      inspection.defects
+        .filter((d) => d.category === "safety_accuracy" && d.severity === "critical")
+        .map((d) => d.description)
+        .join(" ") || "Possible unsafe depiction"
+    const clipped = detail.length > 200 ? `${detail.slice(0, 197)}…` : detail
+    return {
+      billable: false,
+      textFidelityReason: "materially_wrong_text",
+      warning:
+        `Review required — do not post this graphic as is. SaferU flagged a possible safety problem (${clipped}). ` +
+        `You were not charged. Use an edit to fix it, or generate again.`,
+    }
+  }
+
+  const issues = (inspection.issues || []).filter(Boolean).join("; ")
+  const clipped =
+    issues.length > 200 ? `${issues.slice(0, 197)}…` : issues || "quality review notes"
+  return {
+    billable: true,
+    textFidelityReason: "possible_text_issue",
+    warning:
+      `Review required — automatic quality review flagged this graphic (${clipped}). ` +
+      `Check it carefully before posting, or use an edit to fix it.`,
+  }
+}
+
 export function makeUnavailableInspection(model: string, detail?: string): GraphicInspection {
   return {
     outcome: "inspection_unavailable",

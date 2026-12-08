@@ -18,7 +18,13 @@ type ImageUsage = {
   input_tokens_details?: { image_tokens?: number; text_tokens?: number }
 }
 
-type GeneratedArtwork = { buffer: Buffer; model: string; usage?: ImageUsage }
+type GeneratedArtwork = {
+  buffer: Buffer
+  model: string
+  usage?: ImageUsage
+  /** True only when the exact agency logo file was pasted onto the artwork. */
+  logoApplied?: boolean
+}
 
 async function generateArtworkTextOnly(
   prompt: string,
@@ -155,7 +161,12 @@ export async function generateSafetyArtwork(opts: {
     // Recolor / model-placed path only (campaigns). Customer path uses paste-after below.
     if (opts.logo && !lockExactLogo) {
       const withLogo = await generateArtworkWithLogo(prompt, opts.logo, openai, model, quality)
-      if (withLogo) return { ok: true, data: { ...withLogo, promptUsed: prompt } }
+      if (withLogo) {
+        return {
+          ok: true,
+          data: { ...withLogo, logoApplied: true, promptUsed: prompt },
+        }
+      }
       return {
         ok: false,
         reason: "openai_error",
@@ -180,6 +191,7 @@ export async function generateSafetyArtwork(opts: {
           scrubUnderlay: true,
         })
         artwork.model = `${artwork.model}+exact-logo`
+        artwork.logoApplied = true
       } catch (compositeErr) {
         // Scrub can fail on odd corner samples — paste without scrub rather than blanking.
         console.warn(
@@ -193,14 +205,15 @@ export async function generateSafetyArtwork(opts: {
             scrubUnderlay: false,
           })
           artwork.model = `${artwork.model}+exact-logo`
+          artwork.logoApplied = true
         } catch (retryErr) {
+          // Keep the model graphic — customer still gets artwork; route warns about logo.
           const detail = retryErr instanceof Error ? retryErr.message : String(retryErr)
-          console.error("[graphic-studio/generate-image] logo composite failed:", detail)
-          return {
-            ok: false,
-            reason: "openai_error",
-            detail: "Could not place the agency logo file on the graphic.",
-          }
+          console.error(
+            "[graphic-studio/generate-image] logo composite failed; delivering unbranded artwork:",
+            detail
+          )
+          artwork.logoApplied = false
         }
       }
     }
