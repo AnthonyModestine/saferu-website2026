@@ -13,8 +13,10 @@ import {
   chooseAutoLogoPlacement,
   compositeAgencyLogo,
   getVisibleLogoBounds,
+  knockOutSolidLogoBackdrop,
   LOGO_MARGIN_LEFT,
   LOGO_VISIBLE_WIDTH_FRACTIONS,
+  measureLogoTransparencyRatio,
   resolveLogoTargetWidth,
 } from "@/lib/graphic-studio/logo-composite"
 
@@ -185,5 +187,71 @@ describe("visible logo bounds sizing", () => {
       .toBuffer()
     const pick = await chooseAutoLogoPlacement(artwork, 300, 120, 40)
     assert.equal(pick, "bottom-right")
+  })
+})
+
+describe("transparent logo paste — no blur plate", () => {
+  it("scrubUnderlay does not darken transparent pixels beside the mark", async () => {
+    const sharp = await getSharp()
+    // Bright red canvas — any rectangular scrub plate would muddy these pixels.
+    const artwork = await solidPng(GRAPHIC_WIDTH, GRAPHIC_HEIGHT, { r: 220, g: 30, b: 40 })
+    // Shield-like: opaque blue core with large transparent padding (true alpha PNG).
+    const logo = await paddedLogo(400, 400, 160, 180, { r: 0, g: 50, b: 140 })
+    const ratio = await measureLogoTransparencyRatio(logo)
+    assert.ok(ratio > 0.5, `expected mostly transparent logo, got ratio=${ratio}`)
+
+    const composed = await compositeAgencyLogo(artwork, logo, {
+      placement: "bottom-right",
+      size: "medium",
+      contrastTreatment: false,
+      scrubUnderlay: true,
+    })
+
+    const targetW = resolveLogoTargetWidth(GRAPHIC_WIDTH, "medium")
+    // Sample just outside the expected logo box (left of the paste), still in the
+    // old scrub pad zone that previously left a murky rectangle.
+    const probeLeft = GRAPHIC_WIDTH - Math.max(56, LOGO_MARGIN_RIGHT) - targetW - 12
+    const probeTop = GRAPHIC_HEIGHT - Math.max(56, LOGO_MARGIN_BOTTOM) - Math.round(targetW * 0.55)
+    const sample = await sharp(composed)
+      .extract({
+        left: Math.max(0, probeLeft),
+        top: Math.max(0, Math.min(probeTop, GRAPHIC_HEIGHT - 2)),
+        width: 1,
+        height: 1,
+      })
+      .raw()
+      .toBuffer()
+    assert.ok(
+      sample[0]! > 190 && sample[1]! < 60 && sample[2]! < 70,
+      `transparent region must keep bright red scene, got rgb(${sample[0]},${sample[1]},${sample[2]})`
+    )
+  })
+
+  it("knockOutSolidLogoBackdrop clears white rectangular mats", async () => {
+    const sharp = await getSharp()
+    const white = await solidPng(240, 160, { r: 255, g: 255, b: 255 })
+    const mark = await solidPng(80, 60, { r: 10, g: 40, b: 120 })
+    const onWhite = await sharp(white)
+      .composite([{ input: mark, left: 80, top: 50 }])
+      .png()
+      .toBuffer()
+
+    const before = await measureLogoTransparencyRatio(onWhite)
+    assert.ok(before < 0.02, "fixture should start opaque")
+
+    const result = await knockOutSolidLogoBackdrop(onWhite)
+    assert.equal(result.knockedOut, true)
+    const after = await measureLogoTransparencyRatio(result.buffer)
+    assert.ok(after > 0.4, `expected white mat removed, transparency=${after}`)
+
+    // Opaque mark center should remain.
+    const bounds = await getVisibleLogoBounds(result.buffer)
+    assert.ok(bounds.width <= 100 && bounds.height <= 80)
+  })
+
+  it("leaves already-transparent logos unchanged by knock-out", async () => {
+    const logo = await paddedLogo(200, 120, 60, 40, { r: 200, g: 0, b: 0 })
+    const result = await knockOutSolidLogoBackdrop(logo)
+    assert.equal(result.knockedOut, false)
   })
 })

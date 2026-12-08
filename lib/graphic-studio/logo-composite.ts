@@ -56,10 +56,17 @@ export type LogoCompositeOptions = {
    */
   useLegacyMaxBox?: boolean
   /**
-   * Cover the corner before the real logo is pasted so a logo the image
-   * model drew cannot show through transparent parts of the official file.
+   * Cover model-drawn fake logos under the *opaque* pixels of the official
+   * file before paste. Never paints a rectangular blur plate — scrub is
+   * always masked to the logo alpha. Transparent logos keep true scene
+   * pixels in clear areas.
    */
   scrubUnderlay?: boolean
+  /**
+   * When true (default), try to knock out a uniform white/solid backdrop
+   * on otherwise-opaque logo uploads so only the mark remains.
+   */
+  knockOutSolidBackdrop?: boolean
 }
 
 export function resolveLogoTargetWidth(
@@ -147,6 +154,151 @@ async function trimLogoToVisibleBounds(logo: Buffer): Promise<{
     .png()
     .toBuffer()
   return { buffer, bounds }
+}
+
+/** Fraction of pixels with alpha below threshold — true PNG transparency. */
+export async function measureLogoTransparencyRatio(
+  logo: Buffer,
+  alphaThreshold = 16
+): Promise<number> {
+  const sharp = await getSharp()
+  const { data, info } = await sharp(logo)
+    .ensureAlpha()
+    .raw()
+    .toBuffer({ resolveWithObject: true })
+  const n = info.width * info.height
+  if (n <= 0) return 0
+  let clear = 0
+  for (let i = 0; i < n; i++) {
+    if (data[i * 4 + 3]! <= alphaThreshold) clear += 1
+  }
+  return clear / n
+}
+
+function colorDistance(
+  r1: number,
+  g1: number,
+  b1: number,
+  r2: number,
+  g2: number,
+  b2: number
+): number {
+  const dr = r1 - r2
+  const dg = g1 - g2
+  const db = b1 - b2
+  return Math.sqrt(dr * dr + dg * dg + db * db)
+}
+
+/**
+ * Knock out a uniform solid backdrop (white or colored) that touches the
+ * edges of an otherwise-opaque logo upload. Logos that already have real
+ * transparency are left untouched. Edge-connected flood only — interior
+ * whites that are part of the mark are preserved when not edge-connected.
+ */
+export async function knockOutSolidLogoBackdrop(logo: Buffer): Promise<{
+  buffer: Buffer
+  knockedOut: boolean
+}> {
+  const transparency = await measureLogoTransparencyRatio(logo)
+  // Already a real transparent asset — do not alter.
+  if (transparency >= 0.08) {
+    return { buffer: logo, knockedOut: false }
+  }
+
+  const sharp = await getSharp()
+  const { data, info } = await sharp(logo)
+    .ensureAlpha()
+    .raw()
+    .toBuffer({ resolveWithObject: true })
+  const width = info.width
+  const height = info.height
+  const n = width * height
+  if (n < 16) return { buffer: logo, knockedOut: false }
+
+  // Sample edge pixels for a dominant backdrop color.
+  const edgeIdx: number[] = []
+  for (let x = 0; x < width; x++) {
+    edgeIdx.push(x)
+    edgeIdx.push((height - 1) * width + x)
+  }
+  for (let y = 1; y < height - 1; y++) {
+    edgeIdx.push(y * width)
+    edgeIdx.push(y * width + (width - 1))
+  }
+
+  let sumR = 0
+  let sumG = 0
+  let sumB = 0
+  for (const idx of edgeIdx) {
+    sumR += data[idx * 4]!
+    sumG += data[idx * 4 + 1]!
+    sumB += data[idx * 4 + 2]!
+  }
+  const er = sumR / edgeIdx.length
+  const eg = sumG / edgeIdx.length
+  const eb = sumB / edgeIdx.length
+
+  let varSum = 0
+  for (const idx of edgeIdx) {
+    const d = colorDistance(data[idx * 4]!, data[idx * 4 + 1]!, data[idx * 4 + 2]!, er, eg, eb)
+    varSum += d * d
+  }
+  const edgeStd = Math.sqrt(varSum / edgeIdx.length)
+  // Edges are multicolored / photographic — unsafe to knock out.
+  if (edgeStd > 28) return { buffer: logo, knockedOut: false }
+
+  const matchThreshold = Math.max(28, edgeStd * 2.2 + 12)
+  const isBackdrop = (idx: number) => {
+    const a = data[idx * 4 + 3]!
+    if (a < 8) return true
+    return (
+      colorDistance(data[idx * 4]!, data[idx * 4 + 1]!, data[idx * 4 + 2]!, er, eg, eb) <=
+      matchThreshold
+    )
+  }
+
+  // Edge-connected flood fill into matching backdrop pixels.
+  const kill = new Uint8Array(n)
+  const queue = new Int32Array(n)
+  let qh = 0
+  let qt = 0
+  const push = (idx: number) => {
+    if (kill[idx]) return
+    if (!isBackdrop(idx)) return
+    kill[idx] = 1
+    queue[qt++] = idx
+  }
+  for (const idx of edgeIdx) push(idx)
+
+  while (qh < qt) {
+    const idx = queue[qh++]!
+    const x = idx % width
+    const y = (idx / width) | 0
+    if (x > 0) push(idx - 1)
+    if (x + 1 < width) push(idx + 1)
+    if (y > 0) push(idx - width)
+    if (y + 1 < height) push(idx + width)
+  }
+
+  let killed = 0
+  for (let i = 0; i < n; i++) {
+    if (!kill[i]) continue
+    data[i * 4 + 3] = 0
+    killed += 1
+  }
+
+  // Require a meaningful backdrop removal and a remaining opaque mark.
+  const killedRatio = killed / n
+  if (killedRatio < 0.12 || killedRatio > 0.97) {
+    return { buffer: logo, knockedOut: false }
+  }
+
+  const buffer = await sharp(Buffer.from(data.buffer, data.byteOffset, data.byteLength), {
+    raw: { width, height, channels: 4 },
+  })
+    .png()
+    .toBuffer()
+  return { buffer, knockedOut: true }
 }
 
 async function sampleCornerLuminance(
@@ -285,13 +437,23 @@ export async function compositeAgencyLogo(
   const size: LogoCompositeSize = opts?.size ?? "medium"
   // Never default-on: size alone must not imply a square contrast plate.
   const contrastEnabled = opts?.contrastTreatment === true
+  const allowKnockOut = opts?.knockOutSolidBackdrop !== false
+
+  let preparedLogo = logo
+  if (allowKnockOut) {
+    const knocked = await knockOutSolidLogoBackdrop(logo)
+    preparedLogo = knocked.buffer
+  }
 
   let resizedLogo: Buffer
   let logoW: number
   let logoH: number
 
   if (useLegacy && opts?.size === undefined) {
-    resizedLogo = await sharp(logo)
+    // Legacy max-box still trims transparent padding so clear PNGs don't
+    // reserve empty space around the mark.
+    const trimmed = await trimLogoToVisibleBounds(preparedLogo)
+    resizedLogo = await sharp(trimmed.buffer)
       .resize({
         width: LOGO_MAX_WIDTH,
         height: LOGO_MAX_HEIGHT,
@@ -304,7 +466,7 @@ export async function compositeAgencyLogo(
     logoW = logoMeta.width ?? LOGO_MAX_WIDTH
     logoH = logoMeta.height ?? LOGO_MAX_HEIGHT
   } else {
-    const trimmed = await trimLogoToVisibleBounds(logo)
+    const trimmed = await trimLogoToVisibleBounds(preparedLogo)
     const targetW = resolveLogoTargetWidth(GRAPHIC_WIDTH, size)
     resizedLogo = await sharp(trimmed.buffer)
       .resize({
@@ -338,7 +500,8 @@ export async function compositeAgencyLogo(
 
   let base = normalized
   if (opts?.scrubUnderlay) {
-    base = await scrubLogoCorner(normalized, placement, logoW, logoH)
+    // Masked to logo alpha — never a visible rectangular blur plate.
+    base = await scrubLogoCornerMasked(normalized, left, top, logoW, logoH, resizedLogo)
   }
 
   const composites: Array<{ input: Buffer; left: number; top: number }> = []
@@ -363,33 +526,61 @@ export async function compositeAgencyLogo(
   return sharp(base).composite(composites).png().toBuffer()
 }
 
-/** Hide anything painted in the logo corner before the official file is pasted. */
-async function scrubLogoCorner(
+/**
+ * Softly cover model-drawn content under opaque logo pixels only.
+ * Transparent regions keep the original artwork — no blurry bounding box.
+ */
+async function scrubLogoCornerMasked(
   artwork: Buffer,
-  placement: "bottom-left" | "bottom-right",
+  left: number,
+  top: number,
   logoW: number,
-  logoH: number
+  logoH: number,
+  logoPng: Buffer
 ): Promise<Buffer> {
   const sharp = await getSharp()
-  const pad = 20
-  const rawLeft =
-    placement === "bottom-left"
-      ? Math.max(LOGO_EDGE_PAD, LOGO_MARGIN_LEFT)
-      : GRAPHIC_WIDTH - Math.max(LOGO_EDGE_PAD, LOGO_MARGIN_RIGHT) - logoW
-  const rawTop = GRAPHIC_HEIGHT - Math.max(LOGO_EDGE_PAD, LOGO_MARGIN_BOTTOM) - logoH
-  const left = Math.max(0, rawLeft - pad)
-  const top = Math.max(0, rawTop - pad)
-  const width = Math.min(GRAPHIC_WIDTH - left, logoW + pad * 2)
-  const height = Math.min(GRAPHIC_HEIGHT - top, logoH + pad * 2)
-  const sampleH = Math.max(16, Math.min(48, Math.round(height * 0.3)))
+  const width = Math.min(logoW, GRAPHIC_WIDTH - left)
+  const height = Math.min(logoH, GRAPHIC_HEIGHT - top)
+  if (width < 4 || height < 4) return artwork
+
+  const sampleH = Math.max(12, Math.min(40, Math.round(height * 0.28)))
   const sampleTop = Math.max(0, top - sampleH)
-  const sample = await sharp(artwork)
-    .extract({ left, top: sampleTop, width, height: Math.min(sampleH, top + height) })
+  const sampleHeight = Math.min(sampleH, Math.max(1, top))
+
+  // Sample a strip above the logo and stretch — then mask to logo alpha.
+  const scrubRgb = await sharp(artwork)
+    .extract({
+      left,
+      top: sampleTop,
+      width,
+      height: sampleHeight > 0 ? sampleHeight : Math.min(height, GRAPHIC_HEIGHT - top),
+    })
     .resize(width, height, { fit: "fill" })
-    .blur(8)
+    .blur(4)
+    .ensureAlpha()
+    .raw()
+    .toBuffer({ resolveWithObject: true })
+
+  const logoRaw = await sharp(logoPng)
+    .ensureAlpha()
+    .resize(width, height, { fit: "fill" })
+    .raw()
+    .toBuffer({ resolveWithObject: true })
+
+  const out = Buffer.from(scrubRgb.data)
+  for (let i = 0; i < width * height; i++) {
+    // Exact logo alpha — no dilation pad. Transparent pixels keep the scene;
+    // opaque mark pixels hide this under-scrub after the logo is pasted.
+    out[i * 4 + 3] = logoRaw.data[i * 4 + 3]!
+  }
+
+  const masked = await sharp(out, {
+    raw: { width, height, channels: 4 },
+  })
     .png()
     .toBuffer()
-  return sharp(artwork).composite([{ input: sample, left, top }]).png().toBuffer()
+
+  return sharp(artwork).composite([{ input: masked, left, top }]).png().toBuffer()
 }
 
 /** Resolved placement after auto (never "auto"). */
