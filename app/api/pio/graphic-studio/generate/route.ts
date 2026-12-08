@@ -176,11 +176,14 @@ export async function POST(request: Request) {
     }
 
     const logoApplied = Boolean(result.data.logoApplied)
+    const logoHeldForMessaging = Boolean(result.data.logoHeldForMessaging)
     const logoWarning = !agencyLogoUrl
       ? "This graphic was created without an agency logo. Add your logo in Agency Settings so future graphics include your branding."
-      : !logoApplied
-        ? "Your agency logo could not be applied to this graphic. Check your logo file in Agency Settings, then try again or edit this graphic."
-        : null
+      : logoHeldForMessaging && !logoApplied
+        ? "SaferU held your agency logo because the on-graphic wording still needs a fix. Edit the text or generate again — the logo is pasted only after messaging checks out."
+        : !logoApplied
+          ? "Your agency logo could not be applied to this graphic. Check your logo file in Agency Settings, then try again or edit this graphic."
+          : null
 
     const graphicId = crypto.randomUUID()
     const sources = (Array.isArray(body.sourceRecords) ? body.sourceRecords : []) as GraphicStudioSource[]

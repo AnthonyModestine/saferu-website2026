@@ -10,6 +10,11 @@ export const LOGO_MARGIN_BOTTOM = 48
 export const MAX_GENERATION_ATTEMPTS = 3
 /** Bounded targeted image corrections after a failed inspection (internal; no extra customer credit). */
 export const MAX_CORRECTION_ATTEMPTS = 2
+/**
+ * Messaging / text-fidelity defects get the full correction budget before logo paste
+ * and before any soft "deliver with warning" outcome.
+ */
+export const TEXT_FIDELITY_MAX_AUTO_REVISIONS = MAX_CORRECTION_ATTEMPTS
 
 export function researchModel(): string {
   return process.env.OPENAI_GRAPHIC_RESEARCH_MODEL?.trim() || "gpt-4.1"

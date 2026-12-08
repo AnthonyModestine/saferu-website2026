@@ -196,8 +196,8 @@ describe("real text defects are caught even when the QA model says 'match'", () 
       APPROVED
     )
     assert.equal(inspectionIsShipable(insp), false)
-    assert.equal(inspectionNeedsCorrection(insp), true) // triggers the single auto-revise
-    assert.equal(inspectionIsTextOnlyIssue(insp), true) // then deliver with warning, not blank
+    assert.equal(inspectionNeedsCorrection(insp), true) // triggers messaging auto-revise before logo paste
+    assert.equal(inspectionIsTextOnlyIssue(insp), true) // if it persists: deliver for edit without logo paste
     assert.equal(insp.textFidelity?.worst, "spelling")
     assert.equal(insp.textFidelity?.materiallyWrong, false)
 

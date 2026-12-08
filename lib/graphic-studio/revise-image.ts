@@ -62,8 +62,16 @@ export async function reviseSafetyGraphicBuffer(opts: {
   logo?: LogoAsset | null
   skipQa?: boolean
   replaceWords?: boolean
-  /** Paste the original logo file after the edit. Do not send it to the image model. */
+  /**
+   * Exact Agency Settings logo path: do not send the logo to the image model;
+   * keep the brand corner clear. Paste unless deferLogoPaste is set.
+   */
   lockExactLogo?: boolean
+  /**
+   * When lockExactLogo is true, keep the reserved corner clear but do not paste yet.
+   * Used by the customer generate loop: messaging QA/revise first, logo paste last.
+   */
+  deferLogoPaste?: boolean
 }): Promise<AiResult<{ buffer: Buffer; model: string }>> {
   const apiKey = process.env.OPENAI_API_KEY?.trim()
   if (!apiKey) return { ok: false, reason: "missing_api_key" }
@@ -72,7 +80,8 @@ export async function reviseSafetyGraphicBuffer(opts: {
   if (editRequest.length < 4) return { ok: false, reason: "empty_input" }
 
   const { model, quality } = resolveImageModelAndQuality()
-  const lockExactLogo = Boolean(opts.lockExactLogo && opts.logo)
+  const lockExactLogo = Boolean(opts.lockExactLogo)
+  const deferLogoPaste = Boolean(opts.deferLogoPaste)
   const prompt = buildReviseImagePrompt({
     editRequest,
     approvedHeadline: opts.approvedHeadline,
@@ -92,7 +101,7 @@ export async function reviseSafetyGraphicBuffer(opts: {
     })
     const images = [graphicFile]
 
-    // Customer path pastes the exact logo after the edit — do not hand it to the model.
+    // Customer exact-logo path pastes after messaging QA — do not hand the logo to the model.
     if (opts.logo && !lockExactLogo) {
       const ext =
         opts.logo.mimeType.includes("jpeg") || opts.logo.mimeType.includes("jpg")
@@ -117,7 +126,7 @@ export async function reviseSafetyGraphicBuffer(opts: {
 
     let buffer = Buffer.from(b64, "base64")
     let pastedExactLogo = false
-    if (lockExactLogo && opts.logo) {
+    if (lockExactLogo && opts.logo && !deferLogoPaste) {
       try {
         buffer = await pasteExactLogo(buffer, opts.logo)
         pastedExactLogo = true
@@ -146,6 +155,25 @@ export async function reviseSafetyGraphicBuffer(opts: {
     const detail = err instanceof Error ? err.message : String(err)
     console.error("[graphic-studio/revise]", detail)
     return { ok: false, reason: "openai_error", detail }
+  }
+}
+
+/** Paste the Agency Settings logo after messaging QA has passed. */
+export async function pasteAgencyLogoAfterMessagingQa(
+  artwork: Buffer,
+  logo: LogoAsset,
+  placement: "bottom-left" | "bottom-right" = "bottom-right"
+): Promise<{ buffer: Buffer; logoApplied: boolean }> {
+  try {
+    const buffer = await pasteExactLogo(artwork, logo, placement)
+    return { buffer, logoApplied: true }
+  } catch (err) {
+    const detail = err instanceof Error ? err.message : String(err)
+    console.error(
+      "[graphic-studio/revise] post-QA logo composite failed; keeping unbranded artwork:",
+      detail
+    )
+    return { buffer: artwork, logoApplied: false }
   }
 }
 

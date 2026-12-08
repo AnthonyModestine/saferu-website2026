@@ -6,7 +6,6 @@ import { resolveImageModelAndQuality } from "@/lib/ai-config/phase2"
 import { GRAPHIC_SIZE } from "@/lib/graphic-studio/constants"
 import type { CreativeStrategy } from "@/lib/ai-intelligence/creative-strategy"
 import { buildImagePrompt } from "@/lib/graphic-studio/prompts"
-import { compositeAgencyLogo } from "@/lib/graphic-studio/logo-composite"
 import { createBlankCanvasBuffer, type LogoAsset } from "@/lib/graphic-studio/logo-assets"
 
 /** gpt-image-2.5-sunburst supports 2048x1152; OpenAI SDK types may lag behind. */
@@ -183,39 +182,12 @@ export async function generateSafetyArtwork(opts: {
       return { ok: false, reason: "openai_error", detail: "Image generation failed." }
     }
 
-    if (lockExactLogo && opts.logo) {
-      try {
-        artwork.buffer = await compositeAgencyLogo(artwork.buffer, opts.logo.buffer, {
-          placement: exactCorner,
-          size: "medium",
-          scrubUnderlay: true,
-        })
-        artwork.model = `${artwork.model}+exact-logo`
-        artwork.logoApplied = true
-      } catch (compositeErr) {
-        // Scrub can fail on odd corner samples — paste without scrub rather than blanking.
-        console.warn(
-          "[graphic-studio/generate-image] logo composite with scrub failed; retrying without scrub:",
-          compositeErr instanceof Error ? compositeErr.message : compositeErr
-        )
-        try {
-          artwork.buffer = await compositeAgencyLogo(artwork.buffer, opts.logo.buffer, {
-            placement: exactCorner,
-            size: "medium",
-            scrubUnderlay: false,
-          })
-          artwork.model = `${artwork.model}+exact-logo`
-          artwork.logoApplied = true
-        } catch (retryErr) {
-          // Keep the model graphic — customer still gets artwork; route warns about logo.
-          const detail = retryErr instanceof Error ? retryErr.message : String(retryErr)
-          console.error(
-            "[graphic-studio/generate-image] logo composite failed; delivering unbranded artwork:",
-            detail
-          )
-          artwork.logoApplied = false
-        }
-      }
+    // Customer exact-logo path: do NOT paste here. generateSafetyGraphic runs messaging
+    // QA / revise first, then pastes the Agency Settings file only after messaging passes.
+    // Returning unbranded art with a reserved corner is intentional.
+    if (lockExactLogo) {
+      artwork.logoApplied = false
+      artwork.model = `${artwork.model}+logo-pending`
     }
 
     return { ok: true, data: { ...artwork, promptUsed: prompt } }

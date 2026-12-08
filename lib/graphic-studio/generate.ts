@@ -4,6 +4,7 @@ import type { AiResult } from "@/lib/ai-result"
 import {
   MAX_CORRECTION_ATTEMPTS,
   MAX_GENERATION_ATTEMPTS,
+  TEXT_FIDELITY_MAX_AUTO_REVISIONS,
 } from "@/lib/graphic-studio/constants"
 import { generateSafetyArtwork } from "@/lib/graphic-studio/generate-image"
 import {
@@ -12,6 +13,7 @@ import {
 } from "@/lib/graphic-studio/graphic-billing"
 import {
   customerGraphicReviewFallback,
+  inspectionHasHardSafetyBlock,
   inspectionIsShipable,
   inspectionIsTextOnlyIssue,
   inspectionNeedsCorrection,
@@ -24,7 +26,10 @@ import {
   qaSafetyGraphicInspection,
 } from "@/lib/graphic-studio/qa"
 import { researchSafetyGraphic } from "@/lib/graphic-studio/research"
-import { reviseSafetyGraphicBuffer } from "@/lib/graphic-studio/revise-image"
+import {
+  pasteAgencyLogoAfterMessagingQa,
+  reviseSafetyGraphicBuffer,
+} from "@/lib/graphic-studio/revise-image"
 import type { SafetyResearchResult } from "@/lib/graphic-studio/schemas"
 import type { CreativeStrategy } from "@/lib/ai-intelligence/creative-strategy"
 import { resolveImageModelAndQuality } from "@/lib/ai-config/phase2"
@@ -45,6 +50,11 @@ export type GeneratedSafetyGraphic = {
   /** True when the agency logo asset was loaded and applied (exact paste or model-placed). */
   logoApplied?: boolean
   /**
+   * True when messaging QA blocked the Agency Settings logo paste.
+   * Route should not blame Agency Settings for a missing logo in this case.
+   */
+  logoHeldForMessaging?: boolean
+  /**
    * Prominent customer-facing warning: the graphic is delivered but its approved text
    * could not be fully verified / corrected. Null or absent when clean.
    */
@@ -55,10 +65,7 @@ export type GeneratedSafetyGraphic = {
   textFidelityReason?: "verified" | "unverified" | "possible_text_issue" | "materially_wrong_text"
 }
 
-/** Text-fidelity-only problems get exactly one auto-revise; other defects keep the global cap. */
-export const TEXT_FIDELITY_MAX_AUTO_REVISIONS = 1
-
-export { researchSafetyGraphic, type SafetyResearchResult }
+export { TEXT_FIDELITY_MAX_AUTO_REVISIONS, researchSafetyGraphic, type SafetyResearchResult }
 
 function graphicIsDeliverable(buffer: Buffer | null | undefined): buffer is Buffer {
   return Boolean(buffer && buffer.length >= MIN_USABLE_GRAPHIC_BYTES)
@@ -71,6 +78,7 @@ function deliverWithReview(
     prompt: string
     corrections: number
     logoApplied: boolean
+    logoHeldForMessaging?: boolean
     inspection: GraphicInspection
     billable: boolean
     warning: string
@@ -78,7 +86,7 @@ function deliverWithReview(
   }
 ): AiResult<GeneratedSafetyGraphic> {
   console.warn(
-    `[graphic-studio] Delivering with review warning (${opts.textFidelityReason}); billable=${opts.billable}`
+    `[graphic-studio] Delivering with review warning (${opts.textFidelityReason}); billable=${opts.billable}; logoApplied=${opts.logoApplied}`
   )
   return {
     ok: true,
@@ -91,12 +99,43 @@ function deliverWithReview(
       promptUsed: opts.prompt,
       correctionsAttempted: opts.corrections,
       logoApplied: opts.logoApplied,
+      logoHeldForMessaging: opts.logoHeldForMessaging,
       reviewWarning: opts.warning,
       billable: opts.billable,
       textFidelityReason: opts.textFidelityReason,
       unverifiedAssetPreserved: opts.inspection.outcome === "inspection_unavailable",
     },
   }
+}
+
+/** Messaging correctness must pass before we paste the Agency Settings logo. */
+function inspectionBlocksLogoPaste(inspection: GraphicInspection): boolean {
+  if (inspectionIsShipable(inspection)) return false
+  if (inspectionUnavailable(inspection)) return true
+  if (inspectionHasHardSafetyBlock(inspection)) return true
+  if (inspectionIsTextOnlyIssue(inspection)) return true
+  const tf = inspection.textFidelity
+  if (tf && (tf.materiallyWrong || tf.unverified || tf.worst !== "none")) return true
+  return inspection.defects.some(
+    (d) =>
+      (d.category === "text_fidelity" ||
+        d.category === "message_clarity" ||
+        d.category === "readability") &&
+      (d.severity === "critical" || d.severity === "major")
+  )
+}
+
+function messagingReviewWarning(
+  inspection: GraphicInspection,
+  decision: ReturnType<typeof graphicTextReviewDecision>
+): string {
+  const held =
+    "SaferU has not pasted your agency logo yet because the on-graphic wording still needs a fix."
+  if (decision.warning) {
+    return `${decision.warning} ${held}`
+  }
+  const fallback = customerGraphicReviewFallback(inspection)
+  return `${fallback.warning} ${held}`
 }
 
 export async function generateSafetyGraphic(opts: {
@@ -149,10 +188,13 @@ export async function generateSafetyGraphic(opts: {
   let lastBuffer: Buffer | null = null
   let lastModel = resolveImageModelAndQuality().model
   let lastPrompt = ""
-  let lastLogoApplied = Boolean(logo)
+  let lastLogoApplied = Boolean(logo) && Boolean(opts.adaptLogoColor)
   let correctionsUsed = 0
   const started = Date.now()
   const deadlineMs = opts.deadlineMs ?? GENERATION_DEADLINE_MS
+  /** Customer Press Center path: exact Agency Settings paste after messaging QA. */
+  const customerExactLogo = Boolean(logo) && !opts.adaptLogoColor && !opts.keepModelGraphic
+  const exactCorner = opts.logoCorner === "bottom-left" ? "bottom-left" : "bottom-right"
 
   const timeLeft = () => deadlineMs - (Date.now() - started)
 
@@ -186,8 +228,9 @@ export async function generateSafetyGraphic(opts: {
     lastLogoApplied =
       typeof artworkResult.data.logoApplied === "boolean"
         ? artworkResult.data.logoApplied
-        : Boolean(logo)
+        : Boolean(logo) && Boolean(opts.adaptLogoColor)
 
+    // Messaging QA before logo paste: logo is not on the artwork yet for customerExactLogo.
     let inspectionResult = await qaSafetyGraphicInspection({
       artwork: buffer,
       approvedHeadline: opts.approvedHeadline,
@@ -204,6 +247,7 @@ export async function generateSafetyGraphic(opts: {
           prompt: lastPrompt,
           corrections: correctionsUsed,
           logoApplied: lastLogoApplied,
+          logoHeldForMessaging: customerExactLogo,
           inspection: {
             outcome: "inspection_unavailable",
             pass: false,
@@ -216,7 +260,10 @@ export async function generateSafetyGraphic(opts: {
           },
           billable: true,
           warning:
-            "Review required — SaferU could not finish the automatic quality check on this graphic. Read every word and check the picture carefully before posting.",
+            "Review required — SaferU could not finish the automatic quality check on this graphic. Read every word and check the picture carefully before posting." +
+            (customerExactLogo
+              ? " Your agency logo was not pasted until messaging can be verified."
+              : ""),
           textFidelityReason: "unverified",
         })
       }
@@ -271,17 +318,19 @@ export async function generateSafetyGraphic(opts: {
         editRequest: correction,
         approvedHeadline: opts.approvedHeadline,
         approvedMessage: opts.approvedMessage,
-        logo,
+        logo: customerExactLogo ? null : logo,
         skipQa: true,
-        lockExactLogo: Boolean(logo) && !opts.adaptLogoColor,
+        // Keep corner clear; paste only after messaging passes (customerExactLogo).
+        lockExactLogo: customerExactLogo || (Boolean(logo) && !opts.adaptLogoColor),
+        deferLogoPaste: customerExactLogo,
       })
       if (!revised.ok) break
 
       buffer = revised.data.buffer
       lastBuffer = buffer
       lastModel = revised.data.model
-      // Exact-logo revise re-pastes; model string includes +exact-logo when paste succeeded.
-      if (Boolean(logo) && !opts.adaptLogoColor) {
+      // Logo remains unpasted during the customer messaging loop.
+      if (!customerExactLogo && Boolean(logo) && !opts.adaptLogoColor) {
         lastLogoApplied = /exact-logo/i.test(revised.data.model) || lastLogoApplied
       }
 
@@ -301,6 +350,17 @@ export async function generateSafetyGraphic(opts: {
     }
 
     if (inspectionIsShipable(inspection)) {
+      // Messaging verified — now paste the exact Agency Settings logo (customer path).
+      if (customerExactLogo && logo) {
+        const pasted = await pasteAgencyLogoAfterMessagingQa(buffer, logo, exactCorner)
+        buffer = pasted.buffer
+        lastBuffer = buffer
+        lastLogoApplied = pasted.logoApplied
+        if (pasted.logoApplied) {
+          lastModel = `${lastModel}+exact-logo`
+        }
+      }
+
       return {
         ok: true,
         data: {
@@ -319,20 +379,36 @@ export async function generateSafetyGraphic(opts: {
       }
     }
 
-    // Text-fidelity-only failure that survived the single auto-revise: do NOT blank a graphic the
-    // provider already billed us for. Deliver it with a prominent review warning, and withhold the
-    // charge when the wording is confirmed materially wrong (caller abandons the reservation).
-    if (inspectionIsTextOnlyIssue(inspection) && graphicIsDeliverable(buffer)) {
+    // Messaging still wrong after the correction budget: do NOT paste the logo onto bad copy.
+    // Deliver for edit / review; withhold charge when wording is confirmed materially wrong.
+    if (inspectionBlocksLogoPaste(inspection) && graphicIsDeliverable(buffer)) {
       const decision = graphicTextReviewDecision(inspection)
+      const hardSafety = inspectionHasHardSafetyBlock(inspection)
+      const fallback = customerGraphicReviewFallback(inspection)
+      const billable = hardSafety
+        ? false
+        : inspectionIsTextOnlyIssue(inspection)
+          ? decision.billable
+          : fallback.billable
+      const textFidelityReason = hardSafety
+        ? "materially_wrong_text"
+        : inspectionIsTextOnlyIssue(inspection)
+          ? decision.reason
+          : fallback.textFidelityReason
+      const warning = customerExactLogo
+        ? messagingReviewWarning(inspection, decision)
+        : decision.warning || fallback.warning
+
       return deliverWithReview(buffer, {
         model: lastModel,
         prompt: lastPrompt,
         corrections: correctionsUsed,
         logoApplied: lastLogoApplied,
+        logoHeldForMessaging: customerExactLogo,
         inspection,
-        billable: decision.billable,
-        warning: decision.warning || "Review required — check the wording before posting.",
-        textFidelityReason: decision.reason,
+        billable,
+        warning,
+        textFidelityReason,
       })
     }
 
@@ -342,7 +418,7 @@ export async function generateSafetyGraphic(opts: {
         inspection.issues.join("; ")
       )
       if (attempt < MAX_GENERATION_ATTEMPTS && timeLeft() > 30_000) continue
-      // Final attempt: deliver rather than blank paid artwork.
+      // Final attempt: deliver rather than blank paid artwork — still no logo until verified.
       if (graphicIsDeliverable(buffer)) {
         const fallback = customerGraphicReviewFallback(inspection)
         return deliverWithReview(buffer, {
@@ -350,9 +426,12 @@ export async function generateSafetyGraphic(opts: {
           prompt: lastPrompt,
           corrections: correctionsUsed,
           logoApplied: lastLogoApplied,
+          logoHeldForMessaging: customerExactLogo,
           inspection,
           billable: fallback.billable,
-          warning: fallback.warning,
+          warning: customerExactLogo
+            ? `${fallback.warning} Your agency logo was not pasted until messaging can be verified.`
+            : fallback.warning,
           textFidelityReason: fallback.textFidelityReason,
         })
       }
@@ -365,7 +444,7 @@ export async function generateSafetyGraphic(opts: {
     )
     if (attempt < MAX_GENERATION_ATTEMPTS && timeLeft() > 30_000) continue
 
-    // Exhausted retries: still deliver usable artwork with a review warning.
+    // Exhausted retries: still deliver usable artwork with a review warning (no logo on bad messaging).
     if (graphicIsDeliverable(buffer)) {
       const fallback = customerGraphicReviewFallback(inspection)
       return deliverWithReview(buffer, {
@@ -373,9 +452,13 @@ export async function generateSafetyGraphic(opts: {
         prompt: lastPrompt,
         corrections: correctionsUsed,
         logoApplied: lastLogoApplied,
+        logoHeldForMessaging: customerExactLogo && inspectionBlocksLogoPaste(inspection),
         inspection,
         billable: fallback.billable,
-        warning: fallback.warning,
+        warning:
+          customerExactLogo && inspectionBlocksLogoPaste(inspection)
+            ? `${fallback.warning} SaferU has not pasted your agency logo yet because the graphic still needs a fix.`
+            : fallback.warning,
         textFidelityReason: fallback.textFidelityReason,
       })
     }
@@ -384,14 +467,18 @@ export async function generateSafetyGraphic(opts: {
   // Deadline / attempt exhaustion with a usable buffer from an earlier attempt.
   if (graphicIsDeliverable(lastBuffer) && lastInspection) {
     const fallback = customerGraphicReviewFallback(lastInspection)
+    const held = customerExactLogo && inspectionBlocksLogoPaste(lastInspection)
     return deliverWithReview(lastBuffer, {
       model: lastModel,
       prompt: lastPrompt,
       corrections: correctionsUsed,
       logoApplied: lastLogoApplied,
+      logoHeldForMessaging: held,
       inspection: lastInspection,
       billable: fallback.billable,
-      warning: fallback.warning,
+      warning: held
+        ? `${fallback.warning} SaferU has not pasted your agency logo yet because the graphic still needs a fix.`
+        : fallback.warning,
       textFidelityReason: fallback.textFidelityReason,
     })
   }
@@ -402,6 +489,7 @@ export async function generateSafetyGraphic(opts: {
       prompt: lastPrompt,
       corrections: correctionsUsed,
       logoApplied: lastLogoApplied,
+      logoHeldForMessaging: customerExactLogo,
       inspection: {
         outcome: lastOutcome || "inspection_unavailable",
         pass: false,
@@ -414,7 +502,10 @@ export async function generateSafetyGraphic(opts: {
       },
       billable: true,
       warning:
-        "Review required — SaferU could not finish verifying this graphic. Check it carefully before posting.",
+        "Review required — SaferU could not finish verifying this graphic. Check it carefully before posting." +
+        (customerExactLogo
+          ? " Your agency logo was not pasted until messaging can be verified."
+          : ""),
       textFidelityReason: "unverified",
     })
   }

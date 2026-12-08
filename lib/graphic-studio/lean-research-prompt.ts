@@ -41,7 +41,7 @@ Determine the most effective way to communicate the message. Develop:
 
 1. A compelling headline that immediately communicates the topic or desired action.
 2. Concise on-graphic copy (message) containing what residents need to understand and act — the graphic must remain understandable without the caption.
-3. A complementary social media caption (social_caption) with useful supporting context — do not unnecessarily repeat the entire graphic.
+3. A complementary social media caption (social_caption) in PIO/agency social voice — conversational, punchy narrative beats, short lines that breathe, clear CTA, ending with hashtags that include #SaferNeighborhoodsTogether plus a few topic tags. Not SaferU advertising. Do not unnecessarily repeat the entire graphic.
 4. A concise visual idea (visual_concept) that reinforces the message.
 5. Essential safety depiction requirements (important_visual_details) — only what is needed for accuracy.
 6. Optional omit_from_communication notes for details that should not appear in graphic or caption.

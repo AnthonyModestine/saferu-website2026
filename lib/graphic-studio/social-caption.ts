@@ -16,17 +16,17 @@ export {
 function adjustInstruction(mode: CaptionAdjustMode): string {
   switch (mode) {
     case "shorter":
-      return "Make it noticeably shorter while keeping the key safety action and agency voice. Aim for ~2 short sentences."
+      return "Make it noticeably shorter while keeping the key safety action, narrative beats, and closing hashtags. Aim for punchy short lines that still breathe."
     case "longer":
-      return "Add one short useful sentence of context or a clearer next step. Do not ramble or add unverified claims."
+      return "Add one short useful beat of context or a clearer next step. Keep short paragraphs / line breaks. Do not ramble or add unverified claims."
     case "more_urgent":
-      return "Increase urgency and clarity without fearmongering, clickbait, or exaggerated claims."
+      return "Increase urgency and clarity without fearmongering, clickbait, or exaggerated claims. A clear warning header is fine when it fits."
     case "calmer":
-      return "Soften the tone — steady, reassuring, still clear about what residents should do."
+      return "Soften the tone — steady, reassuring, still clear about what residents should do. Keep the conversational agency voice."
     case "more_formal":
-      return "Make the tone more formal and official for a government/public-safety account."
+      return "Make the tone more formal and official for a government/public-safety account, while keeping short readable beats and a clear CTA."
     case "stronger_cta":
-      return "Strengthen the call to action so residents know exactly what to do next. Keep it to one clear CTA."
+      return "Strengthen the call to action / closing beat so residents know exactly what to do next. Keep it to one clear CTA before the hashtags."
   }
 }
 
@@ -58,22 +58,23 @@ async function completeCaption(
   }
 }
 
-const CAPTION_SYSTEM = `You are a social media guru who helps public safety agencies (police, fire, EMS, emergency management, and local government) educate their communities on a wide variety of safety topics.
+const CAPTION_SYSTEM = `You write the Facebook/Instagram caption that pairs with a public-safety graphic for a local agency PIO (police, fire, EMS, emergency management, or city/county government).
 
-Your job is to write the Facebook/Instagram caption that accompanies a safety graphic — the post text residents will read in their feed.
+This is agency social voice for the community — not SaferU advertising, not a corporate PSA template, and not a press-release paste.
 
-Write captions that are:
-- Strong and eye-catching — stop the scroll without clickbait or fearmongering
-- Clear about WHAT the issue/hazard is
-- Clear about HOW to resolve it / what residents should do
-- Personal when it fits — like the agency wrote it themselves for their own community (warm, human, credible), not generic corporate PSA copy
+Voice and shape (match this style, do not copy sample posts verbatim):
+- Conversational, punchy, with clear narrative beats
+- Short paragraphs and short lines that breathe (line breaks welcome)
+- Sometimes a quoted “inner dialogue” beat, or a clear warning header when the topic calls for it
+- Clear CTA / closing beat that tells residents what to do
+- End with relevant hashtags: always include #SaferNeighborhoodsTogether; include #SaferU when it fits the agency's usual tagging; add a few topic tags tied to this graphic (for example #9pmRoutine, #CrimePrevention, #ScamPrevention). Do not hashtag-stuff — usually 3–6 total.
 
 Rules:
 - Stay faithful to the graphic's approved headline and on-graphic message. Do not invent laws, stats, penalties, or new tips.
-- If an agency name is provided, write in that agency's voice and name them naturally when it helps. If not, use a neutral official agency voice — never invent a department name.
-- Mobile-friendly short paragraphs (usually 2–4 sentences for a default caption).
-- Zero or one emoji max. No hashtag stuffing. No empty closers like "Stay safe!" or "Safety starts with you."
-- Return ONLY the caption text — no quotes, labels, or commentary.`
+- If an agency name is provided, write in that agency's voice and name them naturally when it helps. If not, use a neutral local public-safety voice — never invent a department name.
+- Prefer mobile-friendly short beats over one dense paragraph.
+- Zero or one emoji max (a warning emoji on a scam/alert header is fine when it fits). No empty closers like "Stay safe!" or "Safety starts with you."
+- Return ONLY the caption text — no quotes around the whole caption, no labels, no commentary.`
 
 export async function generateSafetySocialCaption(opts: {
   topic: string
@@ -98,7 +99,7 @@ Topic notes: ${opts.topic || "(none)"}
 On-graphic headline: ${opts.headline}
 On-graphic message: ${opts.message}
 
-Make it strong and eye-catching. Make sure a resident instantly understands the issue and how to handle it. When it fits, make it feel personal — like this agency wrote it for their own community.${voice ? " Match the agency voice memory above so this PIO can use the caption with minimal edits." : ""}`
+Write in PIO/agency social voice: conversational and punchy, short breathing lines, a clear action beat, and closing hashtags that include #SaferNeighborhoodsTogether plus topic tags. Not SaferU ads.${voice ? " Match the agency voice memory above so this PIO can use the caption with minimal edits." : ""}`
   )
 }
 
@@ -116,7 +117,7 @@ export async function adjustSafetySocialCaption(opts: {
   const voice = opts.agencyVoiceBrief?.trim()
   return completeCaption(
     CAPTION_SYSTEM,
-    `Revise this social caption for the same safety graphic. Keep the social-media-guru voice: strong, eye-catching, clear on the issue and the fix, and personal when it fits.
+    `Revise this social caption for the same safety graphic. Keep the PIO/agency social voice: conversational, punchy beats, clear CTA, and closing hashtags including #SaferNeighborhoodsTogether.
 
 Adjust: ${adjustInstruction(opts.mode)}
 ${voice ? `\n${voice}\n` : ""}

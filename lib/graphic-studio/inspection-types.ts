@@ -95,8 +95,10 @@ export function inspectionNeedsCorrection(inspection: GraphicInspection): boolea
 
 /**
  * Non-shipable ONLY because of approved-text fidelity (spelling / wording / unverified read-back).
- * These are delivered with a review warning instead of blanking the paid graphic.
- * Never true for logo problems, unsafe depictions, wrong agency, or QA unavailable.
+ * Customer Graphic Studio revises these before logo paste; if they still fail within the
+ * correction budget, deliver for edit without pasting the logo (and withhold charge when
+ * wording is confirmed materially wrong). Never true for logo problems, unsafe depictions,
+ * wrong agency, or QA unavailable.
  */
 export function inspectionIsTextOnlyIssue(inspection: GraphicInspection): boolean {
   if (inspectionIsShipable(inspection)) return false
