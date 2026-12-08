@@ -30,6 +30,7 @@ export function tokenShortfallResponse(remaining: number, required: number) {
 /**
  * Atomically reserve an estimate before calling the AI provider.
  * Concurrent requests with insufficient combined balance: only one reserve succeeds.
+ * Free actions (estimate <= 0) return a no-op reservation and never debit.
  */
 export async function reserveAiTokens(
   email: string,
@@ -39,6 +40,14 @@ export async function reserveAiTokens(
   | { ok: true; reservationId: string; reserved: number }
   | { ok: false; response: NextResponse }
 > {
+  if (Math.floor(estimate) <= 0) {
+    const result = await reserveTokens(email, 0, usage)
+    return {
+      ok: true,
+      reservationId: result.ok ? result.reservationId : `noop_${crypto.randomUUID()}`,
+      reserved: 0,
+    }
+  }
   const amount = tokensOrEstimate(null, estimate)
   const result = await reserveTokens(email, amount, usage)
   if (!result.ok) {
@@ -65,13 +74,14 @@ export async function abandonAiTokens(
   await releaseReservation(email, reservationId, reserved)
 }
 
-/** Finalize after success; adjust for actual vs reserved usage. */
+/** Finalize after success; adjust for actual vs reserved usage. Free (reserved 0) never charges. */
 export async function settleAiTokens(
   email: string,
   reservationId: string,
   reserved: number,
   actual: number | undefined | null
 ): Promise<{ amount: number }> {
+  if (reserved <= 0) return { amount: 0 }
   const amount = tokensOrEstimate(actual, reserved)
   return settleReservation(email, reservationId, reserved, amount)
 }

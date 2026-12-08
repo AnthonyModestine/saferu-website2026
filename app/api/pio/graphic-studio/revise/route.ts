@@ -14,7 +14,7 @@ import {
   reserveAiTokens,
   settleAiTokens,
 } from "@/lib/pio-token-gate"
-import { TOKEN_ESTIMATES } from "@/lib/openai-usage"
+import { TOKEN_ESTIMATES, graphicReviseTokenHold } from "@/lib/openai-usage"
 import { recordGraphicQualityEvent } from "@/lib/graphic-studio/quality-metrics"
 import { graphicImageIsUsable } from "@/lib/graphic-studio/graphic-billing"
 import { normalizeAgencyLogoScale } from "@/lib/agency-logo-size"
@@ -27,14 +27,36 @@ export async function POST(request: Request) {
   if (auth instanceof NextResponse) return auth
   const { session } = auth
 
-  const reservation = await reserveAiTokens(session.email, TOKEN_ESTIMATES.graphicStudioRevise, {
+  let body: Record<string, unknown>
+  try {
+    body = (await request.json()) as Record<string, unknown>
+  } catch {
+    return NextResponse.json({ error: "Invalid request body." }, { status: 400 })
+  }
+
+  const graphicId = String(body.graphicId || "").trim()
+  let priorRevisionCount = 0
+  let ownedRecord = false
+  if (graphicId) {
+    const existing = await getGraphicStudioRecord(graphicId)
+    if (existing && existing.user_id.toLowerCase() === session.email.toLowerCase()) {
+      ownedRecord = true
+      priorRevisionCount = existing.revision_count || 0
+    }
+  }
+  // First revise free per owned item. Without an owned record, charge the revise hold
+  // so untracked revises cannot stay free forever.
+  const reviseHold = ownedRecord
+    ? graphicReviseTokenHold(priorRevisionCount)
+    : TOKEN_ESTIMATES.graphicStudioRevise
+
+  const reservation = await reserveAiTokens(session.email, reviseHold, {
     feature: "graphic_studio",
     action: "graphic_revise",
   })
   if (!reservation.ok) return reservation.response
 
   try {
-    const body = await request.json()
     const imageDataUrl = String(body.imageDataUrl || "").trim()
     const editRequest = String(body.editRequest || body.notes || "").trim()
     let headline = String(body.headline || "").trim()
@@ -125,14 +147,14 @@ export async function POST(request: Request) {
       revision: true,
     })
 
-    await settleAiTokens(
+    const settled = await settleAiTokens(
       session.email,
       reservation.reservationId,
       reservation.reserved,
-      result.tokensUsed
+      // Free first revise: reserved 0 → settle charges 0. Later revises settle actual or hold.
+      reservation.reserved > 0 ? result.tokensUsed : 0
     )
 
-    const graphicId = String(body.graphicId || "").trim()
     if (graphicId) {
       const existing = await getGraphicStudioRecord(graphicId)
       if (existing && existing.user_id.toLowerCase() === session.email.toLowerCase()) {
@@ -173,7 +195,8 @@ export async function POST(request: Request) {
       message,
       inspectionOutcome: result.data.inspectionOutcome,
       reviewWarning: result.data.reviewWarning || null,
-      charged: true,
+      charged: settled.amount > 0,
+      firstReviseFree: priorRevisionCount === 0 && ownedRecord,
     })
   } catch (err) {
     await abandonAiTokens(session.email, reservation.reservationId, reservation.reserved)

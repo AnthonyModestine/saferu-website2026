@@ -34,18 +34,24 @@ describe("graphicGenerateSettleTokens", () => {
   const imageEstimate = TOKEN_ESTIMATES.graphicStudioImage
   const captionEstimate = TOKEN_ESTIMATES.graphicStudioCaption
 
-  it("bills the image estimate plus caption actual when caption succeeds (regression: used to bill caption only)", () => {
+  it("holds generate at image estimate only when caption is free (0)", () => {
+    assert.equal(imageEstimate, 6_000)
+    assert.equal(captionEstimate, 0)
+    assert.equal(imageEstimate + captionEstimate, 6_000)
+  })
+
+  it("does not bill caption usage when captionEstimate is free (0)", () => {
     const total = graphicGenerateSettleTokens({
       imageTokensUsed: undefined,
       imageEstimate,
       captionOk: true,
       captionTokensUsed: 412,
-      captionEstimate,
+      captionEstimate: 0,
     })
-    assert.equal(total, imageEstimate + 412)
-    assert.ok(total >= imageEstimate)
+    assert.equal(total, imageEstimate)
   })
-  it("bills image estimate only when caption fails (customer regenerates caption separately)", () => {
+
+  it("bills image estimate only when caption fails", () => {
     assert.equal(
       graphicGenerateSettleTokens({
         imageEstimate,
@@ -55,12 +61,18 @@ describe("graphicGenerateSettleTokens", () => {
       imageEstimate
     )
   })
-  it("uses caption estimate when caption succeeded without usage", () => {
+
+  it("adds caption estimate only when caption is billable", () => {
     assert.equal(
-      graphicGenerateSettleTokens({ imageEstimate, captionOk: true, captionEstimate }),
-      imageEstimate + captionEstimate
+      graphicGenerateSettleTokens({
+        imageEstimate,
+        captionOk: true,
+        captionEstimate: 500,
+      }),
+      imageEstimate + 500
     )
   })
+
   it("prefers reported image usage when present", () => {
     assert.equal(
       graphicGenerateSettleTokens({
@@ -72,8 +84,11 @@ describe("graphicGenerateSettleTokens", () => {
       9000
     )
   })
-  it("never settles zero", () => {
-    assert.ok(graphicGenerateSettleTokens({ imageEstimate: 0, captionOk: false, captionEstimate: 0 }) >= 1)
+
+  it("never settles zero for a billable image estimate", () => {
+    assert.ok(
+      graphicGenerateSettleTokens({ imageEstimate: 1, captionOk: false, captionEstimate: 0 }) >= 1
+    )
   })
 })
 

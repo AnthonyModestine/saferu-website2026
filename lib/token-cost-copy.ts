@@ -1,25 +1,20 @@
 /**
- * Customer-facing wording for what an AI action costs, in AI tokens.
- * Press Center is token-metered: there are no per-generation "credits". Display only; no pricing here.
+ * Customer-facing wording for AI actions.
+ * Never expose exact token holds or per-item costs — plain "Uses AI" only.
  */
 
-import { TOKEN_ESTIMATES } from "@/lib/openai-usage"
-
-function fmt(n: number): string {
-  return Math.max(0, Math.floor(n)).toLocaleString("en-US")
+/** e.g. "Uses AI." — estimate arg kept for call-site compatibility; not shown. */
+export function aiTokenUseCopy(_estimate?: number): string {
+  return "Uses AI."
 }
 
-/** e.g. "Uses AI tokens: about 4,000 are held while it runs and you pay only for what is used." */
-export function aiTokenUseCopy(estimate: number): string {
-  return `Uses AI tokens: about ${fmt(estimate)} are held while it runs, and you pay only for what is actually used.`
+/** Short form for helper text. */
+export function aiTokenUseShort(_estimate?: number): string {
+  return "Uses AI"
 }
 
-/** Short form for helper text: "uses AI tokens, about 4,000 held, billed on actual use". */
-export function aiTokenUseShort(estimate: number): string {
-  return `uses AI tokens (about ${fmt(estimate)} held, billed on actual use)`
-}
-
-export const EVENT_CANCELLATION_TOKEN_ESTIMATE = TOKEN_ESTIMATES.eventCancellation
+/** @deprecated Kept for call sites; free helpers use 0 and must not show numbers. */
+export const EVENT_CANCELLATION_TOKEN_ESTIMATE = 0
 
 export function cancellationConfirmCopy(opts: {
   channel: string
@@ -29,5 +24,18 @@ export function cancellationConfirmCopy(opts: {
   const base = opts.replacesSaved
     ? `Generate a new ${opts.channel} ${opts.kind} message? This replaces the saved one. `
     : `Generate a ${opts.channel} ${opts.kind} message? `
-  return `${base}${aiTokenUseCopy(EVENT_CANCELLATION_TOKEN_ESTIMATE)}`
+  return `${base}${aiTokenUseCopy()}`
+}
+
+/** Qualitative balance label for Settings — no raw token counts. */
+export function tokenBalanceHealthLabel(
+  remaining: number,
+  quota: number
+): "plenty left" | "running low" | "out" {
+  const rem = Math.max(0, Math.floor(remaining))
+  if (rem <= 0) return "out"
+  const q = Math.max(1, Math.floor(quota))
+  // Below 20% of monthly quota (or under 20k) reads as running low.
+  if (rem < Math.min(20_000, Math.floor(q * 0.2))) return "running low"
+  return "plenty left"
 }

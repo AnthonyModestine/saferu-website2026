@@ -33,26 +33,27 @@ export const SUBSCRIPTION_PRODUCTS: Product[] = [
 
 // Additional token packs - one-time purchases, carry over until used
 // Product IDs kept stable for existing Stripe checkout metadata.
+// Checkout uses inline price_data from these amounts (no live Stripe Price IDs in code).
 export const TOKEN_PACKS: Product[] = [
   {
     id: "generations-5",
     name: "25,000 AI Tokens",
     description: "25,000 additional AI tokens for Press Center and Graphic Studio",
-    priceInCents: 1000, // $10.00
+    priceInCents: 2500, // $25.00
     tokens: 25_000,
   },
   {
     id: "generations-12",
     name: "50,000 AI Tokens",
     description: "50,000 additional AI tokens for Press Center and Graphic Studio",
-    priceInCents: 2000, // $20.00
+    priceInCents: 5000, // $50.00
     tokens: 50_000,
   },
   {
     id: "generations-35",
     name: "125,000 AI Tokens",
     description: "125,000 additional AI tokens for Press Center and Graphic Studio",
-    priceInCents: 5000, // $50.00
+    priceInCents: 12500, // $125.00
     tokens: 125_000,
   },
 ]

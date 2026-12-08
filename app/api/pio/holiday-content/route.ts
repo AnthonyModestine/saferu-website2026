@@ -16,7 +16,7 @@ import {
   reserveAiTokens,
   settleAiTokens,
 } from "@/lib/pio-token-gate"
-import { TOKEN_ESTIMATES } from "@/lib/openai-usage"
+import { holidayContentTokenHold } from "@/lib/openai-usage"
 import {
   holidayMessagesHaveUsableContent,
   noUsableDraftMessage,
@@ -84,9 +84,7 @@ export async function POST(request: Request) {
     return NextResponse.json({ error: "No holidays provided." }, { status: 400 })
   }
 
-  const estimate = includeBackgrounds
-    ? TOKEN_ESTIMATES.holidayContentWithBackgrounds
-    : TOKEN_ESTIMATES.holidayContent
+  const estimate = holidayContentTokenHold(holidays.length, includeBackgrounds)
   const reservation = await reserveAiTokens(session.email, estimate, {
     feature: "holiday",
     action: "holiday_content_generate",

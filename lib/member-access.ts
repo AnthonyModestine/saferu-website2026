@@ -12,7 +12,8 @@ import { isQualifyingPressCenterSubscription } from "@/lib/press-center-entitlem
  * Counts as paid:
  * - Local development preview (localhost + NODE_ENV=development)
  * - Stripe subscription status `active` or `trialing` that qualifies as Press Center
- *   (`metadata.productId` pio-tool-monthly/annual, or $99/mo / $999/yr price match)
+ *   (`metadata.productId` pio-tool-monthly/annual, $99/mo / $999/yr, or volunteer
+ *   $49.50/mo / $499.50/yr — couponed renewals keep productId)
  *
  * Does NOT count as paid:
  * - Unrelated Stripe subscriptions (including legacy $30/month catalog)

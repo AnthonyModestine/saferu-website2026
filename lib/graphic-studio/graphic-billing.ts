@@ -41,7 +41,8 @@ export function graphicGenerateSettleTokens(opts: {
       ? Math.floor(opts.imageTokensUsed)
       : Math.max(1, Math.floor(opts.imageEstimate))
   let caption = 0
-  if (opts.captionOk) {
+  // Caption/adjust is free when captionEstimate is 0 — never add usage even if reported.
+  if (opts.captionOk && opts.captionEstimate > 0) {
     caption =
       typeof opts.captionTokensUsed === "number" && opts.captionTokensUsed > 0
         ? Math.floor(opts.captionTokensUsed)

@@ -19,15 +19,14 @@ describe("token error payloads", () => {
     assert.equal(p.required, 4000)
   })
 
-  it("builds INSUFFICIENT_TOKENS when remaining is positive but below required", () => {
+  it("builds INSUFFICIENT_TOKENS without exposing exact hold numbers", () => {
     const p = buildTokenErrorPayload(1200, 4000)
     assert.equal(p.code, "INSUFFICIENT_TOKENS")
     assert.equal(p.remaining, 1200)
     assert.equal(p.required, 4000)
     assert.equal(p.error, buildInsufficientTokensMessage(1200, 4000))
-    assert.match(p.error, /1,200/)
-    assert.match(p.error, /4,000/)
-    assert.match(p.error, /token/i)
+    assert.doesNotMatch(p.error, /1,200|4,000|needs about/i)
+    assert.match(p.error, /not have enough AI tokens/i)
   })
 })
 

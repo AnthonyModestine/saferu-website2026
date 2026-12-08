@@ -11,7 +11,6 @@ import {
 } from "@/components/ui/dialog"
 import { Button } from "@/components/ui/button"
 import { TOKEN_PACKS } from "@/lib/products"
-import { MONTHLY_TOKEN_QUOTA } from "@/lib/pio-generations-constants"
 import {
   TOKEN_CARRYOVER_COPY,
   formatMonthlyResetLabel,
@@ -223,11 +222,9 @@ export function GenerationLimitModal({
   const isInsufficient = kind === "insufficient"
   const title = isInsufficient ? "Not enough AI tokens for this action" : "Out of AI Tokens"
   const description = isInsufficient
-    ? typeof remaining === "number" && typeof required === "number"
-      ? `This action needs about ${required.toLocaleString("en-US")} AI tokens, and you have ${remaining.toLocaleString("en-US")} remaining. Purchase a pack to continue — unused monthly and purchased tokens stay in your balance.`
-      : info?.message ||
-        "You do not have enough AI tokens for this action. Purchase a pack to continue."
-    : `You've used all ${MONTHLY_TOKEN_QUOTA.toLocaleString("en-US")} AI tokens included this month. Purchase a pack to keep going — your work on this page stays right where it is.`
+    ? info?.message ||
+      "You do not have enough AI tokens left for this action. Purchase a pack to continue."
+    : "You've used all your included AI tokens this month. Purchase a pack to keep going — your work on this page stays right where it is."
 
   return (
     <Dialog open={open} onOpenChange={handleOpenChange}>
@@ -240,18 +237,6 @@ export function GenerationLimitModal({
           <DialogDescription>{description}</DialogDescription>
         </DialogHeader>
 
-        {isInsufficient && typeof remaining === "number" && typeof required === "number" && (
-          <div className="grid grid-cols-2 gap-2 rounded-lg border border-border bg-muted/30 px-4 py-3 text-sm">
-            <div>
-              <p className="text-xs text-muted-foreground">Remaining</p>
-              <p className="font-semibold text-[#1a365d]">{remaining.toLocaleString("en-US")}</p>
-            </div>
-            <div>
-              <p className="text-xs text-muted-foreground">Required</p>
-              <p className="font-semibold text-[#1a365d]">{required.toLocaleString("en-US")}</p>
-            </div>
-          </div>
-        )}
 
         <div className="mt-2">
           <PackList checkout={checkout} />

@@ -23,6 +23,7 @@ import { DEPARTMENT_TYPES, type SupportedDepartmentType } from "@/lib/department
 import { isLocalHostname } from "@/lib/local-preview"
 import { useSubscription } from "@/lib/use-subscription"
 import { useMemberSession } from "@/lib/use-member-session"
+import { tokenBalanceHealthLabel } from "@/lib/token-cost-copy"
 import Image from "next/image"
 import Link from "next/link"
 
@@ -564,8 +565,8 @@ export default function AgencySettingsPage() {
         <CardContent className="space-y-4">
           <div className="flex items-center justify-between rounded-lg border border-border bg-muted/30 p-4">
             <div>
-              <p className="font-medium text-foreground">Press Center Pro</p>
-              <p className="text-sm text-muted-foreground">Monthly subscription - $99/month</p>
+              <p className="font-medium text-foreground">Press Center</p>
+              <p className="text-sm text-muted-foreground">Monthly subscription</p>
             </div>
             <span className="rounded-full bg-green-100 px-3 py-1 text-xs font-medium text-green-700">
               Active
@@ -576,15 +577,9 @@ export default function AgencySettingsPage() {
           </p>
           {isSubscribed && genUsage && (
             <div className="rounded-lg border border-border bg-muted/30 p-4 text-sm text-muted-foreground space-y-1">
-              <p className="font-medium text-foreground">AI tokens this month</p>
-              <p>
-                Monthly:{" "}
-                {(genUsage.monthlyRemaining ?? Math.max(0, genUsage.quota - genUsage.used)).toLocaleString()}{" "}
-                left ({genUsage.used.toLocaleString()} of {genUsage.quota.toLocaleString()} used)
-              </p>
-              <p>
-                Packs: {genUsage.packs.toLocaleString()} left · {genUsage.remaining.toLocaleString()}{" "}
-                total available
+              <p className="font-medium text-foreground">AI tokens</p>
+              <p className="capitalize">
+                {tokenBalanceHealthLabel(genUsage.remaining ?? 0, genUsage.quota || 100_000)}
               </p>
               <p className="text-xs">
                 Included monthly tokens reset at the start of each calendar month. Pack tokens carry over.

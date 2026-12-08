@@ -112,4 +112,52 @@ describe("isQualifyingPressCenterSubscription", () => {
       true
     )
   })
+
+  it("couponed volunteer renewals keep entitlement via metadata.productId at $49.50", () => {
+    assert.equal(
+      isQualifyingPressCenterSubscription(
+        sub({
+          metadata: { productId: "pio-tool-monthly" },
+          items: [{ unit_amount: 4950, interval: "month" }],
+        })
+      ),
+      true
+    )
+    assert.equal(
+      isQualifyingPressCenterSubscription(
+        sub({
+          metadata: { productId: "pio-tool-annual" },
+          items: [{ unit_amount: 49950, interval: "year" }],
+        })
+      ),
+      true
+    )
+  })
+
+  it("accepts volunteer $49.50/month and $499.50/year by amount when metadata is missing", () => {
+    assert.equal(
+      isQualifyingPressCenterSubscription(
+        sub({ items: [{ unit_amount: 4950, interval: "month" }] })
+      ),
+      true
+    )
+    assert.equal(
+      isQualifyingPressCenterSubscription(
+        sub({ items: [{ unit_amount: 49950, interval: "year" }] })
+      ),
+      true
+    )
+  })
+
+  it("couponed $99 catalog price with metadata still qualifies (invoice total may be $49.50)", () => {
+    assert.equal(
+      isQualifyingPressCenterSubscription(
+        sub({
+          metadata: { productId: "pio-tool-monthly" },
+          items: [{ unit_amount: 9900, interval: "month" }],
+        })
+      ),
+      true
+    )
+  })
 })

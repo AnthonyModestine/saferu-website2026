@@ -30,11 +30,8 @@ export type TokenErrorInfo = {
   required?: number
 }
 
-export function buildInsufficientTokensMessage(remaining: number, required: number): string {
-  return (
-    `This action needs about ${Math.max(0, Math.floor(required)).toLocaleString("en-US")} AI tokens, ` +
-    `but you only have ${Math.max(0, Math.floor(remaining)).toLocaleString("en-US")} AI tokens remaining.`
-  )
+export function buildInsufficientTokensMessage(_remaining?: number, _required?: number): string {
+  return "You do not have enough AI tokens left for this action. Purchase a pack to continue."
 }
 
 export function buildTokenErrorPayload(
@@ -68,7 +65,12 @@ export function isOutOfTokensError(message: unknown): boolean {
 
 export function isInsufficientTokensMessage(message: unknown): boolean {
   if (typeof message !== "string") return false
-  return /needs about [\d,]+ ai tokens/i.test(message)
+  const m = message.trim().toLowerCase()
+  return (
+    /needs about [\d,]+ ai tokens/i.test(message) ||
+    m.includes("do not have enough ai tokens") ||
+    m.includes("not enough ai tokens")
+  )
 }
 
 function numberOrUndefined(v: unknown): number | undefined {
