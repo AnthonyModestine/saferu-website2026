@@ -8,6 +8,7 @@ import {
   buildSiteTrafficReport,
   buildVisitorDetail,
   isPublicSitePath,
+  normalizeSitePath,
   VISITOR_VISIT_CAP,
   type SitePageView,
   type SiteTrafficReport,
@@ -144,7 +145,7 @@ export async function recordSitePageView(opts: {
   city?: string | null
   country?: string | null
 }): Promise<void> {
-  const pagePath = opts.path?.trim().slice(0, 300) || ""
+  const pagePath = normalizeSitePath(opts.path).slice(0, 300)
   if (!isPublicSitePath(pagePath)) return
   const ip = (opts.ip || "unknown").trim().slice(0, 80) || "unknown"
   const city = opts.city?.trim().slice(0, 80) || null
@@ -177,19 +178,28 @@ export async function getSiteTrafficReport(opts: {
 }): Promise<StoredTrafficReport> {
   const priorStart = new Date(opts.startMs)
   priorStart.setFullYear(priorStart.getFullYear() - 1)
-  const from = priorStart.getTime()
+  const priorEnd = new Date(opts.endMs)
+  priorEnd.setFullYear(priorEnd.getFullYear() - 1)
+  const priorStartMs = priorStart.getTime()
+  const priorEndMs = priorEnd.getTime()
+
   const trackingStartedAt = await firstTrackedVisit()
-  const [events, olderContentViews] = await Promise.all([
-    loadViews(from, opts.endMs),
+  const comparisonReady = trackingStartedAt != null && trackingStartedAt <= priorStartMs
+  const shouldLoadPrior = trackingStartedAt != null && trackingStartedAt <= priorEndMs
+
+  const [currentEvents, priorEvents, olderContentViews] = await Promise.all([
+    loadViews(opts.startMs, opts.endMs),
+    shouldLoadPrior ? loadViews(priorStartMs, priorEndMs) : Promise.resolve<SitePageView[]>([]),
     countOlderContentViews(opts.startMs, opts.endMs, trackingStartedAt ?? opts.endMs + 1),
   ])
+
+  const events = priorEvents.length > 0 ? [...priorEvents, ...currentEvents] : currentEvents
   const report = buildSiteTrafficReport({
     events,
     startMs: opts.startMs,
     endMs: opts.endMs,
     grain: opts.grain,
   })
-  const comparisonReady = trackingStartedAt != null && trackingStartedAt <= from
   return {
     ...report,
     priorYearViews: comparisonReady ? report.priorYearViews : 0,
@@ -283,11 +293,13 @@ async function loadViews(startMs: number, endMs: number): Promise<SitePageView[]
       SELECT path, ip, created_at, city, country
       FROM site_page_views
       WHERE created_at >= ${startMs} AND created_at <= ${endMs}
-      ORDER BY created_at ASC
+      ORDER BY created_at DESC
       LIMIT ${QUERY_CAP}
     `
     return rows.map((row) => viewFromRow(row))
   }
   const views = (await readFileStore()).views
-  return views.filter((view) => view.createdAt >= startMs && view.createdAt <= endMs).slice(0, QUERY_CAP)
+  return views
+    .filter((view) => view.createdAt >= startMs && view.createdAt <= endMs)
+    .slice(-QUERY_CAP)
 }

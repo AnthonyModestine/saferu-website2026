@@ -32,13 +32,21 @@ export async function POST(request: NextRequest) {
     if (!allowed.includes(event)) {
       return NextResponse.json({ error: "Invalid event type" }, { status: 400 })
     }
-    const ip = getClientIp(request)
     const userAgent = request.headers.get("user-agent") ?? undefined
-    const memberSession = await getMemberSession()
-    const memberEmail = memberSession?.email
+    let memberEmail: string | undefined
+    try {
+      const memberSession = await getMemberSession()
+      memberEmail = memberSession?.email
+    } catch (err) {
+      console.error("[track] member session lookup failed", err)
+    }
+    const cleanPath =
+      typeof path === "string"
+        ? path.trim().split(/[?#]/)[0]?.replace(/\/+$/, "") || (path.trim().startsWith("/") ? "/" : undefined)
+        : undefined
     recordEvent({
       event,
-      path,
+      path: cleanPath,
       name,
       postId,
       postTitle,
@@ -51,7 +59,7 @@ export async function POST(request: NextRequest) {
     if (event === "page_view") {
       try {
         const place = locationFromVercelHeaders(request.headers)
-        await recordSitePageView({ path, ip, city: place.city, country: place.country })
+        await recordSitePageView({ path: cleanPath, ip, city: place.city, country: place.country })
       } catch (err) {
         console.error("[track] site page view", err)
       }
@@ -60,13 +68,13 @@ export async function POST(request: NextRequest) {
     // Content Library analytics only — ignore Press Center, admin, account, etc.
     if (
       (event === "page_view" || event === "copy" || event === "download") &&
-      path &&
-      isContentLibraryPath(path)
+      cleanPath &&
+      isContentLibraryPath(cleanPath)
     ) {
-      const parsed = parseContentPath(path)
+      const parsed = parseContentPath(cleanPath)
       await recordContentEvent({
         eventType: event,
-        path,
+        path: cleanPath,
         postId,
         postTitle,
         sessionId: typeof sessionId === "string" ? sessionId.slice(0, 80) : undefined,

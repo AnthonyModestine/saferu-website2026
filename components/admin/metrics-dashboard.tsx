@@ -55,9 +55,11 @@ const EMPTY_SEGMENTS: PaymentSegmentAnalytics = { segments: [] }
 
 function hasTrackedActivity(
   pc: PressCenterDashboard,
-  content?: ContentAnalyticsDashboard
+  content?: ContentAnalyticsDashboard,
+  outcomes?: MetricsOutcomes
 ): boolean {
   return (
+    (outcomes?.visits.pageOpens ?? 0) > 0 ||
     pc.summary.totalSessions > 0 ||
     pc.summary.newSignups > 0 ||
     pc.summary.totalCopyActions > 0 ||
@@ -331,7 +333,7 @@ export function MetricsDashboardView() {
   const [customStart, setCustomStart] = useState("")
   const [customEnd, setCustomEnd] = useState("")
   const [groupBy, setGroupBy] = useState<"day" | "week" | "month">("day")
-  const [section, setSection] = useState<SectionTab>("overview")
+  const [section, setSection] = useState<SectionTab>("traffic")
   const [sortKey, setSortKey] = useState<SortKey>("lastActive")
   const [sortAsc, setSortAsc] = useState(false)
   const [data, setData] = useState<DashboardData | null>(null)
@@ -506,35 +508,22 @@ export function MetricsDashboardView() {
     </div>
   )
 
-  if (loading && !data) {
-    return <div className="p-4 text-gray-500 sm:p-8">Loading metrics…</div>
-  }
+  const feedbackSummaryChart = pc
+    ? [
+        { name: "Positive", count: pc.feedback.positiveCount },
+        { name: "Negative", count: pc.feedback.negativeCount },
+      ]
+    : []
 
-  if (!pc) {
-    return (
-      <div className="p-4 sm:p-8">
-        <p className="text-gray-500">{error || "Failed to load metrics."}</p>
-      </div>
-    )
-  }
-
-  const feedbackSummaryChart = [
-    { name: "Positive", count: pc.feedback.positiveCount },
-    { name: "Negative", count: pc.feedback.negativeCount },
-  ]
-
-  const periodHasData = hasTrackedActivity(pc, content ?? undefined)
+  const periodHasData = pc ? hasTrackedActivity(pc, content ?? undefined, data?.outcomes) : true
 
   return (
     <TooltipProvider delayDuration={200}>
     <div className="space-y-6 px-5 py-6 sm:px-8 sm:py-8 lg:px-10">
       <div>
-        <h1 className="text-2xl font-bold text-gray-900 sm:text-3xl">Metrics</h1>
+        <h1 className="text-2xl font-bold text-gray-900 sm:text-3xl">Analytics &amp; Metrics</h1>
         <p className="mt-1 text-sm text-gray-500 sm:text-base">
-          Live data from signups, Press Center usage, feedback, and curated content in the selected date range.
-          <span className="hidden sm:inline">
-            {" "}Tap the <CircleHelp className="inline h-3.5 w-3.5 align-text-bottom text-gray-400" /> icon on any metric for details.
-          </span>
+          Website traffic, pages viewed, signups, Press Center usage, and content performance.
         </p>
       </div>
 
@@ -544,49 +533,11 @@ export function MetricsDashboardView() {
         </div>
       )}
 
-      {!periodHasData && (
-        <div className="rounded-lg border border-gray-200 bg-gray-50 px-4 py-3 text-sm text-gray-700">
-          No tracked activity in this date range yet. Numbers below are real counts — mostly zero until users sign up,
-          generate content, leave feedback, or view curated articles.
-        </div>
-      )}
-
-      <Card>
-        <CardHeader className="pb-3">
-          <CardTitle className="flex items-center gap-1.5 text-base">
-            Date range
-            <MetricHelp text={METRIC_HELP.dateRange} />
-          </CardTitle>
-        </CardHeader>
-        <CardContent className="flex flex-col gap-3 sm:flex-row sm:flex-wrap sm:items-end">
-          <div className="w-full overflow-x-auto sm:w-auto">
-            <Tabs value={preset} onValueChange={(v) => setPreset(v as Preset)}>
-              <TabsList className="inline-flex h-auto w-max min-w-full flex-nowrap sm:min-w-0">
-                <TabsTrigger value="7d" className="px-2.5 text-xs sm:px-3 sm:text-sm">7 Days</TabsTrigger>
-                <TabsTrigger value="30d" className="px-2.5 text-xs sm:px-3 sm:text-sm">30 Days</TabsTrigger>
-                <TabsTrigger value="90d" className="px-2.5 text-xs sm:px-3 sm:text-sm">90 Days</TabsTrigger>
-                <TabsTrigger value="year" className="px-2.5 text-xs sm:px-3 sm:text-sm">Year</TabsTrigger>
-                <TabsTrigger value="custom" className="px-2.5 text-xs sm:px-3 sm:text-sm">Custom</TabsTrigger>
-              </TabsList>
-            </Tabs>
-          </div>
-          {preset === "custom" && (
-            <>
-              <Input type="date" value={customStart} onChange={(e) => setCustomStart(e.target.value)} className="w-full sm:w-auto" />
-              <Input type="date" value={customEnd} onChange={(e) => setCustomEnd(e.target.value)} className="w-full sm:w-auto" />
-            </>
-          )}
-          <Button onClick={() => void load()} disabled={loading} className="w-full sm:w-auto">
-            {loading ? "Loading…" : "Apply"}
-          </Button>
-        </CardContent>
-      </Card>
-
       <Tabs value={section} onValueChange={(v) => setSection(v as SectionTab)}>
         <div className="overflow-x-auto pb-1">
           <TabsList className="inline-flex h-auto w-max min-w-full flex-nowrap gap-1 sm:min-w-0">
-            <TabsTrigger value="overview" className="px-2.5 text-xs sm:px-3 sm:text-sm">Overview</TabsTrigger>
-            <TabsTrigger value="traffic" className="px-2.5 text-xs sm:px-3 sm:text-sm">Traffic</TabsTrigger>
+            <TabsTrigger value="traffic" className="px-3 text-xs sm:px-3.5 sm:text-sm">Website Traffic</TabsTrigger>
+            <TabsTrigger value="overview" className="px-2.5 text-xs sm:px-3 sm:text-sm">Product Overview</TabsTrigger>
             <TabsTrigger value="agencies" className="px-2.5 text-xs sm:px-3 sm:text-sm">
               <span className="sm:hidden">Agencies</span>
               <span className="hidden sm:inline">Agencies &amp; Signups</span>
@@ -603,10 +554,58 @@ export function MetricsDashboardView() {
           </TabsList>
         </div>
 
+        {section !== "traffic" && (
+          <div className="mt-5 space-y-4">
+            {!periodHasData && (
+              <div className="rounded-lg border border-gray-200 bg-gray-50 px-4 py-3 text-sm text-gray-700">
+                No tracked product activity in this date range yet. Numbers below are real counts — mostly zero until
+                users sign up, generate content, leave feedback, or view curated articles.
+              </div>
+            )}
+
+            <Card>
+              <CardHeader className="pb-3">
+                <CardTitle className="flex items-center gap-1.5 text-base">
+                  Date range
+                  <MetricHelp text={METRIC_HELP.dateRange} />
+                </CardTitle>
+              </CardHeader>
+              <CardContent className="flex flex-col gap-3 sm:flex-row sm:flex-wrap sm:items-end">
+                <div className="w-full overflow-x-auto sm:w-auto">
+                  <Tabs value={preset} onValueChange={(v) => setPreset(v as Preset)}>
+                    <TabsList className="inline-flex h-auto w-max min-w-full flex-nowrap sm:min-w-0">
+                      <TabsTrigger value="7d" className="px-2.5 text-xs sm:px-3 sm:text-sm">7 Days</TabsTrigger>
+                      <TabsTrigger value="30d" className="px-2.5 text-xs sm:px-3 sm:text-sm">30 Days</TabsTrigger>
+                      <TabsTrigger value="90d" className="px-2.5 text-xs sm:px-3 sm:text-sm">90 Days</TabsTrigger>
+                      <TabsTrigger value="year" className="px-2.5 text-xs sm:px-3 sm:text-sm">Year</TabsTrigger>
+                      <TabsTrigger value="custom" className="px-2.5 text-xs sm:px-3 sm:text-sm">Custom</TabsTrigger>
+                    </TabsList>
+                  </Tabs>
+                </div>
+                {preset === "custom" && (
+                  <>
+                    <Input type="date" value={customStart} onChange={(e) => setCustomStart(e.target.value)} className="w-full sm:w-auto" />
+                    <Input type="date" value={customEnd} onChange={(e) => setCustomEnd(e.target.value)} className="w-full sm:w-auto" />
+                  </>
+                )}
+                <Button onClick={() => void load()} disabled={loading} className="w-full sm:w-auto">
+                  {loading ? "Loading…" : "Apply"}
+                </Button>
+              </CardContent>
+            </Card>
+          </div>
+        )}
+
         <TabsContent value="traffic" className="mt-6">
-          <SiteTrafficPanel preset={preset} customStart={customStart} customEnd={customEnd} />
+          <SiteTrafficPanel />
         </TabsContent>
 
+        {!pc && section !== "traffic" ? (
+          <div className="mt-6 rounded-xl border border-slate-200 bg-white p-8 text-center text-sm text-slate-500">
+            {loading ? "Loading metrics…" : error || "Failed to load metrics."}
+          </div>
+        ) : pc ? (
+        <>
         <TabsContent value="overview" className="mt-6 space-y-6">
           {data?.outcomes ? (
             <MetricsDecisions
@@ -1244,6 +1243,8 @@ export function MetricsDashboardView() {
             </Card>
           ))}
         </TabsContent>
+        </>
+        ) : null}
       </Tabs>
     </div>
     </TooltipProvider>
