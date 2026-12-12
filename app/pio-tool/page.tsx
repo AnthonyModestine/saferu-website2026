@@ -29,7 +29,11 @@ import {
 import { startHostedCheckoutSession } from "@/app/actions/stripe"
 import { TokenPackPurchasePanel } from "@/components/generation-limit-modal"
 import { useTokenPackPurchase } from "@/components/pio/token-pack-provider"
-import { pressCenterSignInUrl, pressCenterSignUpUrl } from "@/lib/press-center-routes"
+import {
+  pressCenterFreeSignUpUrl,
+  pressCenterSignInUrl,
+  pressCenterSignUpUrl,
+} from "@/lib/press-center-routes"
 import {
   GRAPHIC_STUDIO_PATH,
   PRESS_CENTER_FEATURES,
@@ -44,79 +48,73 @@ import {
 
 const MONTHLY_PRODUCT = "pio-tool-monthly"
 
+/** Guest preview only — clearly labeled samples, not live calendar dates. */
 const DEMO_EVENTS = [
   {
     id: "demo-1",
     title: "Coffee with the Chief",
     location: "Station 1 Lobby",
     timeRange: "9:00 AM – 10:30 AM",
-    month: "MAY",
-    day: "25",
-    daysAway: 12,
-    daysAwayLabel: "12 days away",
+    month: "EX.",
+    day: "01",
+    daysAway: 1,
+    daysAwayLabel: "Sample event",
   },
   {
     id: "demo-2",
     title: "Smoke Alarm Install Day",
     location: "Community Center Parking Lot",
     timeRange: "9:00 AM – 1:00 PM",
-    month: "MAY",
-    day: "26",
-    daysAway: 13,
-    daysAwayLabel: "13 days away",
+    month: "EX.",
+    day: "02",
+    daysAway: 2,
+    daysAwayLabel: "Sample event",
   },
   {
     id: "demo-3",
     title: "Back to School Safety Fair",
     location: "Lincoln Elementary Gym",
     timeRange: "10:00 AM – 1:00 PM",
-    month: "SEP",
-    day: "04",
-    daysAway: 53,
-    daysAwayLabel: "53 days away",
+    month: "EX.",
+    day: "03",
+    daysAway: 3,
+    daysAwayLabel: "Sample event",
   },
   {
     id: "demo-4",
     title: "National Night Out",
     location: "Central Park Pavilion",
     timeRange: "6:00 PM – 9:00 PM",
-    month: "OCT",
-    day: "10",
-    daysAway: 89,
-    daysAwayLabel: "89 days away",
-  },
-  {
-    id: "demo-5",
-    title: "Open House — Fire Station 2",
-    location: "Station 2 Bay Doors",
-    timeRange: "11:00 AM – 3:00 PM",
-    month: "NOV",
-    day: "13",
-    daysAway: 123,
-    daysAwayLabel: "123 days away",
+    month: "EX.",
+    day: "04",
+    daysAway: 4,
+    daysAwayLabel: "Sample event",
   },
 ]
 
 const DEMO_POSTS = [
   {
     id: "dp1",
-    time: "9:00 AM",
-    preview: "Join us tonight at Central Park Pavilion for National Night Out — food, demos, and family fun!",
-    tag: "National Night Out",
+    time: "Morning",
+    preview:
+      "Sample post: Join residents at Central Park Pavilion for National Night Out — food, demos, and family fun.",
+    tag: "Sample · Community event",
     tone: "blue" as const,
   },
   {
     id: "dp2",
-    time: "11:30 AM",
-    preview: "Free smoke alarms May 26 at the Community Center — stop by Station crews for install help.",
-    tag: "Smoke Alarm Day",
+    time: "Midday",
+    preview:
+      "Sample post: Free smoke alarm installs at the Community Center — Station crews can help with installation.",
+    tag: "Sample · Fire safety",
     tone: "orange" as const,
   },
   {
     id: "dp3",
-    time: "2:00 PM",
-    preview: "Coffee with the Chief is this week — swing by Station 1 Lobby and ask your questions.",
-    tag: "Community",
+    time: "Afternoon",
+    preview:
+      "Sample post: Coffee with the Chief this week — swing by Station 1 Lobby and ask your questions.",
+    tag: "Sample · Community",
     tone: "green" as const,
   },
 ]
@@ -190,6 +188,7 @@ export default function PIODashboardPage() {
   const [hasMounted, setHasMounted] = useState(false)
   const [greeting, setGreeting] = useState("Welcome!")
   const [dateLabel, setDateLabel] = useState("")
+  const [focusGraphics, setFocusGraphics] = useState(false)
 
   useEffect(() => {
     if (!isSubscribed) return
@@ -199,6 +198,17 @@ export default function PIODashboardPage() {
   useEffect(() => {
     setHasMounted(true)
     setUpcomingEvents(getUpcomingPioEvents().slice(0, 4))
+    const params = new URLSearchParams(window.location.search)
+    const wantsGraphics = params.get("focus") === "graphics"
+    setFocusGraphics(wantsGraphics)
+    if (wantsGraphics) {
+      window.requestAnimationFrame(() => {
+        document.getElementById("graphic-studio")?.scrollIntoView({
+          behavior: "smooth",
+          block: "start",
+        })
+      })
+    }
   }, [])
 
   useEffect(() => {
@@ -433,7 +443,7 @@ export default function PIODashboardPage() {
                     <Link href={pressCenterSignInUrl()}>Sign in</Link>
                   </Button>
                   <Button asChild size="sm" className="bg-[#F2B233] text-[#0f1c3f] hover:bg-[#ffc44d]">
-                    <Link href={pressCenterSignUpUrl()}>Create account</Link>
+                    <Link href={pressCenterFreeSignUpUrl()}>Create account</Link>
                   </Button>
                 </div>
               )}
@@ -465,7 +475,12 @@ export default function PIODashboardPage() {
           ) : null}
 
           {/* Quick create — inside the opening briefing card */}
-          <div className="mt-4 border-t border-white/10 pt-4">
+          <div
+            id="graphic-studio"
+            className={`mt-4 scroll-mt-24 border-t border-white/10 pt-4 ${
+              focusGraphics ? "rounded-xl ring-2 ring-[#F2B233]/70 ring-offset-2 ring-offset-[#12275c]" : ""
+            }`}
+          >
             <div className="flex flex-wrap items-center justify-between gap-3">
               <div className="flex min-w-0 items-center gap-2">
                 {PRESS_CENTER_FEATURES.postGeneratorVisible ? (
@@ -699,6 +714,7 @@ function UpcomingEventsPanel({
 }) {
   // Guests see sample rows; paid members with no events get an honest empty state — never fake calendar items.
   const useDemo = forceDemo
+  const signInEventsHref = pressCenterSignInUrl("/pio-tool/events")
   const rows = useDemo
     ? [...DEMO_EVENTS]
         .sort((a, b) => a.daysAway - b.daysAway)
@@ -711,7 +727,7 @@ function UpcomingEventsPanel({
           location: event.location,
           timeRange: event.timeRange,
           daysAwayLabel: event.daysAwayLabel,
-          href: "/pio-tool/events?new=1",
+          href: signInEventsHref,
         }))
     : events
         .map((event) => {
@@ -740,14 +756,27 @@ function UpcomingEventsPanel({
       <PanelHeader
         icon={CalendarDays}
         title="Upcoming Events"
-        subtitle="Next community events on your calendar"
+        subtitle={
+          useDemo
+            ? "Sample preview — sign in to manage your agency calendar"
+            : "Next community events on your calendar"
+        }
         action={
-          <Link
-            href="/pio-tool/events"
-            className="shrink-0 text-sm font-semibold text-[#2563EB] hover:underline"
-          >
-            View all →
-          </Link>
+          useDemo ? (
+            <Link
+              href={signInEventsHref}
+              className="shrink-0 text-sm font-semibold text-[#2563EB] hover:underline"
+            >
+              Sign in to view →
+            </Link>
+          ) : (
+            <Link
+              href="/pio-tool/events"
+              className="shrink-0 text-sm font-semibold text-[#2563EB] hover:underline"
+            >
+              View all →
+            </Link>
+          )
         }
       />
 
@@ -821,13 +850,18 @@ function PostsToSharePanel({
 
   const demoPosts = DEMO_POSTS.slice(0, 3)
   const showDemo = forceDemo
+  const signInEventsHref = pressCenterSignInUrl("/pio-tool/events")
 
   return (
     <section className="flex h-full flex-col rounded-2xl border border-[#e2e8f5] bg-white p-5 shadow-sm">
       <PanelHeader
         icon={Send}
         title="Posts to Share"
-        subtitle="What to post today, this week, and this month"
+        subtitle={
+          showDemo
+            ? "Sample preview — sign in to open real messages"
+            : "What to post today, this week, and this month"
+        }
       />
 
       <div className="mb-4 flex gap-1 rounded-xl bg-[#F1F5F9] p-1">
@@ -865,10 +899,10 @@ function PostsToSharePanel({
                       {post.tag}
                     </span>
                     <Link
-                      href="/pio-tool/events"
+                      href={signInEventsHref}
                       className="ml-auto inline-flex items-center rounded-lg border border-[#bfdbfe] bg-white px-3 py-1.5 text-xs font-semibold text-[#2563EB] transition hover:bg-[#EFF6FF]"
                     >
-                      View Message
+                      Sign in to view
                     </Link>
                   </div>
                 </div>

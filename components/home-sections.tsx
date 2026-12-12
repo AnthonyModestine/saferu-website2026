@@ -68,6 +68,7 @@ const OUTCOMES = [
     icon: PenLine,
     tile: "bg-[#2563EB]",
     bar: "bg-[#2563EB]",
+    href: "/pio-tool",
   },
   {
     title: "Build safety graphics",
@@ -76,6 +77,7 @@ const OUTCOMES = [
     icon: Lightbulb,
     tile: "bg-[#7C5CFC]",
     bar: "bg-[#7C5CFC]",
+    href: "/pio-tool?focus=graphics",
   },
   {
     title: "Share trusted safety content",
@@ -83,6 +85,7 @@ const OUTCOMES = [
     icon: Images,
     tile: "bg-[#F2B233]",
     bar: "bg-[#F2B233]",
+    href: "/templates",
   },
 ]
 
@@ -102,8 +105,9 @@ export function CoreOutcomes() {
         </div>
         <div className="mt-14 grid gap-6 md:grid-cols-3">
           {OUTCOMES.map((outcome) => (
-            <div
+            <Link
               key={outcome.title}
+              href={outcome.href}
               className="group relative overflow-hidden rounded-2xl border border-[#E2E8F5] bg-white p-8 shadow-sm transition-all hover:-translate-y-1 hover:shadow-xl"
             >
               <span className={`absolute inset-x-0 top-0 h-1 ${outcome.bar}`} />
@@ -120,7 +124,10 @@ export function CoreOutcomes() {
               <p className="mt-3 text-base leading-relaxed text-[#5c6b85]">
                 {outcome.description}
               </p>
-            </div>
+              <span className="mt-5 inline-flex items-center gap-1 text-sm font-semibold text-[#1470AF]">
+                Learn more <ArrowRight className="h-3.5 w-3.5 transition-transform group-hover:translate-x-0.5" />
+              </span>
+            </Link>
           ))}
         </div>
       </div>
@@ -380,7 +387,7 @@ export function AgencyFeedback() {
             Why Agencies Choose SaferU
           </h2>
           <p className="mt-3 text-lg leading-relaxed text-[#42536e]">
-            How public safety teams use SaferU to stay clear, timely, and consistent.
+            Themes we hear from public safety communicators — illustrative, not named endorsements.
           </p>
         </div>
         <div className="mt-9 grid gap-4 md:grid-cols-2">
@@ -396,6 +403,7 @@ export function AgencyFeedback() {
               <blockquote className="text-[15px] font-medium leading-snug text-[#1A365D]">
                 {quote}
               </blockquote>
+              <figcaption className="sr-only">Illustrative agency feedback</figcaption>
             </figure>
           ))}
         </div>
@@ -469,7 +477,7 @@ export function GraphicStudioSection() {
               size="lg"
               className="mt-10 rounded-xl bg-[#F2B233] px-9 py-7 text-lg font-bold text-[#1A365D] shadow-[0_8px_30px_rgba(242,178,51,0.3)] transition-transform hover:-translate-y-0.5 hover:bg-[#ffc44d]"
             >
-              <Link href="/pio-tool">Explore Graphic Studio in Press Center</Link>
+              <Link href="/pio-tool?focus=graphics">Explore Graphic Studio in Press Center</Link>
             </Button>
           </div>
 
@@ -561,9 +569,9 @@ export function ContentLibrarySection() {
               Professional safety content—without starting from scratch.
             </h2>
             <p className="mt-6 text-lg leading-relaxed text-[#42536e]">
-              Hundreds of agencies already use SaferU&rsquo;s curated graphics and ready-to-share
-              captions for free. Browse practical content for crime prevention, fire safety, severe
-              weather, disasters, and community awareness.
+              Agencies use SaferU&rsquo;s curated graphics and ready-to-share captions for free.
+              Browse practical content for crime prevention, fire safety, severe weather, disasters,
+              and community awareness.
             </p>
 
             <div className="mt-8 flex flex-wrap gap-2">
@@ -713,6 +721,23 @@ export function Mission() {
           Clear, consistent communication helps residents prepare, prevent incidents, understand
           local risks, and build trust in the agencies that serve them.
         </p>
+        <div className="mt-10 flex flex-col items-center justify-center gap-3 sm:flex-row">
+          <Button
+            asChild
+            size="lg"
+            className="rounded-xl bg-[#1470AF] px-8 py-6 text-base font-bold text-white hover:bg-[#125f95]"
+          >
+            <Link href="/pio-tool">Explore Press Center</Link>
+          </Button>
+          <Button
+            asChild
+            size="lg"
+            variant="outline"
+            className="rounded-xl border-[#1470AF]/30 px-8 py-6 text-base font-bold text-[#1470AF]"
+          >
+            <Link href="/templates">Browse Free Safety Content</Link>
+          </Button>
+        </div>
       </div>
     </section>
   )

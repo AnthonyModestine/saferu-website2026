@@ -128,6 +128,18 @@ export function SubcategoryPage({ category }: SubcategoryPageProps) {
                 })}
               </div>
             )}
+
+            <p className="mt-10 text-sm text-[#5c6b85]">
+              Free Content Library graphics and captions —{" "}
+              <Link href="/templates" className="font-medium text-[#1470AF] underline-offset-2 hover:underline">
+                back to library hub
+              </Link>
+              {" · "}
+              Need press releases or branded graphics?{" "}
+              <Link href="/pricing" className="font-medium text-[#1470AF] underline-offset-2 hover:underline">
+                See Press Center pricing
+              </Link>
+            </p>
           </div>
         </section>
       </main>

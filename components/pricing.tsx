@@ -200,7 +200,7 @@ export function Pricing() {
       </section>
 
       {/* Pricing cards */}
-      <section id="plans" className="bg-background py-12 sm:py-16">
+      <section id="plans" className="scroll-mt-24 bg-background py-12 sm:py-16">
         <div className="mx-auto max-w-7xl px-4 sm:px-6 lg:px-8">
           <div className="mx-auto grid max-w-4xl items-start gap-8 md:grid-cols-2">
             {/* Free Membership */}
@@ -231,7 +231,7 @@ export function Pricing() {
                 <Link href="/sign-up?returnUrl=%2Fwhats-new">Create Free Account</Link>
               </Button>
               <p className="mt-3 text-center text-xs text-muted-foreground">
-                No credit card required.
+                No credit card required. After sign-up, you&apos;ll land on What&apos;s New.
               </p>
             </div>
 
@@ -276,8 +276,14 @@ export function Pricing() {
 
               <div className="mt-8">
                 {subLoading ? (
-                  <Button size="lg" className="w-full py-6" disabled>
-                    Loading…
+                  <Button
+                    size="lg"
+                    className="w-full py-6 text-base font-semibold bg-[#1470AF] text-white opacity-80"
+                    disabled
+                  >
+                    {billing === "annual"
+                      ? "Subscribe to Press Center — $999/year"
+                      : "Subscribe to Press Center — $99/mo"}
                   </Button>
                 ) : isSubscribed ? (
                   <Button
@@ -292,7 +298,11 @@ export function Pricing() {
                     key={`${productId}-${autoOpenCheckout ? "auto" : "manual"}`}
                     productId={productId}
                     autoOpen={autoOpenCheckout}
-                    label="Subscribe to Press Center"
+                    label={
+                      billing === "annual"
+                        ? "Subscribe to Press Center — $999/year"
+                        : "Subscribe to Press Center — $99/mo"
+                    }
                     className="w-full py-6 text-base font-semibold bg-[#1470AF] text-white hover:bg-[#1470AF]/90"
                   />
                 )}
@@ -428,7 +438,7 @@ export function Pricing() {
               variant="outline"
               className="w-full rounded-xl border-white/25 bg-white/5 px-9 py-7 text-lg font-semibold text-white backdrop-blur transition-colors hover:bg-white/10 hover:text-white sm:w-auto"
             >
-              <Link href="/sign-up?returnUrl=%2Fwhats-new">Create Free Account</Link>
+              <Link href="/sign-up?returnUrl=%2Fwhats-new">Create Free Account for What&apos;s New</Link>
             </Button>
           </div>
           <p className="mt-10 text-lg font-bold text-[#F2B233]">

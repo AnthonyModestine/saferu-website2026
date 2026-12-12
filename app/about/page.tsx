@@ -1,3 +1,5 @@
+import type { Metadata } from "next"
+import { buildPageMetadata } from "@/lib/seo"
 import { Header } from "@/components/header"
 import { Footer } from "@/components/footer"
 import { Button } from "@/components/ui/button"
@@ -12,10 +14,14 @@ import {
   CheckCircle,
 } from "lucide-react"
 
-export const metadata = {
-  title: "About - SaferU",
-  description:
-    "SaferU is a public safety content and communications platform built for police, sheriffs, fire, EMS, emergency management, and local government agencies.",
+export async function generateMetadata(): Promise<Metadata> {
+  return buildPageMetadata({
+    title: "About SaferU — Public Safety Content & Press Center",
+    description:
+      "SaferU is a public safety content and communications platform built for police, sheriffs, fire, EMS, emergency management, and local government agencies.",
+    path: "/about",
+    kind: "marketing",
+  })
 }
 
 const AGENCY_TYPES = [
@@ -196,8 +202,8 @@ export default function AboutPage() {
                     </span>
                   </div>
                   <p className="mt-5 text-base leading-relaxed text-[#5c6b85]">
-                    Hundreds of agencies already use SaferU&rsquo;s curated graphics and
-                    ready-to-share captions to keep their communities informed year-round.
+                    Agencies use SaferU&rsquo;s curated graphics and ready-to-share captions to keep
+                    their communities informed year-round.
                   </p>
                   <ul className="mt-5 space-y-2.5">
                     {CONTENT_POINTS.map((point) => (

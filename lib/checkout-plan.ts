@@ -29,17 +29,47 @@ export function checkoutResumePath(planId: string): string {
   return `/pricing?checkout=${encodeURIComponent(plan)}`
 }
 
+export function normalizeCheckoutPlanId(planId: string | null | undefined): string {
+  return isCheckoutPlanId(planId) ? planId : "pio-tool-monthly"
+}
+
+/** Human-readable plan details for paid-intent auth pages. */
+export function describeCheckoutPlan(planId: string | null | undefined): {
+  id: string
+  name: string
+  priceLabel: string
+  intervalLabel: string
+  summary: string
+} {
+  const id = normalizeCheckoutPlanId(planId)
+  const product = PRODUCTS.find((p) => p.id === id) ?? SUBSCRIPTION_PRODUCTS[0]!
+  const dollars = (product.priceInCents / 100).toFixed(product.priceInCents % 100 === 0 ? 0 : 2)
+  const intervalLabel = product.interval === "year" ? "year" : "month"
+  return {
+    id,
+    name: product.interval === "year" ? "Press Center (Annual)" : "Press Center",
+    priceLabel: `$${dollars}`,
+    intervalLabel,
+    summary: `$${dollars}/${intervalLabel}`,
+  }
+}
+
 export function signupHrefForPlan(planId: string): string {
-  const resume = checkoutResumePath(planId)
+  const id = normalizeCheckoutPlanId(planId)
   const params = new URLSearchParams({
-    plan: isCheckoutPlanId(planId) ? planId : "pio-tool-monthly",
-    returnUrl: resume,
+    plan: id,
+    returnUrl: checkoutResumePath(id),
     pressCenter: "1",
   })
   return `/sign-up?${params.toString()}`
 }
 
 export function signInHrefForPlan(planId: string): string {
-  const resume = checkoutResumePath(planId)
-  return `/sign-in?returnUrl=${encodeURIComponent(resume)}`
+  const id = normalizeCheckoutPlanId(planId)
+  const params = new URLSearchParams({
+    plan: id,
+    returnUrl: checkoutResumePath(id),
+    pressCenter: "1",
+  })
+  return `/sign-in?${params.toString()}`
 }

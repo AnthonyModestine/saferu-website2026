@@ -1,10 +1,16 @@
+import type { Metadata } from "next"
 import { Header } from "@/components/header"
 import { Footer } from "@/components/footer"
+import { buildPageMetadata } from "@/lib/seo"
 
-export const metadata = {
-  title: "Terms of Service - SaferU",
-  description:
-    "Terms of Service governing access to and use of the SaferU website, Content Library, Press Center, AI-assisted tools, and related services.",
+export async function generateMetadata(): Promise<Metadata> {
+  return buildPageMetadata({
+    title: "Terms of Service - SaferU",
+    description:
+      "Terms of Service governing access to and use of the SaferU website, Content Library, Press Center, AI-assisted tools, and related services.",
+    path: "/terms",
+    kind: "marketing",
+  })
 }
 
 function P({ children }: { children: React.ReactNode }) {

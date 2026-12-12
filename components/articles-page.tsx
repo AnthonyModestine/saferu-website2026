@@ -109,6 +109,17 @@ export function ArticlesPage({ category, subcategory }: ArticlesPageProps) {
                 ))}
               </div>
             )}
+
+            <p className="mx-auto mt-10 max-w-3xl text-sm text-[#5c6b85]">
+              Looking for more topics?{" "}
+              <Link href={`/${category.id}`} className="font-medium text-[#1470AF] underline-offset-2 hover:underline">
+                Browse all {category.title}
+              </Link>
+              {" · "}
+              <Link href="/pricing" className="font-medium text-[#1470AF] underline-offset-2 hover:underline">
+                Press Center pricing
+              </Link>
+            </p>
           </div>
         </section>
       </main>

@@ -35,7 +35,7 @@ export function CheckoutModal({
   if (isLoading) {
     return (
       <Button size="lg" className={btnClass} disabled>
-        Loading…
+        {label}
       </Button>
     )
   }

@@ -93,7 +93,7 @@ export function VolunteerPricingModal() {
           size="lg"
           className="bg-[#1a365d] px-8 font-semibold text-white hover:bg-[#1a365d]/90"
         >
-          Request Volunteer Pricing
+          Volunteer? Subscribe, then request 50% back
         </Button>
       </DialogTrigger>
 

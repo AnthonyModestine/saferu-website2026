@@ -23,12 +23,27 @@ import { DepartmentTypeFields } from "@/components/department-type-fields"
 import { FREE_MEMBER_BENEFITS, SIGNUP_PLACEHOLDER_CLASS } from "@/lib/signup-form-copy"
 import { useSignupPlaceholders } from "@/hooks/use-signup-placeholders"
 import { sanitizeReturnUrl } from "@/lib/safe-redirect"
+import {
+  buildAuthHref,
+  describeReturnDestination,
+  isPaidCheckoutIntent,
+  isPressCenterFlag,
+} from "@/lib/auth-query"
+import { describeCheckoutPlan, isCheckoutPlanId } from "@/lib/checkout-plan"
 
 function SignUpForm() {
   const searchParams = useSearchParams()
   const prefillEmail = searchParams.get("email")?.trim() ?? ""
   const returnUrl = sanitizeReturnUrl(searchParams.get("returnUrl"), "/")
-  const forPressCenter = searchParams.get("pressCenter") === "1"
+  const planParam = searchParams.get("plan")
+  const forPressCenter = isPressCenterFlag(searchParams.get("pressCenter"))
+  const paidIntent = isPaidCheckoutIntent({
+    plan: planParam,
+    returnUrl,
+    pressCenter: forPressCenter,
+  })
+  const plan = paidIntent ? describeCheckoutPlan(planParam) : null
+  const returnDestination = describeReturnDestination(returnUrl)
   const [success, setSuccess] = useState(false)
   const [fieldErrors, setFieldErrors] = useState<SignupFieldErrors>({})
   const [loading, setLoading] = useState(false)
@@ -40,9 +55,16 @@ function SignUpForm() {
     if (prefillEmail) hide("email")
   }, [prefillEmail, hide])
 
-  const signInHref = prefillEmail
-    ? `/sign-in?email=${encodeURIComponent(prefillEmail)}&returnUrl=${encodeURIComponent(returnUrl)}`
-    : `/sign-in?returnUrl=${encodeURIComponent(returnUrl)}`
+  const signInHref = buildAuthHref(
+    "sign-in",
+    {
+      email: prefillEmail || undefined,
+      returnUrl,
+      plan: isCheckoutPlanId(planParam) ? planParam : undefined,
+      pressCenter: forPressCenter || paidIntent,
+    },
+    "/"
+  )
 
   const clearFieldError = (field: keyof SignupFieldErrors) => {
     setFieldErrors((prev) => {
@@ -123,13 +145,19 @@ function SignUpForm() {
             </div>
             <h2 className="mt-4 text-xl font-semibold text-[#1a365d]">You&apos;re a member</h2>
             <p className="mt-2 text-muted-foreground">
-              {forPressCenter
-                ? "Your Press Center subscription is linked to your account."
-                : "Start exploring What's New and our free content library."}
+              {paidIntent
+                ? "Next, continue to secure checkout to activate Press Center."
+                : returnDestination
+                  ? `Continue to ${returnDestination}.`
+                  : "Start exploring What's New and our free content library."}
             </p>
             <Button asChild className="mt-6 bg-[#1470AF] text-white hover:bg-[#1470AF]/90">
-              <Link href={forPressCenter ? "/pio-tool" : "/"}>
-                {forPressCenter ? "Open Press Center" : "Go to SaferU"}
+              <Link href={paidIntent ? returnUrl || "/pricing" : returnUrl || "/"}>
+                {paidIntent
+                  ? "Continue to checkout"
+                  : returnDestination
+                    ? `Go to ${returnDestination}`
+                    : "Go to SaferU"}
               </Link>
             </Button>
           </CardContent>
@@ -152,30 +180,53 @@ function SignUpForm() {
               style={{ filter: "brightness(0.4) contrast(1.2)" }}
             />
           </Link>
-          <CardTitle className="mt-4 text-left text-xl font-bold leading-snug text-[#1a365d] sm:text-2xl">
-            Join SaferU — free safety content for your agency.
-          </CardTitle>
-          <CardDescription className="text-left text-base leading-relaxed text-muted-foreground pt-3">
-            Ready-to-share graphics and captions for public safety teams.
-          </CardDescription>
-          <ul className="mt-5 space-y-2.5 text-left">
-            {FREE_MEMBER_BENEFITS.map((benefit) => (
-              <li key={benefit} className="flex items-start gap-2.5 text-sm text-muted-foreground">
-                <Check className="mt-0.5 h-4 w-4 shrink-0 text-green-600" />
-                <span>{benefit}</span>
-              </li>
-            ))}
-          </ul>
+          {paidIntent && plan ? (
+            <>
+              <CardTitle className="mt-4 text-left text-xl font-bold leading-snug text-[#1a365d] sm:text-2xl">
+                Create your account to subscribe
+              </CardTitle>
+              <CardDescription className="text-left text-base leading-relaxed text-muted-foreground pt-3">
+                You&apos;re starting {plan.name} at {plan.summary}. After you create your account,
+                the next step is secure Stripe checkout — you won&apos;t be charged until you complete
+                payment.
+              </CardDescription>
+              <div className="mt-5 rounded-xl border border-[#1470AF]/20 bg-[#1470AF]/5 px-4 py-3 text-left">
+                <p className="text-sm font-semibold text-[#1a365d]">{plan.name}</p>
+                <p className="mt-1 text-sm text-muted-foreground">
+                  {plan.priceLabel}/{plan.intervalLabel} · billed via Stripe after account creation
+                </p>
+              </div>
+            </>
+          ) : (
+            <>
+              <CardTitle className="mt-4 text-left text-xl font-bold leading-snug text-[#1a365d] sm:text-2xl">
+                Join SaferU — free safety content for your agency.
+              </CardTitle>
+              <CardDescription className="text-left text-base leading-relaxed text-muted-foreground pt-3">
+                Ready-to-share graphics and captions for public safety teams.
+              </CardDescription>
+              <ul className="mt-5 space-y-2.5 text-left">
+                {FREE_MEMBER_BENEFITS.map((benefit) => (
+                  <li key={benefit} className="flex items-start gap-2.5 text-sm text-muted-foreground">
+                    <Check className="mt-0.5 h-4 w-4 shrink-0 text-green-600" />
+                    <span>{benefit}</span>
+                  </li>
+                ))}
+              </ul>
+            </>
+          )}
         </CardHeader>
         <CardContent className="space-y-4 border-t pt-6">
           <div className="text-center">
             <h2 className="text-xl font-bold text-[#1a365d]">
-              {forPressCenter ? "Create your account" : "Create Your Free Account"}
+              {paidIntent ? "Create your account" : "Create Your Free Account"}
             </h2>
             <p className="mt-1 text-sm text-muted-foreground">
-              {forPressCenter
-                ? "One last step — use the same email you paid with in Stripe."
-                : "Join today and start posting in minutes."}
+              {paidIntent
+                ? "Next step after this form: review and pay securely at checkout."
+                : returnDestination
+                  ? `After you create your account, we'll take you to ${returnDestination}.`
+                  : "Join today and start posting in minutes."}
             </p>
           </div>
 
@@ -240,6 +291,17 @@ function SignUpForm() {
               />
               <FieldError message={fieldErrors.password} />
             </div>
+            <p className="text-xs leading-relaxed text-muted-foreground">
+              By creating an account, you agree to SaferU&apos;s{" "}
+              <Link href="/terms" className="font-medium text-primary hover:underline">
+                Terms of Service
+              </Link>{" "}
+              and{" "}
+              <Link href="/privacy" className="font-medium text-primary hover:underline">
+                Privacy Policy
+              </Link>
+              .
+            </p>
             <Button
               type="submit"
               className="w-full bg-[#f2b233] text-[#1a365d] hover:bg-[#e5a52e] font-bold text-base py-6 shadow-md"
@@ -247,8 +309,8 @@ function SignUpForm() {
             >
               {loading
                 ? "Creating your account…"
-                : forPressCenter
-                  ? "Create account & open Press Center"
+                : paidIntent
+                  ? "Create account & continue to checkout"
                   : "Create Your Free Account"}
             </Button>
           </form>
@@ -258,12 +320,14 @@ function SignUpForm() {
               Sign in
             </Link>
           </div>
-          <p className="text-xs text-center text-muted-foreground">
-            Need press releases & video requests?{" "}
-            <Link href="/pio-tool/subscribe" className="text-primary hover:underline">
-              Explore Press Center
-            </Link>
-          </p>
+          {!paidIntent && (
+            <p className="text-xs text-center text-muted-foreground">
+              Need press releases & video requests?{" "}
+              <Link href="/pio-tool" className="text-primary hover:underline">
+                Explore Press Center
+              </Link>
+            </p>
+          )}
         </CardContent>
       </Card>
     </div>

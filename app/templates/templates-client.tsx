@@ -20,6 +20,7 @@ import {
 import { isFlatCategory } from "@/lib/category-layout"
 import type { Category } from "@/lib/data/content-library"
 import type { LucideIcon } from "lucide-react"
+import { searchContentLibrary, suggestClosestTopics } from "@/lib/content-library-search"
 
 const iconMap: Record<string, LucideIcon> = {
   "crime-prevention": ShieldCheck,
@@ -49,53 +50,20 @@ const hrefMap: Record<string, string> = {
   "community-awareness": "/community-awareness",
 }
 
-interface SearchResult {
-  categoryId: string
-  categoryTitle: string
-  subcategoryTitle: string
-  articleTitle: string
-  articleDescription: string
-  postCount: number
-  href: string
-  membersOnly: boolean
-}
-
-function buildArticleHref(categoryId: string, subcategoryId: string, articleId: string): string {
-  const base = hrefMap[categoryId] || `/${categoryId}`
-  // What's New articles live directly under /whats-new without a subcategory segment
-  if (categoryId === "whats-new") return `${base}/${articleId}`
-  return `${base}/${subcategoryId}/${articleId}`
-}
-
 export function TemplatesPageClient({ categories }: { categories: Category[] }) {
   const [query, setQuery] = useState("")
 
-  const results = useMemo<SearchResult[]>(() => {
-    const q = query.trim().toLowerCase()
-    if (q.length < 2) return []
-    const matches: SearchResult[] = []
-    for (const category of categories) {
-      for (const sub of category.subcategories) {
-        for (const article of sub.articles) {
-          const haystack =
-            `${article.title} ${article.description} ${sub.title} ${category.title}`.toLowerCase()
-          if (haystack.includes(q)) {
-            matches.push({
-              categoryId: category.id,
-              categoryTitle: category.title,
-              subcategoryTitle: sub.title,
-              articleTitle: article.title,
-              articleDescription: article.description,
-              postCount: article.posts.length,
-              href: buildArticleHref(category.id, sub.id, article.id),
-              membersOnly: category.id === "whats-new",
-            })
-          }
-        }
-      }
-    }
-    return matches
-  }, [query, categories])
+  const results = useMemo(
+    () => searchContentLibrary(categories, query),
+    [query, categories]
+  )
+
+  const suggestions = useMemo(
+    () => (results.length === 0 && query.trim().length >= 2
+      ? suggestClosestTopics(categories, query)
+      : []),
+    [results.length, query, categories]
+  )
 
   const searching = query.trim().length >= 2
 
@@ -123,14 +91,15 @@ export function TemplatesPageClient({ categories }: { categories: Category[] }) 
               <div className="relative mx-auto mt-8 max-w-xl">
                 <Search className="pointer-events-none absolute left-4 top-1/2 h-5 w-5 -translate-y-1/2 text-[#5c6b85]" />
                 <input
-                  type="search"
+                  type="text"
+                  inputMode="search"
                   value={query}
                   onChange={(e) => setQuery(e.target.value)}
-                  placeholder="Search safety content — vehicle theft, heat safety, scams…"
+                  placeholder="Search safety content — smoke alarm, vehicle theft, heat safety…"
                   aria-label="Search safety content"
                   className="w-full rounded-xl border border-white/10 bg-white py-3.5 pl-12 pr-12 text-base text-[#0B1B3A] shadow-lg placeholder:text-[#8a99b0] focus:outline-none focus:ring-2 focus:ring-[#F2B233]"
                 />
-                {query && (
+                {query ? (
                   <button
                     type="button"
                     onClick={() => setQuery("")}
@@ -139,7 +108,7 @@ export function TemplatesPageClient({ categories }: { categories: Category[] }) 
                   >
                     <X className="h-5 w-5" />
                   </button>
-                )}
+                ) : null}
               </div>
             </div>
           </div>
@@ -199,7 +168,7 @@ export function TemplatesPageClient({ categories }: { categories: Category[] }) 
                 </>
               ) : (
                 /* Empty state per docs/SAFERU-UI-UX.md §28 */
-                <div className="mx-auto max-w-md rounded-2xl border border-[#E2E8F5] bg-white p-10 text-center shadow-sm">
+                <div className="mx-auto max-w-2xl rounded-2xl border border-[#E2E8F5] bg-white p-10 text-center shadow-sm">
                   <div className="mx-auto flex h-12 w-12 items-center justify-center rounded-xl bg-[#F0F4F8]">
                     <Search className="h-6 w-6 text-[#5c6b85]" />
                   </div>
@@ -207,9 +176,25 @@ export function TemplatesPageClient({ categories }: { categories: Category[] }) 
                     No safety content matched your search.
                   </h2>
                   <p className="mt-2 text-sm text-[#42536e]">
-                    Try a broader term like scams, fire prevention, or severe weather — or browse by
-                    category.
+                    Try a broader term like scams, fire prevention, or severe weather — or browse a
+                    close topic below.
                   </p>
+                  {suggestions.length > 0 ? (
+                    <div className="mt-6 grid gap-3 text-left sm:grid-cols-2">
+                      {suggestions.map((topic) => (
+                        <Link
+                          key={topic.href}
+                          href={topic.href}
+                          className="rounded-xl border border-[#E2E8F5] bg-[#F8FAFC] p-4 transition-colors hover:border-[#1470AF]/40 hover:bg-white"
+                        >
+                          <p className="font-semibold text-[#1A365D]">{topic.title}</p>
+                          <p className="mt-1 line-clamp-2 text-xs leading-relaxed text-[#5c6b85]">
+                            {topic.blurb}
+                          </p>
+                        </Link>
+                      ))}
+                    </div>
+                  ) : null}
                   <Button
                     onClick={() => setQuery("")}
                     className="mt-6 rounded-xl bg-[#1A365D] px-6 font-semibold text-white hover:bg-[#1A365D]/90"

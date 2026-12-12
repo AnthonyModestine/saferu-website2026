@@ -1,10 +1,16 @@
+import type { Metadata } from "next"
 import { Header } from "@/components/header"
 import { Footer } from "@/components/footer"
+import { buildPageMetadata } from "@/lib/seo"
 
-export const metadata = {
-  title: "Privacy Policy - SaferU",
-  description:
-    "How SaferU collects, uses, processes, discloses, and retains personal information for the SaferU website, Content Library, Press Center, and related services.",
+export async function generateMetadata(): Promise<Metadata> {
+  return buildPageMetadata({
+    title: "Privacy Policy - SaferU",
+    description:
+      "How SaferU collects, uses, processes, discloses, and retains personal information for the SaferU website, Content Library, Press Center, and related services.",
+    path: "/privacy",
+    kind: "marketing",
+  })
 }
 
 function P({ children }: { children: React.ReactNode }) {
@@ -48,9 +54,11 @@ export default function PrivacyPage() {
 
             <H3>Account Information</H3>
             <P>
-              When you create an account, we may collect your name, email address, Organization or
-              agency affiliation, department type, authentication information, password hash or
-              authentication tokens, account status, and related account information.
+              When you create an account, we may collect your first name, last name, work email
+              address, agency or Organization name, department type (and free-text details when
+              &quot;Other&quot; is selected), the password you choose (stored as a password hash — we do
+              not store your password in plain text), authentication tokens, account status, and
+              related account information.
             </P>
 
             <H3>Organization Profile Information</H3>

@@ -10,13 +10,40 @@ import { Label } from "@/components/ui/label"
 import { PasswordInput } from "@/components/ui/password-input"
 import { Card, CardContent, CardDescription, CardHeader, CardTitle } from "@/components/ui/card"
 import { sanitizeReturnUrl } from "@/lib/safe-redirect"
+import {
+  buildAuthHref,
+  describeReturnDestination,
+  isPaidCheckoutIntent,
+  isPressCenterFlag,
+} from "@/lib/auth-query"
+import { describeCheckoutPlan, isCheckoutPlanId } from "@/lib/checkout-plan"
 
 function SignInForm() {
   const searchParams = useSearchParams()
   const returnUrl = sanitizeReturnUrl(searchParams.get("returnUrl"))
   const prefillEmail = searchParams.get("email")?.trim() ?? ""
+  const planParam = searchParams.get("plan")
+  const forPressCenter = isPressCenterFlag(searchParams.get("pressCenter"))
+  const paidIntent = isPaidCheckoutIntent({
+    plan: planParam,
+    returnUrl,
+    pressCenter: forPressCenter,
+  })
+  const plan = paidIntent ? describeCheckoutPlan(planParam) : null
+  const returnDestination = describeReturnDestination(returnUrl)
   const [error, setError] = useState<string | null>(null)
   const [loading, setLoading] = useState(false)
+
+  const signUpHref = buildAuthHref(
+    "sign-up",
+    {
+      email: prefillEmail || undefined,
+      returnUrl,
+      plan: isCheckoutPlanId(planParam) ? planParam : undefined,
+      pressCenter: forPressCenter || paidIntent,
+    },
+    "/"
+  )
 
   const handleSubmit = async (e: React.FormEvent<HTMLFormElement>) => {
     e.preventDefault()
@@ -71,7 +98,13 @@ function SignInForm() {
             />
           </Link>
           <CardTitle className="text-2xl font-bold text-[#1a365d]">Welcome Back</CardTitle>
-          <CardDescription>Sign in to access your account</CardDescription>
+          <CardDescription>
+            {paidIntent && plan
+              ? `Sign in to continue to ${plan.name} checkout (${plan.summary}).`
+              : returnDestination
+                ? `Sign in to continue to ${returnDestination}.`
+                : "Sign in to access your account"}
+          </CardDescription>
         </CardHeader>
         <CardContent className="space-y-4">
           <form onSubmit={handleSubmit} noValidate className="space-y-4">
@@ -113,8 +146,8 @@ function SignInForm() {
           </form>
           <div className="text-center text-sm text-muted-foreground">
             {"Don't have an account? "}
-            <Link href="/sign-up" className="text-primary font-medium hover:underline">
-              Sign up for free
+            <Link href={signUpHref} className="text-primary font-medium hover:underline">
+              {paidIntent ? "Create an account" : "Sign up for free"}
             </Link>
           </div>
         </CardContent>

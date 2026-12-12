@@ -302,29 +302,35 @@ export function ArticleDetailPage({
                           onCopy={copyToClipboard}
                         />
 
-                        <div className="mt-auto grid grid-cols-2 gap-2 sm:grid-cols-4">
-                          {platforms.map((platform) => (
-                            <button
-                              key={platform.label}
-                              type="button"
-                              onClick={() => {
-                                void (async () => {
-                                  await copyToClipboard(
-                                    message,
-                                    `${post.id}-${platform.label}`,
-                                    post.title
-                                  )
-                                  window.open(platform.href, "_blank", "noopener,noreferrer")
-                                })()
-                              }}
-                              className={`flex items-center justify-center gap-1.5 rounded-lg py-2 text-xs font-medium text-white transition-opacity hover:opacity-80 ${platform.bgColor}`}
-                              aria-label={`Copy caption and open ${platform.label}`}
-                              title="Copies the caption, then opens the platform so you can paste"
-                            >
-                              {platform.icon}
-                              <span className="hidden sm:inline">{platform.label}</span>
-                            </button>
-                          ))}
+                        <div className="mt-auto space-y-2">
+                          <p className="text-xs leading-relaxed text-[#5c6b85]">
+                            Copies the caption, then opens the platform so you can paste and post.
+                          </p>
+                          <div className="grid grid-cols-2 gap-2 sm:grid-cols-4">
+                            {platforms.map((platform) => (
+                              <button
+                                key={platform.label}
+                                type="button"
+                                onClick={() => {
+                                  void (async () => {
+                                    await copyToClipboard(
+                                      message,
+                                      `${post.id}-${platform.label}`,
+                                      post.title
+                                    )
+                                    window.open(platform.href, "_blank", "noopener,noreferrer")
+                                  })()
+                                }}
+                                className={`flex items-center justify-center gap-1.5 rounded-lg px-1.5 py-2 text-[11px] font-medium leading-tight text-white transition-opacity hover:opacity-80 sm:text-xs ${platform.bgColor}`}
+                                aria-label={`Copy caption and open ${platform.label}`}
+                                title="Copies the caption, then opens the platform so you can paste"
+                              >
+                                {platform.icon}
+                                <span className="hidden sm:inline">Copy &amp; open {platform.label}</span>
+                                <span className="sm:hidden">{platform.label}</span>
+                              </button>
+                            ))}
+                          </div>
                         </div>
                       </div>
                     </article>

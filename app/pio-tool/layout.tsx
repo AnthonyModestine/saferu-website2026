@@ -3,6 +3,7 @@ import { headers } from "next/headers"
 import { redirect } from "next/navigation"
 import { getMemberSession } from "@/lib/member-session"
 import { PioToolShell } from "@/components/pio/pio-tool-shell"
+import { pressCenterSignInUrl } from "@/lib/press-center-routes"
 
 /** Press Center app is private — never index (marketing lives on / and /pricing). */
 export const metadata: Metadata = {
@@ -25,6 +26,12 @@ function isPublicPioPath(pathname: string): boolean {
   )
 }
 
+function guestSignInRedirect(pathname: string | null): never {
+  const returnPath =
+    pathname && pathname.startsWith("/pio-tool") ? pathname : "/pio-tool"
+  redirect(pressCenterSignInUrl(returnPath))
+}
+
 export default async function PIOToolLayout({
   children,
 }: {
@@ -42,10 +49,10 @@ export default async function PIOToolLayout({
     const session = await getMemberSession()
     memberId = session?.memberId ?? null
   } catch {
-    if (!allowGuest) redirect("/pio-tool?guest=1")
+    if (!allowGuest) guestSignInRedirect(pathname)
   }
   if (!allowGuest && !memberId) {
-    redirect("/pio-tool?guest=1")
+    guestSignInRedirect(pathname)
   }
 
   return <PioToolShell memberId={memberId}>{children}</PioToolShell>
